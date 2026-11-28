@@ -429,16 +429,6 @@ time_t test_clock(time_t *out)
         pytest.param(
             'cursor_1.b', 'cursor-coordinate-diagnostics.stderr', id='cursor-1'
         ),
-        pytest.param(
-            'cursor_2.b',
-            'cursor-coordinate-diagnostics_2.stderr',
-            id='cursor-2',
-        ),
-        pytest.param(
-            'cursor_3.b',
-            'cursor-coordinate-diagnostics_2.stderr',
-            id='cursor-3',
-        ),
     ],
 )
 def test_cursor_coordinate_diagnostics(compiler, fixture_name, message_fixture):
@@ -454,6 +444,22 @@ def test_cursor_coordinate_diagnostics(compiler, fixture_name, message_fixture):
         ).encode()
         in run.stderr
     )
+
+
+@pytest.mark.parametrize(
+    'fixture_name, output',
+    [
+        pytest.param('cursor_2.b', b'\033[H\033[J\n', id='cursor-2'),
+        pytest.param('cursor_3.b', b'\r\n', id='cursor-3'),
+    ],
+)
+def test_negative_cursor_coordinate_is_the_one_argument_code(
+    compiler, fixture_name, output
+):
+    # TAFC: @(-1,0) is @(-1) and @(0,-1) is @(0) (tests/tafc/cursor-negative.b).
+    source = ROOT / 'tests/io/cursor-coordinate-diagnostics' / fixture_name
+    run = compiler.run_native(source)
+    assert (run.returncode, run.stdout) == (0, output)
 
 
 def test_input_from_pipe(compiler):

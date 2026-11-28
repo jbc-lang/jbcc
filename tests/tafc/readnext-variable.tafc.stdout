@@ -1,0 +1,6 @@
+Invalid or uninitialised variable -- NULL USED ,
+Var P , Line    10 , Source readnext-variable.b
+got [a] 
+got [b] 
+got [c] 
+after [a^b^c]

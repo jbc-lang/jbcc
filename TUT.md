@@ -414,6 +414,26 @@ under prime (as in TAFC), with a record that leaves them empty. Whether
 TAFJ, which the tests were written against, starts COMMON at `''` is
 open.
 
+#### Errors that continue baseline (2026-11-28)
+
+With FMT masks, text matrix subscripts, unassigned matrix elements, MOD of
+text, READNEXT from a variable and negative cursor coordinates following
+TAFC (TAFC-CROSSCHECK.md, section 3), all 26,307 tests:
+
+| State | Tests | Change from the stub matching baseline |
+|---|---:|---|
+| passed | 22,335 | 84.9%; 268 more, none fewer |
+| failed | 2,843 | |
+| timeout | 42 | |
+| error | 400 | 318 fewer |
+| unsupported | 203 | |
+| rejected and the rest | 484 | |
+
+Starting COMMON at `''` instead of `0` in unit test builds, to check
+whether TAFJ's initial value explains the remaining failures, passed 19
+more of the 3,513 failing tests and stopped 303 more on unassigned reads;
+COMMON keeps TAFC's `0`.
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

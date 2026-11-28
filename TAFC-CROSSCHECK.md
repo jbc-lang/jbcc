@@ -378,6 +378,36 @@ Done for section 3 (2026-11-27):
 - A FIELD position or count that is empty or below 1 means 1, and a
   fraction truncates (`tests/tafc/field-positions.b`). A text position
   gave `a` and then `''` in two TAFC runs; jbcc takes it as 1.
+- MATBUILD and `MAT A = MAT B` take an unassigned element as `''`
+  (`tests/tafc/unassigned-matrix.b`), and MATBUILD leaves out trailing
+  unassigned elements as it does empty ones; jbcc stopped with
+  "unassigned element in matrix".
+- MOD and REM take text that is not a number as 0
+  (`tests/tafc/mod-text.b`), as T24 takes `MOD(DATE[1,4], 4)` of unset
+  dates. Not followed: a zero divisor gives `0.0nan` in TAFC; jbcc returns
+  the dividend.
+- READNEXT from a variable that holds a dynamic array, not a select list,
+  reads its fields and leaves it unchanged
+  (`tests/tafc/readnext-variable.b`); jbcc stopped with "READNEXT requires
+  a select list".
+- `@(x,y)` with a negative coordinate is the one-argument code: `@(0,-3)`
+  is `@(0)` and `@(-2,1)` is `@(-2)` (`tests/tafc/cursor-negative.b`);
+  jbcc stopped with "negative cursor coordinate".
+- A matrix subscript that is text and not a number is 0: `A('US0010001')`
+  is `A(0)`, as T24 unit tests call `setRCompany('US0010001', R)`
+  (`tests/tafc/matrix-text-subscript.b`). TAFC warns, and from the second
+  such subscript in a program reports ARRAY_SUBS, on a read too; jbcc
+  takes each as 0. jbcc stopped with "invalid matrix subscript".
+- FMT masks from T24 code (`tests/tafc/fmt-masks.b`): a width before the
+  justification of a numeric mask (`'16R2,'` pads as `'R2,#16'`), the
+  precision after the separator (`'25R,2'`), text justified in the width,
+  `''` as 0 under R and `''` under L, a fill character before the
+  justification (`'40=L'`, `'18.L'`; `''` fills the width), a one-digit
+  mask rounding to that many places, and a mask that starts with no FMT
+  code (`'|'`, `'@ID'`, `INTEREST`, `Q4`) giving `''`: T24 writes
+  `X '|'` for `X : '|'`. Not followed: `'R2,2'` gives `2`, `'200'` and
+  `'1-2'` other text, `'R2Q'` `Q` and `'R%'` the last character; jbcc
+  still reports these masks.
 - Past the end of its list, REMOVE sets the variable to `''` and the
   mark to 0, under prime and jbase (`tests/tafc/remove-end.b`). jbcc left
   the variable unchanged, so a T24 loop `WHILE X:POS` never ended once a

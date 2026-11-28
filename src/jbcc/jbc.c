@@ -1344,13 +1344,9 @@ static size_t matrix_elements(int rank, const int *bounds)
 void jbc_matrix_copy(jbc_matrix dest, jbc_matrix src, const char *name,
                      const char *file, int line, int column)
 {
-    for (size_t i = 0; i < src.count; ++i) {
-        if (!src.values[i].value) {
-            fprintf(stderr, "%s:%d:%d: unassigned element in matrix '%s'\n",
-                    file, line, column, name);
-            jbc_terminate(EXIT_FAILURE);
-        }
-    }
+    /* An unassigned element copies as unassigned, read as '' (TAFC
+       PB201214, tests/tafc/unassigned-matrix.b). */
+    (void)name, (void)file, (void)line, (void)column;
     /* Identical shapes also have matching zero-subscript slots. Vector
        copies are contiguous even when their extents differ. */
     if (dest.rank == src.rank && (src.rank == 1 ||
@@ -1392,6 +1388,7 @@ static const char *matbuild(const jbc_variable *src, int rank, const int *bounds
                          const char *start, const char *end, const char *delimiter,
                          const char *name, int trim, const char *file, int line, int column)
 {
+    (void)name; /* unassigned elements are '' (tests/tafc/unassigned-matrix.b) */
     size_t total = matrix_elements(rank, bounds);
     size_t first = matrix_position(start, 1, total, "MATBUILD", file, line, column);
     size_t last = matrix_position(end, total, total, "MATBUILD", file, line, column);
@@ -1399,18 +1396,14 @@ static const char *matbuild(const jbc_variable *src, int rank, const int *bounds
        (tests/tafc/matbuild-trailing.b). */
     while (trim && !end && last >= first) {
         const char *value = src[matrix_element_offset(last - 1, rank, bounds)].value;
-        if (!value || *value || jbc_size(value)) break;
+        if (value && (*value || jbc_size(value))) break;
         --last;
     }
     if (first > last) return "";
     size_t length = *delimiter ? last - first : 0;
     for (size_t i = first; i <= last; ++i) {
         const char *value = src[matrix_element_offset(i - 1, rank, bounds)].value;
-        if (!value) {
-            fprintf(stderr, "%s:%d:%d: unassigned element %zu in matrix '%s'\n",
-                    file, line, column, i, name);
-            jbc_terminate(EXIT_FAILURE);
-        }
+        if (!value) value = ""; /* as '' (tests/tafc/unassigned-matrix.b) */
         size_t bytes = strlen(value);
         if (bytes > SIZE_MAX - length) fail("MATBUILD result is too large");
         length += bytes;
@@ -1420,6 +1413,7 @@ static const char *matbuild(const jbc_variable *src, int rank, const int *bounds
     for (size_t i = first; i <= last; ++i) {
         if (i != first && *delimiter) *write++ = *delimiter;
         const char *value = src[matrix_element_offset(i - 1, rank, bounds)].value;
+        if (!value) value = "";
         size_t bytes = strlen(value);
         memcpy(write, value, bytes);
         write += bytes;
@@ -1445,15 +1439,9 @@ static size_t matrix_index(int rank, const int *bounds, int count, const char **
         numeric_error(file, line, column, "COMMON matrix subscript count is unsupported");
     size_t offset = 0;
     for (int i = 0; i < rank; ++i) {
-        /* TAFC: '' is 0 and a fraction truncates, but other text is an
-           ARRAY_SUBS error (tests/tafc/array-index-conversion.b). */
-        struct decimal n;
-        const char *text = trim_blanks(indices[i]);
-        if (*text && !parse_decimal(text, &n)) {
-            char message[96];
-            snprintf(message, sizeof message, "invalid matrix subscript '%.40s'", indices[i]);
-            numeric_error(file, line, column, message);
-        }
+        /* TAFC: '' and text that is not a number are 0, and a fraction
+           truncates (tests/tafc/array-index-conversion.b,
+           matrix-text-subscript.b). */
         int64_t v = index_value(indices[i]);
         /* TAFC reads a negative subscript as 1 (T24 code reads R.NEW(V-9)
            before V is set) and stops when one is assigned
@@ -2638,8 +2626,11 @@ const char *jbc_mod(const char *left, const char *right, const char *operand_err
                     const char *file, int line, int column)
 {
     struct decimal a, b;
-    if (!parse_decimal(left, &a) || !parse_decimal(right, &b))
-        numeric_error(file, line, column, operand_error);
+    /* Text that is not a number is 0 (TAFC PB201214, tests/tafc/mod-text.b:
+       T24 code takes MOD(DATE[1,4], 4) of unset dates). */
+    (void)operand_error, (void)file, (void)line, (void)column;
+    if (!parse_decimal(left, &a)) parse_decimal(left = "0", &a);
+    if (!parse_decimal(right, &b)) parse_decimal(right = "0", &b);
     if (!b.sign) return left;
     if (!a.sign) return "0";
 
@@ -3063,16 +3054,24 @@ static const char *pattern_format(const char *text, const char *mask)
 static const char *numeric_format(const char *text, const char *mask)
 {
     const char *p = mask;
+    /* A leading width, as in T24's '16R2,', pads as '#16' does
+       (TAFC PB201214, tests/tafc/fmt-masks.b). */
+    size_t width = 0, leading = 0;
+    while (ascii_digit((unsigned char)*p)) {
+        if (leading > (SIZE_MAX - 9) / 10) return NULL;
+        leading = leading * 10 + (size_t)(*p++ - '0');
+    }
     if (*p != 'L' && *p != 'R') return NULL;
     char align = *p++;
     int precision = -1, scale = -1, zero = 0, thousands = 0, dollar = 0, extended = 0;
     char credit = 0, fill = ' ', ampersand_fill = 0;
-    size_t width = 0;
     if (ascii_digit((unsigned char)*p)) precision = *p++ - '0';
     if (precision >= 0 && ascii_digit((unsigned char)*p)) { scale = *p++ - '0'; extended = 1; }
     for (; *p && !strchr("#%*", *p); ++p) {
         extended = 1;
-        if (*p == 'Z') zero = 1;
+        /* The precision may follow the separator: '25R,2'. */
+        if (ascii_digit((unsigned char)*p) && precision < 0 && thousands) precision = *p - '0';
+        else if (*p == 'Z') zero = 1;
         else if (*p == ',') thousands = 1;
         else if (*p == '$') dollar = 1;
         else if (strchr("CDEMN", *p)) { if (credit) return NULL; credit = *p; }
@@ -3089,10 +3088,25 @@ static const char *numeric_format(const char *text, const char *mask)
         }
         if (*p || !width) return NULL;
     }
+    if (leading) {
+        if (width) return NULL;
+        width = leading;
+    }
     if (ampersand_fill) fill = ampersand_fill;
     if (!extended) return NULL;
     struct decimal n;
-    if (!parse_decimal(text, &n)) return NULL;
+    if (!*text && align == 'L') return "";
+    if (!*text) text = "0";
+    if (!parse_decimal(text, &n)) {
+        /* Text that is not a number is only justified in the width. */
+        size_t length = strlen(text);
+        if (length >= width) return text;
+        char *out = allocate(width);
+        memset(out, fill, width);
+        memcpy(out + (align == 'R' ? width - length : 0), text, length);
+        out[width] = '\0';
+        return out;
+    }
     if (scale > 0) {
         /* Descale: move the decimal point m places to the left. */
         size_t digits = n.digits + n.places, total = digits > (size_t)scale ? digits : (size_t)scale;
@@ -3195,7 +3209,14 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
        formats them, as in FMT(16376, 'D4/') = 10/31/2012. */
     if (*mask == 'D' || strncmp(mask, "MT", 2) == 0) return jbc_oconv(text, mask, file, line, column);
     const char *p = mask;
-    int wrap = ascii_digit(*p);
+    /* A mask of one digit rounds to that many decimals, '' as 0
+       (TAFC PB201214, tests/tafc/fmt-masks.b). */
+    if (ascii_digit((unsigned char)*mask) && !mask[1]) {
+        struct decimal n;
+        if (!parse_decimal(*text ? text : "0", &n)) return text;
+        return fmt_decimal(n, (size_t)(*mask - '0'));
+    }
+    int wrap = ascii_digit(*p), filled = 0;
     char fill = ' ';
     size_t width = 0;
     if (wrap) {
@@ -3203,6 +3224,12 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
         if ((*p == '\'' || *p == '"') && p[1] && p[2] == *p) {
             fill = p[1];
             p += 3;
+        } else if (*p && !ascii_alpha((unsigned char)*p) && !ascii_digit((unsigned char)*p)
+                   && (p[1] == 'L' || p[1] == 'R')) {
+            /* A fill character before the justification: '40=L', '18.L';
+               an empty value fills the width. */
+            fill = *p++;
+            filled = 1;
         }
     }
     if (*p != 'L' && *p != 'R' && !(wrap && *p == 'T')) goto unsupported;
@@ -3220,10 +3247,10 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     if (width == SIZE_MAX) numeric_error(file, line, column, "FMT width too large");
     struct decimal n;
     if (precision >= 0 && parse_decimal(text, &n)) text = fmt_decimal(n, (size_t)precision);
-    if (!*text || !width) return text;
+    if ((!*text && !filled) || !width) return text;
     size_t length = strlen(text);
     const char *end = text + length;
-    size_t blocks = wrap ? 1 + (length - 1) / width : 1;
+    size_t blocks = wrap && length ? 1 + (length - 1) / width : 1;
     if (align == 'T') {
         text = skip_wrap_spaces(text, end);
         blocks = 1;
@@ -3252,6 +3279,12 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     return out;
 
 unsupported:
+    /* TAFC PB201214 formats with a mask that starts with no FMT code, such
+       as '|', '@ID' or INTEREST from T24's X 'text' typos, as ''
+       (tests/tafc/fmt-masks.b). */
+    if (!ascii_digit((unsigned char)*mask) && *mask != '\'' && *mask != '"' && *mask != '('
+        && (!ascii_alpha((unsigned char)*mask) || !strchr("LRTDMG", *mask)))
+        return "";
     fprintf(stderr, "%s:%d:%d: unsupported FMT mask '%s'\n", file, line, column, mask);
     jbc_terminate(EXIT_FAILURE);
 }
@@ -5918,8 +5951,12 @@ int jbc_readnext(jbc_variable *list, jbc_variable *key, jbc_variable *mv, jbc_va
         return found;
     }
     struct memory_file *f = selected_file(list->value);
-    if (!f && list->value && *list->value)
-        numeric_error(file, line, column, "READNEXT requires a select list");
+    if (!f && list->value && *list->value) {
+        /* A variable that holds a dynamic array is a list of its fields
+           and keeps its value (TAFC PB201214, tests/tafc/readnext-variable.b). */
+        list->array_list = 1;
+        return jbc_readnext(list, key, mv, setting, file, line, column);
+    }
     struct memory_record *r = NULL;
     if (f && list->remove_offset != SIZE_MAX) {
         r = f->last_read && f->last_read->serial == list->remove_offset
@@ -7714,7 +7751,9 @@ const char *jbc_cursor(const char *col, const char *row, const char *file, int l
     }
     int64_t x = truncated(col, file, line, column);
     int64_t y = truncated(row, file, line, column);
-    if (x < 0 || y < 0) numeric_error(file, line, column, "negative cursor coordinate");
+    /* A negative coordinate gives the one-argument code: @(0,-3) is @(0)
+       and @(-2,1) is @(-2) (TAFC PB201214, tests/tafc/cursor-negative.b). */
+    if (x < 0 || y < 0) return jbc_cursor(col, NULL, file, line, column);
     /* Two uint64_t values need at most 20 decimal digits each. */
     size_t capacity = sizeof("\033[;H") + 2 * 20;
     char *out = allocate(capacity - 1);

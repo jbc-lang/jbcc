@@ -795,25 +795,21 @@ def test_bitxor_diagnostics(compiler):
 
 
 @pytest.mark.parametrize(
-    'fixture_name, name',
+    'fixture_name, output',
     [
-        pytest.param('mod_1.b', 'MOD', id='mod-1'),
-        pytest.param('mod_2.b', 'MOD', id='mod-2'),
-        pytest.param('mod_3.b', 'REM', id='mod-3'),
+        pytest.param('mod_1.b', b'0\n', id='mod-1'),
+        pytest.param('mod_2.b', b'1\n', id='mod-2'),
+        pytest.param('mod_3.b', b'1\n', id='mod-3'),
     ],
 )
-def test_mod_requires_numeric_operands(compiler, fixture_name, name):
+def test_mod_takes_text_as_zero(compiler, fixture_name, output):
+    # TAFC takes text that is not a number as 0 (tests/tafc/mod-text.b);
+    # a zero divisor returns the dividend.
     source = (
         ROOT / 'tests/programs/mod-requires-numeric-operands' / fixture_name
     )
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'mod-requires-numeric-operands.stderr', source=source, value_2=name
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, output)
 
 
 @pytest.mark.parametrize(
@@ -1046,7 +1042,7 @@ def test_implicit_format_reports_uninitialized_mask_at_read(compiler):
 @pytest.mark.parametrize(
     'case_number, mask',
     [
-        pytest.param(1, 'Q4', id='q4'),
+        pytest.param(1, 'L4Q', id='l4q'),
         pytest.param(2, 'R2Q', id='r2q'),
         pytest.param(3, 'R%', id='r'),
         pytest.param(4, "3'xx'R", id='3-xx-r'),
