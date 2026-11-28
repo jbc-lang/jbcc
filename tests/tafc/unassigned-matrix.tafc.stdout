@@ -1,0 +1,6 @@
+Invalid or uninitialised variable -- NULL USED ,
+Var X(1) , Line     5 , Source unassigned-matrix.b
+Invalid or uninitialised variable -- NULL USED ,
+Var X(3) , Line     5 , Source unassigned-matrix.b
+build [^b]
+copy [][b]

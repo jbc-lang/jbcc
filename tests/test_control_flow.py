@@ -23,7 +23,6 @@ def test_matbuild_diagnostics(compiler, subtests):
         in build.stderr
     )
     for fixture_name, message in (
-        ('matbuild_1.b', expected_text('matbuild-diagnostics_2.stderr')),
         ('matbuild_2.b', expected_text('matbuild-diagnostics_3.stderr')),
         ('matbuild_3.b', expected_text('matbuild-diagnostics_4.stderr')),
     ):
@@ -1506,26 +1505,16 @@ def test_assignment_probe_does_not_initialize(
 
 
 def test_matrix_assignment_diagnostics(compiler):
+    # An unassigned element copies as unassigned, as in TAFC
+    # (tests/tafc/unassigned-matrix.b).
     source = ROOT / 'tests/routines/matrix-assignment-diagnostics/main.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'matrix-assignment-diagnostics.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, b'')
     source = (
         ROOT / 'tests/routines/matrix-assignment-diagnostics/main-variant-2.b'
     )
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'matrix-assignment-diagnostics_2.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, b'')
 
 
 def test_matrix_fill_evaluates_expression_once(compiler):

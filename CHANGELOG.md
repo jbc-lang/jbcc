@@ -25,7 +25,7 @@
   Stubs match component methods declared `module method`, compare a
   MAT argument by its elements and answer `CALL @name` to a routine the
   program lacks; a property change on a matrix such as `RNew` sets it
-  whole. 22,067 of the 26,307 tests pass.
+  whole. 22,335 of the 26,307 tests pass.
 
 ### Changed
 
@@ -45,6 +45,11 @@
 - `INT` of text that is not a number keeps its leading sign and digits,
   a FIELD position or count that is not a positive number means 1, and an
   empty substring start, length or INS position is 0, as in TAFC.
+- Following TAFC where jbcc stopped: FMT masks with a width before the
+  justification, a fill character or one digit, and masks with no FMT
+  code (`''`); text matrix subscripts as 0; unassigned elements in
+  MATBUILD and MAT copies as `''`; MOD of text as 0; READNEXT from a
+  dynamic array variable; and negative `@(x,y)` coordinates.
 - REMOVE past the end of its list sets the variable to `''`, as in TAFC;
   jbcc left it unchanged.
 - `DIM X(0)` and `DIM X('')` give 10 elements, and FOR takes an empty bound

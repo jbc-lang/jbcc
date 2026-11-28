@@ -1554,11 +1554,9 @@ def test_matwrite(compiler):
     assert run.stdout == expected_bytes('matwrite.stdout')
     assert run.stderr == b''
     source = ROOT / 'tests/io/matwrite/matwrite.b'
+    # An unassigned element is '' (tests/tafc/unassigned-matrix.b).
     run = compiler.run_native(source, options=['--memory-file', 'F'])
-    assert run.returncode != 0
-    assert (
-        expected_text('matwrite.stderr', source=source).encode() in run.stderr
-    )
+    assert (run.returncode, run.stderr) == (0, b'')
 
 
 def test_formlist_rejects_out_of_range_quoted_list_number(compiler):
