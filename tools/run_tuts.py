@@ -217,6 +217,8 @@ def synthesized_path(name, source):
     return path
 
 
+# addStubCommonChange(STUB, "Name", value) names an EB.SystemTables property.
+COMMON_CHANGE = re.compile(rb"""UTF\.addStubCommonChange\(\s*[^,()]+,\s*(["'])([\w.]+)\1""")
 PROPERTY_CHANGE = re.compile(
     rb"""UTF\.addStubProperty(Change|Condition)\(\s*[^,()]+,\s*(["'])([\w.]+)\2\s*,\s*(["'])(\w+)\4"""
 )
@@ -237,6 +239,9 @@ def link_units(test, target, root, directories):
         component, name = match[3].decode(), match[5].decode()
         operations = ("set", "setDynArrayTo") if match[1] == b"Change" else ("get", "getDynArrayFrom")
         accessors.update(f"{component}.{operation}{name}".casefold() for operation in operations)
+    for match in COMMON_CHANGE.finditer(test.read_bytes()):
+        name = match[2].decode().replace(".", "")
+        accessors.update(f"EB.SystemTables.{operation}{name}".casefold() for operation in ("set", "setDynArrayTo"))
     for name in sorted(accessors):
         if name in properties:
             path = synthesized_path(name, accessor_source(name, properties[name]))

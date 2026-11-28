@@ -9088,6 +9088,7 @@ static const char utf_contains[] = UTF_MARK "contains:";
 static const char utf_greater[] = UTF_MARK "greaterThan:";
 static const char utf_less[] = UTF_MARK "lessThan:";
 static const char utf_starts[] = UTF_MARK "startsWith:";
+static const char utf_ends[] = UTF_MARK "endsWith:";
 
 static char *utf_copy(const char *text)
 {
@@ -9107,6 +9108,15 @@ static const char *utf_value(const jbc_utf_argument *argument)
    trailing empties, so a stub expecting '' matches an empty matrix
    (inferred: tests give '' for EB.READ.PARAMETER's MAT parameter). A
    matrix the test passes to a UTF method still reads as ''. */
+/* A name such as Etext or R.NEW: a letter, then letters, digits and dots. */
+static int utf_property_name(const char *name)
+{
+    if (!ascii_alpha((unsigned char)*name)) return 0;
+    for (const char *c = name; *c; ++c)
+        if (!ascii_alpha((unsigned char)*c) && !ascii_digit((unsigned char)*c) && *c != '.') return 0;
+    return 1;
+}
+
 static const char *utf_actual(const jbc_utf_argument *argument)
 {
     if (argument->scalar) return utf_value(argument);
@@ -9295,6 +9305,10 @@ static int utf_stub_matches(const struct utf_stub *stub, int count, const jbc_ut
         } else if (utf_marked(expected, utf_starts)) {
             const char *part = expected + strlen(utf_starts);
             if (strncmp(actual, part, strlen(part))) return 0;
+        } else if (utf_marked(expected, utf_ends)) {
+            const char *part = expected + strlen(utf_ends);
+            size_t n = strlen(actual), m = strlen(part);
+            if (m > n || strcmp(actual + n - m, part)) return 0;
         } else if (utf_marked(expected, utf_less)) {
             if (jbc_compare(actual, expected + strlen(utf_less), jbc_precision) >= 0) return 0;
         } else if (jbc_compare(actual, expected, jbc_precision) != 0) {
@@ -9759,12 +9773,13 @@ const char *jbc_utf(const char *method, int count, jbc_utf_argument *args, const
         return utf_same;
     } else if ((utf_is(method, "matches") || utf_is(method, "contains") ||
                 utf_is(method, "greaterThan") || utf_is(method, "lessThan") ||
-                utf_is(method, "startsWith")) && count == 1) {
+                utf_is(method, "startsWith") || utf_is(method, "endsWith")) && count == 1) {
         /* A matcher for addStubParam: the mark, then its operand. */
         const char *mark = utf_is(method, "matches")    ? utf_matches
                            : utf_is(method, "contains") ? utf_contains
                            : utf_is(method, "greaterThan") ? utf_greater
                            : utf_is(method, "startsWith")  ? utf_starts
+                           : utf_is(method, "endsWith")    ? utf_ends
                                                            : utf_less;
         size_t n = strlen(mark), m = strlen(a);
         char *out = allocate(n + m);
@@ -9809,6 +9824,42 @@ const char *jbc_utf(const char *method, int count, jbc_utf_argument *args, const
             utf_add_change(utf_find_stub(a),
                            (struct utf_change){args[1].scalar, NULL, utf_copy(utf_value(&args[2])),
                                                NULL, NULL, args[1].matrix});
+    } else if (utf_is(method, "addStubCommonChange") && count == 3 && !utf_property_name(b)) {
+        /* A value that names no variable, as a setter's result,
+           UTF.any() or a field of a record: nothing to change. */
+    } else if (utf_is(method, "addStubCommonChange") && count == 3) {
+        /* (stub, "Name", value): a COMMON variable named as a property of
+           EB.SystemTables, as "Etext", "R.NEW" or "MESSAGE" (inferred):
+           the words of the name joined and capitalised, RNew. */
+        struct utf_stub *stub = utf_find_stub(a);
+        if (stub) {
+            char *accessor = malloc(strlen(b) + 32);
+            if (!accessor) fail("out of memory");
+            char *w = accessor + sprintf(accessor, "eb.systemtables.set");
+            for (const char *c = b; *c; ++c)
+                if (*c != '.') *w++ = (char)utf_lower((unsigned char)*c);
+            *w = '\0';
+            utf_add_change(stub, (struct utf_change){NULL, accessor,
+                                                     utf_copy(utf_value(&args[2])), NULL, NULL,
+                                                     {0}});
+        }
+    } else if (utf_is(method, "addStubCacheChange") && count == 4) {
+        /* (stub, cache, key, value): StaticCache_F.NAME holds the records
+           CACHE.READ returns, which UTF keeps as F.NAME's records; the
+           FileOpen and FileType caches hold handles jbcc does not need. */
+        struct utf_stub *stub = utf_find_stub(a);
+        const char *cache = b;
+        if (!strncmp(cache, "StaticCache_", 12)) cache += 12;
+        if (stub && strcmp(cache, "FileOpen") && strcmp(cache, "FileType"))
+            utf_add_change(stub, (struct utf_change){NULL, NULL, utf_copy(utf_value(&args[3])),
+                                                     utf_copy(cache),
+                                                     utf_copy(utf_value(&args[2])), {0}});
+    } else if (utf_is(method, "setFilePointer") && count == 2 && args[0].scalar) {
+        /* (VAR, "F.NAME"): the variable is a handle to that file's records,
+           as if the target's caller had opened it. */
+        assign_value(args[0].scalar, utf_memory_file(b)->name);
+    } else if (utf_is(method, "lockRecord") && count == 1) {
+        /* The test's files hold no locks to take. */
     } else if ((utf_is(method, "addStubPropertyCondition") ||
                 utf_is(method, "addStubPropertyChange")) && count == 4) {
         /* (stub, component, property, value): the component's get or set
