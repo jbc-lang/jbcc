@@ -278,8 +278,17 @@ and its own helpers.
       expect the records built from them (`BNK^USACH^USD`).
 - [x] A DEFC function the runtime lacks, such as T24's `Logger`, answers
       from the stubs in a unit test build (`stub_c_functions`).
-- [ ] `addStubCacheChange` (50 tests), `setFilePointer` (25),
-      `lockRecord`, and `addStubCommonChange` given a name in quotes.
+- [x] `addStubCacheChange(stub, "StaticCache_F.NAME", id, record)` stores
+      the record that `CACHE.READ` returns once the stub answers; the
+      `FileOpen` and `FileType` caches hold handles and are ignored.
+      `setFilePointer(F.NAME, "F.NAME")` gives the variable a handle to that
+      file's records. `lockRecord` does nothing. `endsWith` matches a
+      suffix. `addStubCommonChange(stub, "Etext", value)` changes the
+      EB.SystemTables property the name gives, its words joined (`R.NEW`
+      is `RNew`); a value that names no variable (a setter's result,
+      `UTF.any()`) changes nothing (all inferred). Of the 203 tests that
+      used them, 164 pass; 9 still call misspelt methods
+      (`assertEqauls`, `addStubParma`), `mockSYSTEM` or `removeStub`.
 - [x] `JBCC_UTF_TRACE=1` prints each stubbed call, its arguments and
       whether a stub answered it, and for the other stubs of the name why
       not: the parameter and value each expects, used up, or a condition.
@@ -433,6 +442,20 @@ Starting COMMON at `''` instead of `0` in unit test builds, to check
 whether TAFJ's initial value explains the remaining failures, passed 19
 more of the 3,513 failing tests and stopped 303 more on unassigned reads;
 COMMON keeps TAFC's `0`.
+
+#### UTF methods baseline (2026-11-28)
+
+With `addStubCacheChange`, `setFilePointer`, `lockRecord`, `endsWith` and
+quoted `addStubCommonChange` names, all 26,307 tests:
+
+| State | Tests | Change from the errors that continue baseline |
+|---|---:|---|
+| passed | 22,511 | 85.6%; 177 more, 1 fewer (`EB.HANDLE.DEADLOCK_01`, a timeout under load before) |
+| failed | 2,874 | |
+| timeout | 42 | |
+| error | 386 | |
+| unsupported | 10 | misspelt methods, `mockSYSTEM`, `removeStub` |
+| rejected and the rest | 484 | |
 
 ### 7. The rest
 

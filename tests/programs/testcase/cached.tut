@@ -1,0 +1,19 @@
+TESTCASE SAMPLE.CACHED_1
+* addStubCacheChange puts a record in a StaticCache_ cache that CACHE.READ
+* returns once the stub answers; setFilePointer gives the target a handle
+* to a file's records; endsWith matches the end of a parameter; lockRecord
+* does nothing.
+    UTF.setTarget("SAMPLE.CACHED")
+    STUB = UTF.addStub("SAMPLE.PREPARE")
+    UTF.addStubParam(STUB, UTF.endsWith("-01"), UTF.same())
+    UTF.addStubCacheChange(STUB, "StaticCache_F.ITEMS", "A1", "apple")
+    UTF.addStubCacheChange(STUB, "FileOpen", "F.ITEMS", "F.ITEMS")
+    UTF.setRecord("F.NOTES", "N1", "note")
+    UTF.setFilePointer(F.NOTES, "F.NOTES")
+    UTF.lockRecord(RECORD)
+    UTF.addParam(F.NOTES)
+    UTF.addParam(RESULT)
+    UTF.runTest()
+    UTF.assertEquals(RESULT, "apple/note")
+    UTF.assertEquals(UTF.getNbInvocation(STUB), 1)
+END

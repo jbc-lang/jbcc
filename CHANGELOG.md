@@ -25,7 +25,9 @@
   Stubs match component methods declared `module method`, compare a
   MAT argument by its elements and answer `CALL @name` to a routine the
   program lacks; a property change on a matrix such as `RNew` sets it
-  whole. 22,335 of the 26,307 tests pass.
+  whole. `addStubCacheChange`, `setFilePointer`, `lockRecord`, `endsWith`
+  and `addStubCommonChange` with a quoted name are supported. 22,511 of the
+  26,307 tests pass.
 
 ### Changed
 
