@@ -1348,6 +1348,13 @@ def test_utf_stubs_take_matrix_arguments(compiler):
     assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
 
 
+def test_utf_scalar_for_matrix_parameter(compiler):
+    """A scalar for the target's MAT parameter is a matrix of its fields
+    and takes the matrix back; a used-up stub's call does nothing."""
+    run = utf_build(compiler, 'matparam.tut', 'SAMPLE.MATPARAM.b', stub_missing=True)
+    assert (run.returncode, run.stderr) == (0, b'UTF: passed 3 checks in 1 runs\n')
+
+
 def test_utf_cache_changes_and_file_pointers(compiler):
     """addStubCacheChange fills CACHE.READ's records, setFilePointer hands
     the target an open file, endsWith matches a suffix."""

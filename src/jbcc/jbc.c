@@ -1435,14 +1435,16 @@ static int64_t index_value(const char *text);
 static size_t matrix_index(int rank, const int *bounds, int count, const char **indices,
                            int reading, const char *file, int line, int column)
 {
-    if (rank != count)
-        numeric_error(file, line, column, "COMMON matrix subscript count is unsupported");
+    /* TAFC PB201214 takes subscripts a MAT parameter's matrix lacks as 1:
+       X(2) of a caller's A(3,2) is A(2,1) (tests/tafc/mat-param-rank.b). */
+    if (rank < count)
+        numeric_error(file, line, column, "wrong number of matrix subscripts");
     size_t offset = 0;
     for (int i = 0; i < rank; ++i) {
         /* TAFC: '' and text that is not a number are 0, and a fraction
            truncates (tests/tafc/array-index-conversion.b,
            matrix-text-subscript.b). */
-        int64_t v = index_value(indices[i]);
+        int64_t v = i < count ? index_value(indices[i]) : 1;
         /* TAFC reads a negative subscript as 1 (T24 code reads R.NEW(V-9)
            before V is set) and stops when one is assigned
            (tests/tafc/array-index-conversion.b). */
@@ -1564,10 +1566,8 @@ const char *jbc_array(const char *s, const char **indices, int count, const char
     int64_t index[3];
     for (int i = 0; i < count; ++i) {
         int64_t n = index_value(indices[i]);
-        if (n < -1) {
-            if (replacement) fail("expected an integer dynamic-array index");
-            n = 0;
-        }
+        /* TAFC appends at any negative position (tests/tafc/negative-array-index.b). */
+        if (n < -1) n = replacement ? -1 : 0;
         if (n == 0) {
             /* TAFC: a leading 0 reads '' and, assigned, prepends the value
                without a delimiter; a later 0 means the whole element
@@ -9103,11 +9103,6 @@ static const char *utf_value(const jbc_utf_argument *argument)
     return argument->scalar->value ? argument->scalar->value : "";
 }
 
-/* What a stub sees of the target's argument: a MAT argument reads as its
-   elements joined with field marks, unassigned ones as '' and without
-   trailing empties, so a stub expecting '' matches an empty matrix
-   (inferred: tests give '' for EB.READ.PARAMETER's MAT parameter). A
-   matrix the test passes to a UTF method still reads as ''. */
 /* A name such as Etext or R.NEW: a letter, then letters, digits and dots. */
 static int utf_property_name(const char *name)
 {
@@ -9117,6 +9112,11 @@ static int utf_property_name(const char *name)
     return 1;
 }
 
+/* What a stub sees of the target's argument: a MAT argument reads as its
+   elements joined with field marks, unassigned ones as '' and without
+   trailing empties, so a stub expecting '' matches an empty matrix
+   (inferred: tests give '' for EB.READ.PARAMETER's MAT parameter). A
+   matrix the test passes to a UTF method still reads as ''. */
 static const char *utf_actual(const jbc_utf_argument *argument)
 {
     if (argument->scalar) return utf_value(argument);
@@ -9131,6 +9131,29 @@ static const char *utf_actual(const jbc_utf_argument *argument)
         joined = i == 1 ? element : jbc_concat(jbc_concat(joined, "\376"), element);
     }
     return joined;
+}
+
+/* A scalar the test passes for a MAT argument of the target: a matrix of
+   its fields, which the scalar takes back, joined, after the run
+   (inferred: tests give a record or '' there, and the routines read the
+   elements as its fields). It has at least 1000 elements, as the
+   routine's DIM keeps the matrix it is given. */
+jbc_matrix jbc_utf_scalar_matrix(jbc_variable *scalar)
+{
+    const char *text = scalar->value ? scalar->value : "";
+    int bound = 1;
+    for (const char *c = text; *c; ++c) bound += *c == '\376';
+    if (bound < 1000) bound = 1000;
+    struct jbc_slots *s = jbc_matrix_storage(NULL, NULL, 1, &bound, NULL, "", 0, 0);
+    jbc_matparse(s->values, 1, s->bounds, NULL, NULL, text, "\376", NULL, "", 0, 0);
+    return (jbc_matrix){s->values, s->bounds, s->rank, s->count};
+}
+
+void jbc_utf_scalar_back(jbc_variable *scalar, jbc_matrix matrix)
+{
+    jbc_utf_argument argument = {NULL, matrix, 0};
+    assign_value(scalar, utf_actual(&argument));
+    jbc_release(matrix.values);
 }
 
 /* Values of by_value parameters stay alive while UTF holds them. */
@@ -9378,6 +9401,19 @@ static int utf_specificity(const struct utf_stub *stub)
     return score;
 }
 
+/* A DEFC C function, such as T24's Logger, answers from its stubs; one
+   the test doesn't stub is part of the runtime and does nothing
+   (inferred: tests that don't stub Logger pass under TAFJ). */
+const char *jbc_utf_stub(const char *name, int count, jbc_utf_argument *args);
+
+const char *jbc_utf_c_function(const char *name, int count, jbc_utf_argument *args)
+{
+    for (int i = 0; i < utf.stub_count; ++i)
+        if (!jbc_strcasecmp(utf.stubs[i].name, name)) return jbc_utf_stub(name, count, args);
+    ++*utf_calls_to(name);
+    return "";
+}
+
 /* Called by the generated body of each routine the program doesn't
    define: answers from the stubs, then from the test's records for the
    data-access routines, or fails the test. */
@@ -9434,6 +9470,19 @@ const char *jbc_utf_stub(const char *name, int count, jbc_utf_argument *args)
     }
     const char *answer = "";
     if (!found && utf_data_access(name, count, args, &answer)) return answer;
+    if (!found) {
+        /* A call that a used-up stub would match does nothing, as with
+           ignoreMissingStubs (inferred: T24 routines call
+           EB.ErrorProcessing.StoreEndError again after a test's single
+           stub of it has answered, and those tests pass under TAFJ). */
+        for (int i = 0; i < utf.stub_count; ++i) {
+            struct utf_stub *stub = &utf.stubs[i];
+            if ((!jbc_strcasecmp(stub->name, name) || (routine && !jbc_strcasecmp(stub->name, routine))) &&
+                !stub->repeatable && stub->invocations &&
+                utf_stub_matches(stub, count, args) && utf_conditions_hold(stub))
+                return "";
+        }
+    }
     if (!found) {
         if (!utf.ignore_missing) {
             char text[400], shown[80];

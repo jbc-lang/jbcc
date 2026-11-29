@@ -236,8 +236,9 @@ REAL_DEPTH = int(os.environ.get("JBCC_TUT_REAL_DEPTH", "3"))
 REAL_LIMIT = int(os.environ.get("JBCC_TUT_REAL_LIMIT", "300"))
 
 
-def real_routines(test, target_unit, root, directories, exclude):
-    """The routines the target calls that the test does not stub, linked
+def real_routines(test, callers, root, directories, exclude):
+    """The routines the target, or the test itself, calls that the test
+    does not stub (as the test's CHARX(30)), linked
     as themselves. UTF runs a routine the test does not stub, unless the
     test calls ignoreMissingStubs (inferred: tests that stub only some of
     their target's calls pass in R19). Only routines called by their own
@@ -252,17 +253,20 @@ def real_routines(test, target_unit, root, directories, exclude):
     # A stub named as a component method also stands for its routine.
     stubbed |= {methods[name].casefold() for name in list(stubbed) if name in methods}
     units = []
-    callers = [target_unit]
     for _ in range(REAL_DEPTH):
         added = real_callees(callers, stubbed, root, directories, exclude)
         units += added
         callers = added
         if not added or len(units) > REAL_LIMIT:
             break
+    else:
+        # Past the depth, a routine that calls nothing, such as
+        # AA.Framework.OptionSelected's OPTION.SELECTED, still runs itself.
+        units += real_callees(callers, stubbed, root, directories, exclude, leaves=True)
     return units
 
 
-def real_callees(callers, stubbed, root, directories, exclude):
+def real_callees(callers, stubbed, root, directories, exclude, leaves=False):
     units = []
     for call, kinds, is_function in (call for caller in callers for call in caller.calls):
         name = call.word
@@ -287,6 +291,10 @@ def real_callees(callers, stubbed, root, directories, exclude):
             or unit.routine.word != routine
             or unit.is_function != is_function
             or not COMPILER.compatible_call_kinds(kinds, formals)
+            # TF.LIST.INSERT.ELEMENT only calls TF.List.insert, the method
+            # that names it: the runtime implements such a method itself.
+            or (routine != name and any(c.word == name for c, _, _ in unit.calls))
+            or (leaves and unit.calls)
         ):
             continue
         exclude.update({name, routine})
@@ -322,7 +330,7 @@ def link_units(test, target, root, directories, real=True):
         compile_cached(target, root, directories),
     ]
     if real and units[1].routine is not None:
-        units += real_routines(test, units[1], root, directories, {units[1].routine.word})
+        units += real_routines(test, units[:2], root, directories, {units[1].routine.word})
     accessors = {call.word for unit in units for call, _, _ in unit.calls}
     # A change or condition on a matrix-backed property, such as RNew, sets
     # or reads it whole (setDynArrayToRNew, getDynArrayFromRNew).

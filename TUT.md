@@ -483,6 +483,35 @@ deep (step 4), all 26,307 tests in 38 min:
 | unsupported | 10 | |
 | rejected and the rest | 483 | |
 
+#### Test calls and leaves baseline (2026-11-29)
+
+All 26,307 tests in 40 min, with these changes:
+- a dynamic-array position below -1 appends, as in TAFC;
+- a scalar the test passes for the target's MAT parameter is a matrix of
+  its fields (`EOD.ACCOUNTING`'s `MAT YR.LOCKED.ACCOUNT`), which the
+  scalar takes back after the run; such a matrix read with fewer
+  subscripts takes the missing ones as 1, as in TAFC;
+- a call that a used-up stub would match does nothing (routines call
+  `EB.ErrorProcessing.StoreEndError` again after its one stub answered),
+  after the test's records have had their turn;
+- a DEFC function the test doesn't stub, such as `Logger`, does nothing;
+- the routines the test itself calls run as themselves (`CHARX(30)`), and
+  past the depth, so do routines that call nothing
+  (`AA.Framework.OptionSelected`). A method whose routine only calls the
+  method, as `TF.List.insert`, is the runtime's own and stays a stub.
+
+| State | Tests | Change from the real routines baseline |
+|---|---:|---|
+| passed | 23,146 | 88.0%; 251 more, none fewer |
+| failed | 2,242 | |
+| timeout | 39 | |
+| error | 387 | |
+| unsupported | 10 | |
+| rejected and the rest | 483 | |
+
+Of the failures, `EB.API.RoundAmount` stubs expect amounts that TAFJ
+computed differently (`9691.6363636320024` where jbcc has `9690.6672`).
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table
