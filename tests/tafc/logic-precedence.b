@@ -1,0 +1,28 @@
+* tafc-emulation: prime
+* TAFC-CROSSCHECK.md: precedence of AND, OR, comparisons, concatenation,
+* arithmetic, MATCHES and unary minus.
+A = 1 ; B = 2 ; C = 0
+CRT '1 ' : (A = 1 AND B = 2 OR C)
+CRT '2 ' : (A = 2 AND B = 2 OR C = 0)
+CRT '3 ' : (C OR A AND C)
+CRT '4 ' : (A : B = '12')
+CRT '5 ' : (1 + 2 : 3 * 4)
+CRT '6 ' : ('a' : 1 + 2)
+CRT '7 ' : (NOT(1) + 1)
+CRT '8 ' : (-2 + 3 * 4)
+CRT '9 ' : (2 * 3 + 4 : 5)
+CRT '10 ' : ('12' MATCHES '2N' : 'x')
+CRT '11 ' : (A < B : 'x')
+CRT '12 ' : (10 - 2 - 3)
+CRT '13 ' : (64 / 4 / 2)
+CRT '14 ' : (2 ** 3 * 2)
+CRT '15 ' : (- 3 ** 2)
+CRT '16 ' : (A = 1 OR B = 3 AND C = 1)
+CRT '17 ' : (1 : 2 + 3 : 4)
+CRT '18 ' : ('ab' : 'c' = 'abc' : '')
+CRT '19 ' : (5 - -3)
+CRT '20 ' : (A AND B AND 'x')
+CRT '21 ' : ('' OR '0' OR 'a')
+CRT '22 ' : (1 + 1 = 2 AND 'b' > 'a')
+CRT '23 ' : ('3' + '4' : '5')
+CRT '24 ' : (A # B AND B # C)

@@ -1,2 +1,2 @@
-CRT 2 ** 'x'
+CRT 'x' ** 2
 CRT 'done'
