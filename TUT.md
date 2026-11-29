@@ -575,6 +575,26 @@ with these changes:
 | unsupported | 11 | |
 | rejected and the rest | 477 | |
 
+#### Collector and conditions baseline (2026-11-29)
+
+All 26,307 tests, with these changes:
+- the runtime's collector no longer scans every matrix element and live
+  variable for each pending value, which made T24 programs with large
+  COMMON blocks run for minutes (`ND.DEAL` passes in 0.3 s);
+- a stub's condition takes a matcher, as
+  `addStubCommonCondition(STUB, COMI, UTF.matches(...))` does: `CFQ`
+  stubs never answered, and loops waiting on COMI ran until the timeout;
+- every feature set gets a precompiled runtime.
+
+| State | Tests | Change from the typo masks and early matrices baseline |
+|---|---:|---|
+| passed | 23,419 | 89.0%; 22 more, none fewer |
+| failed | 2,239 | |
+| timeout | 31 | 9 fewer; the rest loop in the targets, as nested FORs over the test's data or more CFQ loops |
+| error | 130 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table
