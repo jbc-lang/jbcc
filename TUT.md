@@ -156,8 +156,20 @@ statement forms are the only ones to look at later.
       program that fails to build that way is built whole, so the
       runtime object never decides a result; `--no-runtime-object` turns
       it off;
+    - `tut-objects/`: each linked routine compiled once into an object,
+      keyed on its C and the runtime header, and shared by every test that
+      links it; a test compiles only its own part (prototypes, the test and
+      its stubs). A routine that can't be compiled apart, or a program that
+      fails to link that way, is built whole, so objects never decide a
+      result; `--no-unit-objects` turns it off. The full corpus fills it
+      with about 1.5 GB. All 26,307 tests then run in 23 min with empty
+      caches and 18 min with them filled, down from 29, every test in the
+      same state;
     - each worker takes batches of up to 48 tests from one module
-      directory, so the routines they link stay in its memory.
+      directory, so the routines they link stay in its memory;
+    - a program with the routines the test doesn't stub is built once,
+      and built again with them stubbed only when that fails (there is no
+      separate syntax check).
 
     On every 8th test (3,289), 8 workers: 305 s before, 265 s with
     empty caches, 191 s with them filled, with the same results. All

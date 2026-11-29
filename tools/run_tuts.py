@@ -23,6 +23,7 @@ and belongs outside the repository.
 
 import argparse
 import hashlib
+import inspect
 import io
 import json
 import os
@@ -146,6 +147,7 @@ synthesized = None
 disk_cache = None  # (directory, version) of the translated units on disk
 insert_files = {}  # FILE.CONTROL by filecontrol, from the I_F inserts
 runtime_objects = None  # runtime_object.RuntimeObjects, when cc is Clang
+unit_objects = None  # the directory of the routines' objects (routine_objects)
 C_FLAGS = ["-std=c99", "-w"]
 # A test's body is one C function, with a slot for each temporary, and
 # each GOSUB enters it again: large tests need more than the default 8 MB
@@ -164,10 +166,11 @@ def larger_stack():
 
 def initialize_worker(
     include_index, members, accessors, table_files, method_routines, routine_paths, unit_cache_setting,
-    runtime_directory, files_by_name,
+    runtime_directory, files_by_name, objects_directory=None,
 ):
     global properties, tables, methods, synthesized, targets_by_name, disk_cache, runtime_objects
-    global insert_files
+    global insert_files, unit_objects
+    unit_objects = objects_directory
     insert_files = files_by_name
     check_corpus.initialize_worker(include_index, members)
     properties, tables, methods = accessors, table_files, method_routines
@@ -188,16 +191,20 @@ def initialize_worker(
 # tools. The cache key adds the settings and the source's bytes.
 CACHE_SOURCES = [
     Path(__file__).resolve().parents[1] / "src/jbcc/compiler.py",
-    Path(__file__).resolve(),
     Path(__file__).resolve().with_name("check_corpus.py"),
     Path(__file__).resolve().with_name("t24_components.py"),
 ]
 
 
 def cache_version(settings):
+    """The key of the run's translated units: jbcc's compiler, the corpus
+    tools translation uses, and this file's translate and unit_index, so
+    that other edits to this file keep the cache."""
     digest = hashlib.blake2b(repr(settings).encode(), digest_size=16)
     for path in CACHE_SOURCES:
         digest.update(path.read_bytes())
+    for function in (translate, unit_index):
+        digest.update(inspect.getsource(function).encode())
     return digest.hexdigest()
 
 
@@ -501,19 +508,24 @@ def build(path, target_path, root, directories, aliases, real):
             table = ".".join(parts[:-1])
             if table not in tables and parts[-2] in insert_files:
                 bound.setdefault(table, insert_files[parts[-2]])
-    source, libraries = COMPILER.link_units(
+    parts = COMPILER.link_parts(
         units,
         utf_aliases=aliases,
         stub_missing=True,
         utf_tables=bound,
         utf_routines={name: methods[name] for name in called if name in methods},
     )
-    return source, libraries, real_count > 0
+    source = "\n".join(
+        [parts.features, parts.runtime] + parts.prototypes + [text for _, text in parts.rendered] + parts.stubs
+    )
+    return source, parts.libraries, real_count > 0, parts
 
 
-def program_inputs(source, work):
+def program_inputs(source, work, linked=None):
     """The cc inputs for a generated program written in work: only the
-    program's own part, with the runtime precompiled once, when it can be."""
+    program's own part, with the runtime precompiled once, when it can be.
+    Given the program's parts, its routines are objects compiled once and
+    kept in unit_objects (routine_objects)."""
     data = source.encode("utf-8")
     parts = runtime_objects.split(data) if runtime_objects else None
     built = runtime_objects.for_features(parts[0]) if parts else None
@@ -522,24 +534,83 @@ def program_inputs(source, work):
         c_file.write_bytes(data)
         return [str(c_file)]
     directory, hooks = built
-    c_file.write_bytes(runtime_object.thin_program(parts[1], hooks))
-    return [*runtime_object.include_flags(directory), str(c_file), str(directory / runtime_object.OBJECT)]
+    objects = routine_objects(linked, directory) if linked and unit_objects else None
+    if objects is None:
+        c_file.write_bytes(runtime_object.thin_program(parts[1], hooks))
+        return [*runtime_object.include_flags(directory), str(c_file), str(directory / runtime_object.OBJECT)]
+    separate = {id(unit) for unit, _ in objects}
+    program = "\n".join(
+        linked.prototypes + [text for unit, text in linked.rendered if id(unit) not in separate] + linked.stubs
+    )
+    hooks = hooks | set(COMPILER.SEPARATE_HOOKS)
+    c_file.write_bytes(runtime_object.thin_program(program.encode("utf-8"), hooks))
+    return [
+        *runtime_object.include_flags(directory),
+        str(c_file),
+        *(str(o) for _, o in objects),
+        str(directory / runtime_object.OBJECT),
+    ]
 
 
-def compiles(built):
-    """Whether the C compiler accepts the program (a syntax check). A
-    program that fails with the precompiled runtime is checked whole, so
-    that the runtime object never decides it."""
-    with tempfile.TemporaryDirectory(prefix="tut-check-") as work:
-        work = Path(work)
-        inputs = [i for i in program_inputs(built[0], work) if not i.endswith(".o")]
-        if subprocess.run(["cc", *C_FLAGS, "-fsyntax-only", *inputs], capture_output=True).returncode == 0:
-            return True
-        if len(inputs) == 1:
-            return False
+def routine_objects(linked, directory):
+    """[(unit, object)] for each routine of a linked program, compiled
+    apart from the program with the runtime's header in directory, or
+    None when one can't be. An object is kept by its C source's digest,
+    so that every program with the same routine, as the tests of one
+    module link, reuses it within a run and across runs. The routines a
+    program lacks compile in one cc run, with the header precompiled."""
+    header = (directory / runtime_object.HEADER).read_bytes()
+    objects = []
+    missing = {}
+    for unit, text in linked.rendered:
+        if not unit.routine:
+            continue
+        declarations = COMPILER.unit_declarations(unit, linked)
+        if declarations is None:
+            return None
+        source = declarations.encode("utf-8") + b"\n" + text.encode("utf-8")
+        digest = hashlib.blake2b(header + b"\0" + source + repr(C_FLAGS).encode(), digest_size=20).hexdigest()
+        target = unit_objects / digest[:2] / f"{digest}.o"
+        if not target.exists():
+            missing[digest] = (source, target)
+        objects.append((unit, target))
+    if missing:
+        # The header, precompiled when runtime_object could (its PCH).
+        pch = directory / runtime_object.PCH
+        prefix = ["-include-pch", str(pch)] if pch.exists() else ["-include", str(directory / runtime_object.HEADER)]
+        unit_objects.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="build-", dir=unit_objects) as work:
+            for digest, (source, _) in missing.items():
+                (Path(work) / f"{digest}.c").write_bytes(source)
+            compiled = subprocess.run(
+                ["cc", *C_FLAGS, *prefix, "-c", *(f"{digest}.c" for digest in missing)],
+                cwd=work,
+                capture_output=True,
+            )
+            if compiled.returncode:
+                return None
+            for digest, (_, target) in missing.items():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(Path(work) / f"{digest}.o", target)
+    return objects
+
+
+def build_program(built, work, program):
+    """cc's run building the program, with the runtime and routines
+    precompiled when they can be; a program that fails that way is built
+    whole, so that the precompiled parts never decide a test's result."""
+    source, libraries, _, linked = built
+    inputs = program_inputs(source, work, linked)
+    made = subprocess.run(
+        ["cc", *C_FLAGS, *inputs, *libraries, *STACK, "-o", str(program)], capture_output=True, text=True
+    )
+    if made.returncode and len(inputs) > 1:
         whole = work / "whole.c"
-        whole.write_text(built[0], encoding="utf-8")
-        return subprocess.run(["cc", *C_FLAGS, "-fsyntax-only", str(whole)], capture_output=True).returncode == 0
+        whole.write_text(source, encoding="utf-8")
+        made = subprocess.run(
+            ["cc", *C_FLAGS, str(whole), *libraries, *STACK, "-o", str(program)], capture_output=True, text=True
+        )
+    return made
 
 
 def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
@@ -569,9 +640,8 @@ def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
                 # A routine the test does not stub may not link with the
                 # others (its COMMON layout, a name clash): stub it instead.
                 built = None
-            if built is None or (built[2] and not compiles(built)):
+            if built is None:
                 built = build(path, target_path, root, directories, aliases, real=False)
-            source, libraries, _ = built
     except COMPILER.Diagnostic as error:
         detail = first_line(str(error).replace(str(root) + os.sep, ""))
         if UNLINKED.search(detail) or "disagree" in detail or "argument" in detail:
@@ -580,19 +650,18 @@ def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
     with tempfile.TemporaryDirectory(prefix="tut-") as work:
         work = Path(work)
         program = work / "test"
-        inputs = program_inputs(source, work)
-        built = subprocess.run(
-            ["cc", *C_FLAGS, *inputs, *libraries, *STACK, "-o", str(program)], capture_output=True, text=True
-        )
-        if built.returncode and len(inputs) > 1:
-            # Never let the precompiled runtime decide a test's result.
-            whole = work / "whole.c"
-            whole.write_text(source, encoding="utf-8")
-            built = subprocess.run(
-                ["cc", *C_FLAGS, str(whole), *libraries, *STACK, "-o", str(program)], capture_output=True, text=True
-            )
-        if built.returncode:
-            return relative, "not built", target, first_line(built.stderr)
+        made = build_program(built, work, program)
+        if made.returncode and built[2]:
+            # The routines the test does not stub may not build with the
+            # others: stub them instead.
+            try:
+                with redirect_stderr(io.StringIO()):
+                    built = build(path, target_path, root, directories, aliases, real=False)
+            except COMPILER.Diagnostic as error:
+                return relative, "rejected", target, first_line(str(error).replace(str(root) + os.sep, ""))
+            made = build_program(built, work, program)
+        if made.returncode:
+            return relative, "not built", target, first_line(made.stderr)
         try:
             ran = subprocess.run(
                 [str(program)],
@@ -664,6 +733,9 @@ def main():
     parser.add_argument(
         "--no-runtime-object", action="store_true", help="compile the runtime into every test program"
     )
+    parser.add_argument(
+        "--no-unit-objects", action="store_true", help="compile every routine into each test program"
+    )
     options = parser.parse_args()
 
     root = options.corpus.resolve()
@@ -702,9 +774,11 @@ def main():
         for path in root.rglob("I_F.*")
         if path.is_file()
     }
-    runtime_directory = None
+    runtime_directory = objects_directory = None
     if not options.no_runtime_object and runtime_object.clang_available():
         runtime_directory = Path(__file__).resolve().parents[1] / ".cache/tut-runtime"
+        if not options.no_unit_objects:
+            objects_directory = Path(__file__).resolve().parents[1] / ".cache/tut-objects"
 
     run = partial(
         run_test,
@@ -723,7 +797,7 @@ def main():
         initializer=initialize_worker,
         initargs=(
             include_index, members, accessors, table_files, method_routines, targets, unit_cache_setting,
-            runtime_directory, files_by_name,
+            runtime_directory, files_by_name, objects_directory,
         ),
     ) as pool:
         for batch in pool.map(partial(run_batch, run), batches(tests)):

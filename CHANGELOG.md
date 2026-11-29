@@ -47,6 +47,15 @@
 
 ### Changed
 
+- `tools/run_tuts.py` compiles each linked routine once into a cached
+  object (`.cache/tut-objects`) and builds each test from its own part
+  and those objects; `compiler.link_parts` gives a linked program in
+  parts. The unit cache's key covers only what translation uses, and a
+  program is built once instead of syntax-checked first. A full run takes
+  23 min with empty caches and 18 min with them filled, down from 29,
+  with the same results.
+  `tools/compare_tut_reports.py` (`just tut-compare`) compares two runs.
+
 - Units may declare a named COMMON block with fewer or more members, and
   share the ones they have by position, as in TAFC PB201214; each block
   is sized for its largest declaration.
