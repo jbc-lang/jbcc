@@ -135,16 +135,18 @@ def read_targets(catalogue, extract, extract_root):
 properties = {}
 tables = {}
 methods = {}
+targets_by_name = {}
 unit_cache = OrderedDict()
 CACHE_SIZE = 3000
 synthesized = None
 next_index = 0
 
 
-def initialize_worker(include_index, members, accessors, table_files, method_routines):
-    global properties, tables, methods, synthesized
+def initialize_worker(include_index, members, accessors, table_files, method_routines, routine_paths):
+    global properties, tables, methods, synthesized, targets_by_name
     check_corpus.initialize_worker(include_index, members)
     properties, tables, methods = accessors, table_files, method_routines
+    targets_by_name = routine_paths
     synthesized = Path(tempfile.mkdtemp(prefix="tut-units-"))
 
 
@@ -224,14 +226,103 @@ PROPERTY_CHANGE = re.compile(
 )
 
 
-def link_units(test, target, root, directories):
+# Routines the UTF runtime answers from the test's records (utf_data_access).
+DATA_ROUTINES = {"F.READ", "F.READU", "CACHE.READ", "F.WRITE", "F.DELETE", "OPF", "F.RELEASE"}
+STUB_NAME = re.compile(rb"""UTF\.add(?:EasyQA)?Stub\(\s*(["'])([^"']+)\1""", re.I)
+ANY_STUB = re.compile(rb"UTF\.add(?:EasyQA)?Stub\(", re.I)
+
+
+REAL_DEPTH = int(os.environ.get("JBCC_TUT_REAL_DEPTH", "3"))
+REAL_LIMIT = int(os.environ.get("JBCC_TUT_REAL_LIMIT", "300"))
+
+
+def real_routines(test, target_unit, root, directories, exclude):
+    """The routines the target calls that the test does not stub, linked
+    as themselves. UTF runs a routine the test does not stub, unless the
+    test calls ignoreMissingStubs (inferred: tests that stub only some of
+    their target's calls pass in R19). Only routines called by their own
+    name, and only one level: their calls go to the stubs."""
+    source = test.read_bytes()
+    if re.search(rb"UTF\.ignoreMissingStubs", source, re.I):
+        return []
+    named = STUB_NAME.findall(source)
+    if len(named) != len(ANY_STUB.findall(source)):
+        return []  # a stub named by a variable: its routine is unknown
+    stubbed = {name.decode("latin-1").casefold() for _, name in named}
+    # A stub named as a component method also stands for its routine.
+    stubbed |= {methods[name].casefold() for name in list(stubbed) if name in methods}
+    units = []
+    callers = [target_unit]
+    for _ in range(REAL_DEPTH):
+        added = real_callees(callers, stubbed, root, directories, exclude)
+        units += added
+        callers = added
+        if not added or len(units) > REAL_LIMIT:
+            break
+    return units
+
+
+def real_callees(callers, stubbed, root, directories, exclude):
+    units = []
+    for call, kinds, is_function in (call for caller in callers for call in caller.calls):
+        name = call.word
+        # A component method runs the routine its definition names.
+        routine = name if name in targets_by_name else methods.get(name.casefold(), "")
+        if (
+            name in exclude
+            or name.casefold() in stubbed
+            or routine.casefold() in stubbed
+            or routine.upper() in DATA_ROUTINES
+            or routine in exclude
+            or routine not in targets_by_name
+        ):
+            continue
+        try:
+            unit = compile_cached(root / targets_by_name[routine], root, directories)
+        except Exception:
+            continue
+        formals = tuple(unit.formals.values()) if unit.routine is not None else ()
+        if (
+            unit.routine is None
+            or unit.routine.word != routine
+            or unit.is_function != is_function
+            or not COMPILER.compatible_call_kinds(kinds, formals)
+        ):
+            continue
+        exclude.update({name, routine})
+        units.append(unit)
+        if routine != name:
+            source = method_wrapper(name, routine, formals, is_function)
+            try:
+                units.append(compile_cached(synthesized_path(name, source), root, directories))
+            except Exception:
+                units.pop()
+    return units
+
+
+def method_wrapper(name, routine, formals, is_function):
+    """jBC for a component method that runs its routine, as
+    AA.Framework.GetSystemDate runs AA.GET.SYSTEM.DATE."""
+    parameters = ", ".join(("MAT " if matrix else "") + f"P{i + 1}" for i, matrix in enumerate(formals))
+    if is_function:
+        return (
+            f"FUNCTION {name}({parameters})\nDEFFUN {routine}({', '.join('MAT' if m else '' for m in formals)})\n"
+            f"RETURN {routine}({parameters})\nEND\n"
+        )
+    return f"SUBROUTINE {name}({parameters})\nCALL {routine}({parameters})\nRETURN\nEND\n"
+
+
+def link_units(test, target, root, directories, real=True):
     """The test, its target and the component property accessors they
-    use, as synthesized units. Every other routine they call is a stub
-    that the UTF runtime answers (TUT.md)."""
+    use, as synthesized units. The routines the test does not stub run as
+    themselves; every other routine they call is a stub that the UTF
+    runtime answers (TUT.md)."""
     units = [
         compile_cached(test, root, directories, cache=False),
         compile_cached(target, root, directories),
     ]
+    if real and units[1].routine is not None:
+        units += real_routines(test, units[1], root, directories, {units[1].routine.word})
     accessors = {call.word for unit in units for call, _, _ in unit.calls}
     # A change or condition on a matrix-backed property, such as RNew, sets
     # or reads it whole (setDynArrayToRNew, getDynArrayFromRNew).
@@ -257,6 +348,39 @@ def last_line(text):
     return next((line for line in reversed(text.splitlines()) if line.strip()), "")
 
 
+def build(path, target_path, root, directories, aliases, real):
+    """The C program and libraries for a test with its target."""
+    units = link_units(path, target_path, root, directories, real=real)
+    real_count = len(units) - len(link_units(path, target_path, root, directories, real=False)) if real else 0
+    called = {call.word for unit in units for call, _, _ in unit.calls}
+    used = {name.rsplit(".", 1)[0] for name in called}
+    # A component's table<Name> read names the table by its member.
+    used.update(
+        f"{component}.{member[5:]}"
+        for component, member in (name.rsplit(".", 1) for name in called if "." in name)
+        if member.startswith("table") and len(member) > 5
+    )
+    source, libraries = COMPILER.link_units(
+        units,
+        utf_aliases=aliases,
+        stub_missing=True,
+        utf_tables={table: tables[table] for table in used if table in tables},
+        utf_routines={name: methods[name] for name in called if name in methods},
+    )
+    return source, libraries, real_count > 0
+
+
+def compiles(built):
+    """Whether the C compiler accepts the program (a syntax check)."""
+    source = built[0]
+    with tempfile.TemporaryDirectory(prefix="tut-check-") as work:
+        c_file = Path(work) / "test.c"
+        c_file.write_text(source, encoding="utf-8")
+        return subprocess.run(
+            ["cc", "-std=c99", "-w", "-fsyntax-only", str(c_file)], capture_output=True
+        ).returncode == 0
+
+
 def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
     """(relative path, state, target, detail) for one test."""
     path = root / relative
@@ -278,22 +402,15 @@ def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
     try:
         # jbcc's warnings about the corpus sources are not the test's result.
         with redirect_stderr(io.StringIO()):
-            units = link_units(path, target_path, root, directories)
-            called = {call.word for unit in units for call, _, _ in unit.calls}
-            used = {name.rsplit(".", 1)[0] for name in called}
-            # A component's table<Name> read names the table by its member.
-            used.update(
-                f"{component}.{member[5:]}"
-                for component, member in (name.rsplit(".", 1) for name in called if "." in name)
-                if member.startswith("table") and len(member) > 5
-            )
-            source, libraries = COMPILER.link_units(
-                units,
-                utf_aliases=aliases,
-                stub_missing=True,
-                utf_tables={table: tables[table] for table in used if table in tables},
-                utf_routines={name: methods[name] for name in called if name in methods},
-            )
+            try:
+                built = build(path, target_path, root, directories, aliases, real=True)
+            except COMPILER.Diagnostic:
+                # A routine the test does not stub may not link with the
+                # others (its COMMON layout, a name clash): stub it instead.
+                built = None
+            if built is None or (built[2] and not compiles(built)):
+                built = build(path, target_path, root, directories, aliases, real=False)
+            source, libraries, _ = built
     except COMPILER.Diagnostic as error:
         detail = first_line(str(error).replace(str(root) + os.sep, ""))
         if UNLINKED.search(detail) or "disagree" in detail or "argument" in detail:
@@ -390,7 +507,7 @@ def main():
     with ProcessPoolExecutor(
         max_workers=options.j,
         initializer=initialize_worker,
-        initargs=(include_index, members, accessors, table_files, method_routines),
+        initargs=(include_index, members, accessors, table_files, method_routines, targets),
     ) as pool:
         for relative, state, target, detail in pool.map(run, tests, chunksize=4):
             counts[state] += 1

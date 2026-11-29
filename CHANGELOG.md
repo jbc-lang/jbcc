@@ -26,7 +26,9 @@
   MAT argument by its elements and answer `CALL @name` to a routine the
   program lacks; a property change on a matrix such as `RNew` sets it
   whole. `addStubCacheChange`, `setFilePointer`, `lockRecord`, `endsWith`
-  and `addStubCommonChange` with a quoted name are supported. 22,511 of the
+  and `addStubCommonChange` with a quoted name are supported. A routine
+  the test does not stub runs as itself, three calls deep, unless the test
+  calls `ignoreMissingStubs`. 22,895 of the
   26,307 tests pass.
 
 ### Changed

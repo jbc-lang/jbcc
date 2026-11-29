@@ -57,7 +57,7 @@ AGENTS.md).
 | `setTarget(name)` | 26,313 | the routine under test |
 | `getNbInvocation(stub)` | 21,142 | how often a stub was called |
 | `setParam` | 15,052 | replaces a parameter (inferred) |
-| `ignoreMissingStubs` | 8,635 | lets the target call routines that are not stubbed. So without it, an unstubbed call is a failure (inferred). |
+| `ignoreMissingStubs` | 8,635 | makes a call to a routine that is not stubbed do nothing; without it the routine runs (inferred, step 4). |
 | `getRecord(file, key)` | 4,484 | reads a record back after the run |
 | `addStubPropertyChange`, `addStubCommonChange`, `addStubCacheChange` | 6,448 | a stub that also changes a property, a COMMON variable or the cache |
 | `assertContains`, `assertTrue`, `assertFalse`, `assertNotEquals`, `matches`, `contains` | about 9,000 | further checks |
@@ -201,9 +201,20 @@ and its own helpers.
       COMMON variable or matrix element. They include `I_COMMON` and
       `I_EQUATE` first, as T24 routines do; other inserts size their
       matrices with `I_COMMON`'s `EQU C$SYSDIM TO 500`.
-- [ ] Settle how `ignoreMissingStubs` behaves. Now an unstubbed call does
-      nothing; the other reading, running the real routine, needs
-      transitive linking for those calls only.
+- [x] A routine the test does not stub runs as itself, unless the test
+      calls `ignoreMissingStubs`, under which an unstubbed call does
+      nothing (inferred: 789 tests failed at a call to a routine they
+      never stub, which TAFJ must have run). `tools/run_tuts.py` links the
+      routines the target calls that the test doesn't stub, and theirs,
+      three levels deep; a component method runs its routine through a
+      generated wrapper, and a stub named after either stands for both.
+      The calls below that level, and data-access routines such as
+      `F.READ`, still go to the stubs and records. A test that names a
+      stub with a variable, or whose routines don't link together (a
+      COMMON layout, a name clash), is built without them. Of the 1,077
+      tests failing at an unstubbed call, 1 level passes 300, 2 pass 364,
+      3 pass 382, 4 pass 379, and no limit passes 276: deeper code needs
+      more of T24's environment.
 
 ### 5. Stubs
 
@@ -218,7 +229,8 @@ and its own helpers.
       the one with the most expected values and conditions that aren't
       `any()`; of equally specific ones, the newest. A call no stub
       matches fails the test with the call and its arguments, unless
-      `ignoreMissingStubs`. Evidence: `AA.ACCOUNT.SETTLE.SUSP_2` defines
+      `ignoreMissingStubs` (a call to a routine the test never stubs runs
+      the routine instead, step 4). Evidence: `AA.ACCOUNT.SETTLE.SUSP_2` defines
       two equally specific stubs and expects the second to answer;
       `EB.USER.ROLES.VALIDATE_005` defines a stub with two conditions and
       then a general one, and expects the first. Taking the first match
@@ -456,6 +468,20 @@ quoted `addStubCommonChange` names, all 26,307 tests:
 | error | 386 | |
 | unsupported | 10 | misspelt methods, `mockSYSTEM`, `removeStub` |
 | rejected and the rest | 484 | |
+
+#### Real routines baseline (2026-11-28)
+
+With the routines a test does not stub running as themselves, three calls
+deep (step 4), all 26,307 tests in 38 min:
+
+| State | Tests | Change from the UTF methods baseline |
+|---|---:|---|
+| passed | 22,895 | 87.0%; 385 more, 1 fewer (`ND.DEAL_03`, a timeout under load that passes alone) |
+| failed | 2,473 | |
+| timeout | 44 | |
+| error | 402 | |
+| unsupported | 10 | |
+| rejected and the rest | 483 | |
 
 ### 7. The rest
 
