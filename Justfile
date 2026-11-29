@@ -94,6 +94,10 @@ tut report *args:
         --t24-catalog ../t24-extract/catalog.sqlite -I .cache/PB201214/include \
         --t24-domain-inserts .cache/domain-inserts/201809-R19 -o "$report" "$@"
 
+# Compare two `just tut` reports; fails when a test that passed in the first doesn't pass in the second.
+tut-compare baseline report:
+    @python3 tools/compare_tut_reports.py "$1" "$2"
+
 # Unpack the PB201214 jBC headers (JBC.h, jportB.h, jimiB.h) from a jbc-extract checkout.
 tafc-headers extract="../jbc-extract":
     #!/usr/bin/env sh

@@ -6507,7 +6507,30 @@ def compile_program(
     )
 
 
-def link_units(
+def link_units(units, *args, **kwargs):
+    """Check the linkage of compiled units, one main program and its
+    routines, and return the program's C source and libraries (link_parts
+    takes the same arguments)."""
+    parts = link_parts(units, *args, **kwargs)
+    source = "\n".join(
+        [parts.features, parts.runtime]
+        + parts.prototypes
+        + [text for _, text in parts.rendered]
+        + parts.stubs
+    )
+    return source, parts.libraries
+
+
+class LinkedParts:
+    """A linked program in parts, so that a caller can compile each
+    routine apart from the program (unit_declarations) and reuse its
+    object; link_units joins them into one C source."""
+
+    def __init__(self, **fields):
+        self.__dict__.update(fields)
+
+
+def link_parts(
     units,
     memory_files=(),
     memory_dicts=(),
@@ -6519,9 +6542,8 @@ def link_units(
     utf_tables=None,
     utf_routines=None,
 ):
-    """Check the linkage of compiled units, one main program and its
-    routines, and return the program's C source and libraries. utf_tables
-    and utf_routines are render_utf_targets' tables and routines. Each unit
+    """link_units' checks and C, in parts (LinkedParts). utf_tables and
+    utf_routines are render_utf_targets' tables and routines. Each unit
     needs a distinct index (compile_unit's index). With stub_missing, a
     routine no unit defines gets a body that answers from the UTF stubs
     of a unit test (TUT.md)."""
@@ -6600,35 +6622,85 @@ def link_units(
     prototypes.append(render_exit_callbacks(units))
     prototypes.append(render_common_sizes(layouts))
     prototypes.append(render_subroutine_exists(units))
-    prototypes.append(
-        render_empty_arguments(
-            units,
-            {
-                **{
-                    routine_symbol(name): tuple(u.formals.values())
-                    for name, u in routines.items()
-                },
-                **{
-                    routine_symbol(name): kinds
-                    for name, (kinds, _) in stubs.items()
-                },
-            },
-        )
-    )
+    signatures = {
+        **{
+            routine_symbol(name): tuple(u.formals.values())
+            for name, u in routines.items()
+        },
+        **{routine_symbol(name): kinds for name, (kinds, _) in stubs.items()},
+    }
+    prototypes.append(render_empty_arguments(units, signatures))
     features = runtime_features(units)
     for unit in units:
         for warning in unit.warnings:
             print(warning, file=sys.stderr)
     if builtin_used:
         print(builtin_include_note(builtin_used), end='', file=sys.stderr)
-    source = "\n".join(
-        [features, runtime]
-        + prototypes
-        + [u.render(memory_files, memory_dicts, memory_locks) for u in units]
-        + [render_utf_stub(name, *stub) for name, stub in stubs.items()]
-    )
     libraries = ['-lm'] if any(unit.uses_math for unit in units) else []
-    return source, libraries
+    return LinkedParts(
+        features=features,
+        runtime=runtime,
+        prototypes=prototypes,
+        rendered=[
+            (u, u.render(memory_files, memory_dicts, memory_locks))
+            for u in units
+        ],
+        stubs=[render_utf_stub(name, *stub) for name, stub in stubs.items()],
+        libraries=libraries,
+        signatures=signatures,
+        is_function={
+            **{routine_symbol(n): u.is_function for n, u in routines.items()},
+            **{routine_symbol(n): f for n, (_, f) in stubs.items()},
+        },
+    )
+
+
+# What a routine compiled apart from its program declares of the program's
+# own definitions (render_indirect_calls, render_subroutine_exists), which
+# the program then defines without static (SEPARATE_HOOKS).
+INDIRECT_CALL_DECLARATIONS = (
+    "typedef union { jbc_variable *scalar; jbc_matrix matrix; } jbc_argument;\n"
+    "int jbc_match_call_kinds(const char *actual, const char *expected);\n"
+    "void jbc_call_indirect(const char *name, const char *kinds, const jbc_argument *args,\n"
+    "                       const char *file, int line, int column);"
+)
+SUBROUTINE_EXISTS_DECLARATION = (
+    "const char *jbc_subroutine_exists(const char *name, jbc_variable *info);"
+)
+SEPARATE_HOOKS = ("jbc_call_indirect", "jbc_subroutine_exists")
+
+
+def unit_declarations(unit, parts):
+    """What a routine's C needs before it when compiled apart from the
+    rest of its program, after the runtime's header: the routines it calls
+    and its empty arguments. None when it can't be compiled apart."""
+    if not unit.routine:
+        return None
+    lines = []
+    if unit.has_indirect_call:
+        lines.append(INDIRECT_CALL_DECLARATIONS)
+    if unit.uses_subroutine_exists:
+        lines.append(SUBROUTINE_EXISTS_DECLARATION)
+    empty = {}
+    declared = set()
+    for target, kinds, is_function in unit.calls:
+        symbol = unit.call_symbol(target.word, kinds)
+        if symbol not in parts.signatures:
+            return None
+        formals = parts.signatures[symbol]
+        if symbol not in declared:
+            declared.add(symbol)
+            lines.append(
+                routine_signature(symbol, formals, parts.is_function[symbol])
+                + ";"
+            )
+        for i, kind in enumerate(kinds):
+            if kind is None:
+                empty[empty_argument_name(symbol, i)] = (
+                    '((jbc_matrix){0})' if formals[i] else EMPTY_SCALAR_ARGUMENT
+                )
+    lines += [f"#define {name} {value}" for name, value in empty.items()]
+    return "\n".join(lines)
 
 
 def render_utf_stub(name, kinds, is_function):
