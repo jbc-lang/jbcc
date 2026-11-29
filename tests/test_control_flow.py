@@ -365,7 +365,7 @@ def test_clear_resets_local_storage_and_preserves_shared_slots(compiler):
 def test_clear_requires_a_path_that_initializes_the_local(compiler):
     source = ROOT / 'tests/programs/clear-unassigned-local.b'
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode == 1
     assert result.stderr == expected_text(
@@ -442,7 +442,7 @@ def test_spaced_concatenating_assignment_requires_initial_value(compiler):
         / 'tests/programs/spaced-concatenating-assignment-requires-initial-value.b'
     )
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert (
@@ -610,7 +610,7 @@ def test_deferred_convert_target_fails_only_when_reached(compiler):
     source = ROOT / 'tests/programs/deferred-convert-target.b'
     binary = compiler.work / 'program'
     command = [CLI, '--exe', source, '-o', binary]
-    strict = subprocess.run(command, capture_output=True, text=True)
+    strict = subprocess.run([*command, '--reject-unassigned-reads'], capture_output=True, text=True)
     assert strict.returncode == 1
     assert f"{source}:3:28: unassigned variable 'Display'" in strict.stderr
     deferred = subprocess.run(
@@ -646,7 +646,7 @@ def test_deferred_scalar_read_warns_and_fails_only_when_reached(
     )
     binary = compiler.work / 'program'
     command = [CLI, '--exe', source, '-o', binary]
-    strict = subprocess.run(command, capture_output=True, text=True)
+    strict = subprocess.run([*command, '--reject-unassigned-reads'], capture_output=True, text=True)
     assert strict.returncode == 1
     assert strict.stderr == expected_text(
         'deferred-scalar-read-warns-and-fails-only-when-reached.stderr',
@@ -701,7 +701,7 @@ def test_deferred_compound_assignment_checks_previous_value_when_reached(
     source = ROOT / 'tests/programs/deferred-compound-assignment.b'
     binary = compiler.work / 'program'
     command = [CLI, '--exe', source, '-o', binary]
-    strict = subprocess.run(command, capture_output=True, text=True)
+    strict = subprocess.run([*command, '--reject-unassigned-reads'], capture_output=True, text=True)
     assert (strict.returncode, strict.stderr) == (
         1,
         expected_text(
@@ -1307,7 +1307,7 @@ def test_case_assignment_diagnostics_exclude_unreachable_and_sibling_arms(
         / fixture_name
     )
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert (
@@ -1446,7 +1446,7 @@ def test_for_reads_without_an_initializer_are_compile_errors(
         / fixture_name
     )
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert (
@@ -1495,7 +1495,7 @@ def test_assignment_probe_does_not_initialize(
         / fixture_name
     )
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert str(source) + location in result.stderr

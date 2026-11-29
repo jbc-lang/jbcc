@@ -8,11 +8,13 @@ where it shows up. The README describes what is implemented.
 These parse and compile, and report the missing backend when reached.
 MISSING-BACKENDS.md lists them in full, with how often T24 uses each.
 
-- XML: `DYNTOXML`, `DYNTOXMLEXT`, `XMLTODYN`, `XMLTOXML`, `READXML` and
-  `READXMLU`.
+- XML: `DYNTOXMLEXT`, `READXML` and `READXMLU`. `DYNTOXML`, `XMLTODYN`
+  and `XMLTOXML` load libxml2 and libxslt when reached, and report the
+  missing backend only without them.
 - Calendar conversion: `DATELOCALETOGREGORIAN` and
   `DATEGREGORIANTOLOCALE`.
-- `ENCRYPT` and `DECRYPT` methods other than ROT13, XOR11 and BASE64.
+- `ENCRYPT` and `DECRYPT` methods other than ROT13, XOR11, BASE64 and
+  `ENCRYPT`'s SHA-256 hash.
 - Licensing, snapshots, the debugger and C functions declared with
   `DEFC`: `VALIDATE_PRODUCT_LICENSE`, `JBASECOREDUMP`, `DEBUG`, and `DEFC`
   calls other than the `JBC.h` cache functions.
@@ -41,18 +43,11 @@ See TAFC-CROSSCHECK.md for the probes.
   jbcc broadcasts it like any other scalar.
 - TAFC prints the result of a division by zero as `0.0nan` or `0.0inf` for
   some divisor types; jbcc gives 0.
-- Spaced comparison chains: TAFC reads `2 < 3 > 0` as the extraction
-  `2<3>` with an implicit format and prints 0; jbcc compares
-  (`tests/tafc/comparison-chains.b`).
 - Before 1970: TAFC drops fractional seconds in MAKETIMESTAMP and
   truncates negative timestamps toward zero, so `LOCALDATE(-1)` is
   1 January 1970; jbcc gives 31 December 1967 + 731 days as the calendar
   says. Dates past 2038 overflow in TAFC's CHANGETIMESTAMP; jbcc's do not.
-- Year 10000 and up: TAFC prints `OCONV(2933629, 'D')` as `01 JAN 0000`;
-  jbcc reports a range error. `ICONV('2023103', 'DG')` is 32767 in TAFC;
-  jbcc reads YYYYDDD.
-- `@TTY` without a terminal: TAFC gives `''` for a plain run; jbcc gives
-  `phantom`, which T24 tests for a background job (`tests/tafc/at-tty.b`).
+- `ICONV('2023103', 'DG')` is 32767 in TAFC; jbcc reads YYYYDDD.
 - A date code that takes the rest of a chain, followed by other codes, as
   in `OCONV(19024, 'D':@VM:'MCL')`: TAFC gives `1`, reading the codes as
   date options; jbcc gives the value back.

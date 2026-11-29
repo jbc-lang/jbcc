@@ -420,22 +420,10 @@ def angle_tokens(words):
                     scopes[-1].append((i, tight))
         elif word == '>' and scopes[-1] and prev.word != '<':
             j, tight = scopes[-1].pop()
-            if not tight and following:
-                # Preserve spaced comparison chains such as A < B > C and
-                # A < B >= C. A selector can end before a binary operator.
-                if adjacent and following.word == '=':
-                    continue
-                clause = following.word in ('THEN', 'ELSE') or (
-                    in_locate and following.word in ('IN', 'BY', 'SETTING')
-                )
-                operand = following.kind in (
-                    'name',
-                    'system_name',
-                    'string',
-                    'number',
-                ) or following.word in ('(', '@')
-                if operand and following.word not in PRECEDENCE and not clause:
-                    continue
+            # TAFC PB201214 reads a spaced A < B > C as the extraction A<B>
+            # with C an implicit format, and A < B >= C as A<B> = C
+            # (tests/tafc/comparison-chains.b); a logical operator, THEN,
+            # ELSE or a bracket between them ends the pairing.
             words[j] = words[j]._replace(kind='array_open')
             words[i] = token._replace(kind='array_close')
     i = 0
@@ -6947,10 +6935,19 @@ def main():
         action='store_true',
         help=option_help(
             """
-            When jbcc cannot prove that a variable is assigned before it is
-            read, warn and check it at runtime instead of rejecting the
-            program. Useful for code that relies on COMMON or on assignments
-            made in other routines.
+            The default: when jbcc cannot prove that a variable is assigned
+            before it is read, it warns and checks the read at runtime,
+            which warns and uses '', as TAFC does.
+            """
+        ),
+    )
+    diagnostics.add_argument(
+        '--reject-unassigned-reads',
+        action='store_true',
+        help=option_help(
+            """
+            Reject a program that reads a variable jbcc cannot prove is
+            assigned, instead of checking the read at runtime.
             """
         ),
     )
@@ -7009,7 +7006,7 @@ def main():
             args.memory_dicts,
             args.memory_locks,
             source_encoding=args.source_encoding,
-            defer_unassigned_reads=args.defer_unassigned_reads,
+            defer_unassigned_reads=not args.reject_unassigned_reads,
             builtin_includes=args.builtin_includes,
             emulation=args.emulation,
         )

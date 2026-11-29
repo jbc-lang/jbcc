@@ -24,7 +24,7 @@ def test_display_alias_uses_screen_and_crt_formatting(compiler):
 
     source = ROOT / 'tests/io/display-unassigned.b'
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert (

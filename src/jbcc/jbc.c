@@ -2005,11 +2005,16 @@ const char *jbc_terminal_name(void)
 #ifdef __wasi__
     return "phantom";
 #else
-    /* A plain TAFC PB201214 run without a terminal gives '' (tests/tafc/
-       at-tty.b), but T24 tests @TTY = 'phantom' for a background job, which
-       is what a jbcc run without a terminal usually is. */
+    /* Without a terminal, TAFC PB201214 gives '' (tests/tafc/at-tty.b). A
+       unit test gives 'phantom', which T24 tests for a background job, as
+       its tests run (TUT.md). */
     const char *terminal = ttyname(STDIN_FILENO);
-    return terminal ? strcpy(allocate(strlen(terminal)), terminal) : "phantom";
+#ifdef JBC_UTF
+    const char *none = "phantom";
+#else
+    const char *none = "";
+#endif
+    return terminal ? strcpy(allocate(strlen(terminal)), terminal) : none;
 #endif
 }
 

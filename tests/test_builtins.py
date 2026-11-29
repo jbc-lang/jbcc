@@ -906,7 +906,7 @@ def test_change_diagnostics(compiler):
     ):
         source = ROOT / 'tests/programs/change-diagnostics' / fixture_name
         run = subprocess.run(
-            [CLI, source, '-o', compiler.c], capture_output=True, text=True
+            [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], capture_output=True, text=True
         )
         assert run.returncode != 0
         assert (
