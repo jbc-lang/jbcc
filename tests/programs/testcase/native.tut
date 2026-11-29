@@ -1,7 +1,8 @@
 TESTCASE SAMPLE.NATIVE_1
 * TF.List and TF.ErrorHandling are the runtime's own: a list's items are
 * separated by item marks, and an exception keeps code, name and
-* description as fields until consumeException.
+* description as fields until consumeException. A matrix used before its
+* DIM runs is allocated.
     UTF.setTarget("SAMPLE.NATIVE")
     LIST = ""
     TF.List.add(LIST, "one")

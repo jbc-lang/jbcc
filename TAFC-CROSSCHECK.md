@@ -72,7 +72,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 87 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 88 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -418,6 +418,13 @@ Done for section 3 (2026-11-27):
 - An FMT pattern after L or R needs no parentheses: `FMT('123456',
   'R###/###')` is `123/456` and `FMT('12', 'R###/###')` is `   / 12`
   (`tests/tafc/fmt-masks.b`). `R#10` stays a fill and a width.
+- More masks from T24's `X 'text'` typos (`tests/tafc/fmt-typos.b`): a
+  mask of digits leaves text and `''` as they are, and two digits round a
+  number to the first one's places (`FMT(1.5, '24')` is `1.50`); L, R or T
+  before text that is no FMT code gives that text (`'LIMIT'` is `IMIT`,
+  `'RT.SC.DOC.STATUS'` is `.SC.DOC.STATUS`). Not followed: longer digit
+  masks scale the number (`FMT(7, '100200')` is `70000.0`); jbcc still
+  reports them.
 - FMT masks from T24 code (`tests/tafc/fmt-masks.b`): a width before the
   justification of a numeric mask (`'16R2,'` pads as `'R2,#16'`), the
   precision after the separator (`'25R,2'`), text justified in the width,

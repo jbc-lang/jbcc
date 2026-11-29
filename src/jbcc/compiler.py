@@ -4688,6 +4688,17 @@ class Compiler:
             )
         elif None in matrix.shape:
             kind = "COMMON" if matrix.common_block is not None else "local"
+            if kind == "local":
+                # In a unit test, a matrix used before its DIM runs is
+                # allocated (inferred: R19 tests write MAT R = '' before
+                # DIM R(...), which TAFC stops at but TAFJ runs); the DIM
+                # then resizes it.
+                rank = len(matrix.shape)
+                bound = {1: 1000, 2: 200}.get(rank, 20)
+                call = self.matrix_storage_call("NULL", "NULL", [bound] * rank, token)
+                self.emit("#ifdef JBC_UTF")
+                self.emit(f"if (!frame->{matrix.field}) frame->{matrix.field} = {call};")
+                self.emit("#endif")
             self.emit(
                 f'if (!frame->{matrix.field}) numeric_error({self.location(token)}, '
                 f'"{kind} matrix declaration has not executed");'
