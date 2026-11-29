@@ -200,13 +200,11 @@ def test_exit_status_from_subroutine(compiler):
     run = compiler.run_native(main, sub)
     assert run.returncode == 23, run.stderr
     assert run.stdout == expected_bytes('exit-status-from-subroutine.stdout')
+    # EXIT('bad') exits with 0 after a warning, as in TAFC PB201214.
     sub = ROOT / 'tests/routines/exit-status/finish-invalid-value.b'
     run = compiler.run_native(main, sub)
-    assert run.returncode != 0
-    assert (
-        expected_text('exit-status-from-subroutine.stderr', sub=sub).encode()
-        in run.stderr
-    )
+    assert run.returncode == 0, run.stderr
+    assert b'warning: Non-numeric value -- ZERO USED' in run.stderr
 
 
 def test_stop_and_abort_from_main(compiler, subtests):

@@ -39,6 +39,22 @@ PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
   leading blanks, take any separator and read YYMMDD
   (`tests/tafc/md-mt-codes-t24.b`, `mt-input.b`,
   `oconv-iconv-dates-t24.b`).
+- A text count, length or position (SPACE, STR, LEFT, RIGHT,
+  SUBSTRINGS, INDEX, substrings, `@(x,y)`, EXIT) warns and is 0, and the
+  program carries on; jbcc stopped. Prime skips blanks around them and
+  around NEG's operand (`tests/tafc/functions-t24.b`).
+- `DEL A<2,0>` deletes field 2, as DELETE does; it deleted nothing.
+  `X[2,-1]` runs to the end; assigning to `T[0,n]` inserts, and past the
+  end pads with blanks (`tests/tafc/dynamic-array-edits.b`,
+  `substrings-t24.b`).
+- SUM keeps an empty total as 0 unless its mark is two levels up;
+  MAXIMUM and MINIMUM ignore a trailing empty element, give `''` for
+  text only and no longer round to PRECISION; `DCOUNT(X, '')` is the
+  length plus one (`tests/tafc/sum-levels.b`, `search-counts-t24.b`).
+- Under prime, MATREAD keeps the fields past the last element in element
+  0 and MATWRITE writes them back; `MAT A = x` leaves element 0 alone;
+  element 0 is unassigned but reads as `''` without a warning
+  (`tests/tafc/matread-excess.b`).
 
 ### Added
 

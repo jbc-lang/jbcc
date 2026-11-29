@@ -423,27 +423,13 @@ time_t test_clock(time_t *out)
             assert run.stderr == ''
 
 
-@pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param(
-            'cursor_1.b', 'cursor-coordinate-diagnostics.stderr', id='cursor-1'
-        ),
-    ],
-)
-def test_cursor_coordinate_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
+@pytest.mark.parametrize('fixture_name', [pytest.param('cursor_1.b', id='cursor-1')])
+def test_cursor_coordinate_diagnostics(compiler, fixture_name):
+    # A text coordinate is 0 with a warning, as in TAFC PB201214.
     source = ROOT / 'tests/io/cursor-coordinate-diagnostics' / fixture_name
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'cursor-coordinate-diagnostics_4.stderr',
-            source=source,
-            message=message,
-        ).encode()
-        in run.stderr
-    )
+    assert run.returncode == 0, run.stderr
+    assert b'warning: Non-numeric value -- ZERO USED' in run.stderr
 
 
 @pytest.mark.parametrize(
@@ -937,14 +923,19 @@ def test_input_negative_one_detects_terminal_typeahead(compiler, request):
                 proc.kill()
 
 
+def test_input_text_length_continues(compiler):
+    # TAFC PB201214 carries on after INPUT X, 'x'.
+    source = ROOT / 'tests/io/input-length-diagnostics/input_2.b'
+    run = compiler.run_native(source)
+    assert run.returncode == 0, run.stderr
+    assert b'warning: Non-numeric value -- ZERO USED' in run.stderr
+
+
 @pytest.mark.parametrize(
     'fixture_name, message_fixture',
     [
         pytest.param(
             'input_1.b', 'input-length-diagnostics.stderr', id='input-1'
-        ),
-        pytest.param(
-            'input_2.b', 'input-length-diagnostics_2.stderr', id='input-2'
         ),
     ],
 )

@@ -1070,15 +1070,36 @@ static const char *sum_elements(const char *source, unsigned level, const char *
     char *out = NULL;
     size_t used = 0;
     const char *total = "0";
+    /* A total whose elements are all empty is left out with its mark when
+       that mark is two or more levels above the one summed: summing
+       subvalues, an empty field goes (1\2^^3 gives 3^3) but an empty value
+       stays 0 (1\2]]3 gives 3]0]3) (TAFC PB201214, tests/tafc/sum-levels.b). */
+    int empty = 1;
+    unsigned previous = 0;
     for (char *p = item; ; ++p) {
         unsigned char mark = (unsigned char)*p;
         if (mark && (mark < 252 || mark > 254)) continue;
         *p = '\0';
+        if (*item) empty = 0;
         struct decimal n;
         if (parse_decimal(item, &n))
             total = add_sum_item(total, item, n, file, line, column);
         if (!mark || mark > level) {
+            unsigned bound = mark ? mark : previous;
+            if (empty && bound > level + 1) {
+                if (!mark) {
+                    if (!out) return "0";
+                    /* The last total is empty: drop the mark before it. */
+                    out[used - 1] = '\0';
+                    return out;
+                }
+                previous = mark;
+                item = p + 1;
+                continue;
+            }
             if (!mark && !out) return total;
+            empty = 1;
+            previous = mark;
             size_t bytes = strlen(total);
             if (bytes >= SIZE_MAX - used) fail("SUM result is too large");
             size_t required = used + bytes + 1;
@@ -1337,9 +1358,47 @@ static struct jbc_slots *resize_storage(struct jbc_slots *s, int rank, const int
     return grown;
 }
 
+/* The slots with a zero subscript, element 0 among them, start out
+   unassigned but read as '' without a warning, as TAFC PB201214 has it:
+   UNASSIGNED(A(0)) is 1 after DIM, and A(0) + 1 is 1 with no NULL USED
+   (tests/tafc/matread-excess.b, tests/snippets/assigned.b). */
+static const char zero_slot_value[] = "";
+
+int jbc_unassigned_value(const char *value)
+{
+    return !value || value == zero_slot_value;
+}
+
+static struct jbc_slots *zero_subscripts_empty(struct jbc_slots *s)
+{
+    for (size_t offset = 0; offset < s->count; ++offset) {
+        if (s->values[offset].value) continue;
+        size_t rest = offset;
+        int zero = 0;
+        for (int d = s->rank - 1; d >= 0 && !zero; --d) {
+            size_t extent = (size_t)s->bounds[d] + 1;
+            zero = rest % extent == 0;
+            rest /= extent;
+        }
+        if (zero) s->values[offset].value = zero_slot_value;
+    }
+    return s;
+}
+
+static struct jbc_slots *matrix_storage(struct jbc_slots *previous, const char *key,
+                                        int rank, const int *bounds, const char *mismatch,
+                                        const char *file, int line, int column);
+
 struct jbc_slots *jbc_matrix_storage(struct jbc_slots *previous, const char *key,
                                      int rank, const int *bounds, const char *mismatch,
                                      const char *file, int line, int column)
+{
+    return zero_subscripts_empty(matrix_storage(previous, key, rank, bounds, mismatch, file, line, column));
+}
+
+static struct jbc_slots *matrix_storage(struct jbc_slots *previous, const char *key,
+                                        int rank, const int *bounds, const char *mismatch,
+                                        const char *file, int line, int column)
 {
     size_t count = 1;
     for (int i = 0; i < rank; ++i) {
@@ -1484,6 +1543,14 @@ static size_t matrix_elements(int rank, const int *bounds)
     size_t total = 1;
     for (int d = 0; d < rank; ++d) total *= (size_t)bounds[d];
     return total;
+}
+
+/* MAT A = x: every element from 1 up, as TAFC PB201214 leaves element 0
+   and the other zero subscripts alone (tests/tafc/matread-excess.b). */
+void jbc_matrix_assign(jbc_variable *dest, int rank, const int *bounds, const char *value)
+{
+    size_t total = matrix_elements(rank, bounds);
+    for (size_t i = 0; i < total; ++i) assign_value(&dest[matrix_element_offset(i, rank, bounds)], value);
 }
 
 void jbc_matrix_copy(jbc_matrix dest, jbc_matrix src, const char *name,
@@ -1787,6 +1854,7 @@ const char *jbc_read(jbc_variable *slot, const char *name, const char *file, int
                 line, column, name);
         assign_value(slot, "");
     }
+    /* A zero subscript reads as '' and stays unassigned (zero_slot_value). */
     return slot->value;
 }
 
@@ -1843,7 +1911,10 @@ void jbc_del(jbc_variable *slot, const char **indices, int count, const char *na
              const char *file, int line, int column)
 {
     const char *text = jbc_read(slot, name, file, line, column);
-    const char *result = delete_component(text, indices, count, 0, file, line, column);
+    /* As DELETE: trailing zero positions select the enclosing level, so
+       DEL A<2,0,0> deletes field 2 (TAFC PB201214,
+       tests/tafc/dynamic-array-edits.b). */
+    const char *result = delete_component(text, indices, count, 1, file, line, column);
     if (result != text) assign_value(slot, result);
 }
 
@@ -2929,10 +3000,15 @@ static const char *array_extreme(const char *source, int maximum)
     char *item = strcpy(allocate(strlen(source)), source);
     const char *selected = NULL;
     struct decimal best = {0};
+    size_t elements = 0;
     for (;;) {
         char *end = item + strcspn(item, "\376\375\374");
         char mark = *end;
         *end = '\0';
+        /* A last empty element after a mark is not one: MAXIMUM of -1 and a
+           value mark is -1 (TAFC PB201214, tests/tafc/sum-levels.b). */
+        if (!mark && !*item && elements) break;
+        ++elements;
         const char *value = *item ? item : "0";
         struct decimal n;
         if (parse_decimal(value, &n)) {
@@ -2945,11 +3021,11 @@ static const char *array_extreme(const char *source, int maximum)
         if (!mark) break;
         item = end + 1;
     }
-    if (!selected) return "0";
-    /* The guide prints the original MAXIMUM on a precision tie, but a
-       rounded MINIMUM when the selected element has excess places. */
-    if (!maximum && jbc_precision >= 0 && best.places > (size_t)jbc_precision)
-        return fmt_decimal(best, (size_t)jbc_precision);
+    /* Text is skipped, and with nothing else the result is '': MINIMUM('x')
+       is '' and MAXIMUM('') 0 (TAFC PB201214, tests/tafc/functions-t24.b,
+       sum-levels.b). The element comes back as written, whatever the
+       PRECISION. */
+    if (!selected) return "";
     return strcpy(allocate(strlen(selected)), selected);
 }
 
@@ -2996,6 +3072,7 @@ static const char *negative_value(const char *value, const char *name,
                                   const char *file, int line, int column)
 {
     struct decimal n;
+    if (jbc_emulation_prime) value = trim_blanks(value);
     if (!parse_decimal(value, &n)) {
         fprintf(stderr, "%s:%d:%d: warning: %s: Non-numeric value -- ZERO USED\n",
                 file, line, column, name);
@@ -5223,7 +5300,9 @@ const char *jbc_count(const char *s, const char *separator)
 const char *jbc_dcount(const char *s, const char *separator)
 {
     if (!jbc_size(s)) return "0";
-    if (!jbc_size(separator)) return jbc_len(s);
+    /* An empty delimiter counts one more than the length, as TAFC PB201214
+       does (tests/tafc/search-counts-t24.b). */
+    if (!jbc_size(separator)) return size_value(jbc_size(s) + 1);
     return size_value(1 + count_matches(s, separator));
 }
 
@@ -6748,10 +6827,14 @@ int jbc_matread(const char *handle, const char *key, jbc_variable *dest, int ran
     size_t total = matrix_elements(rank, bounds);
     const char *field = *record->value ? record->value : NULL;
     jbc_matrix_fill(dest, storage_count, "");
+    /* Fields past the last element go into element 0 under prime and into
+       the last element under jbase, as MATPARSE leaves them (TAFC PB201214,
+       tests/tafc/file-io-t24.b). */
     for (size_t i = 0; i < total && field; ++i) {
-        const char *value = take_field(&field, i + 1 == total ? 0 : 254);
+        const char *value = take_field(&field, i + 1 == total && !jbc_emulation_prime ? 0 : 254);
         assign_value(&dest[matrix_element_offset(i, rank, bounds)], value);
     }
+    if (field && jbc_emulation_prime) assign_value(&dest[0], strcpy(allocate(strlen(field)), field));
     size_t fields = *record->value ? 1 + occurrences(record->value, "\376") : 0;
     last_matrix_load = fields <= total ? fields : 0;
     if (setting) assign_value(setting, size_value(fields));
@@ -6850,6 +6933,9 @@ int jbc_matwrite(const char *handle, const char *key, const jbc_variable *src, i
                  const char *file, int line, int column)
 {
     const char *record = matbuild(src, rank, bounds, NULL, NULL, "\376", name, 0, file, line, column);
+    /* Element 0 holds what MATREAD left over, written after the rest. */
+    if (jbc_emulation_prime && src[0].value && *src[0].value)
+        record = jbc_concat(jbc_concat(record, "\376"), src[0].value);
     int status = write_record_status(handle, key, record, 0, keep_lock);
     if (setting) {
         const char *result = status == 128 ? "128" : "32768";
@@ -6886,7 +6972,11 @@ static int64_t truncated(const char *value, const char *file, int line, int colu
 {
     struct decimal n;
     if (!*value) return 0;
-    if (!parse_decimal(value, &n)) numeric_error(file, line, column, "expected a numeric value");
+    /* Read as arithmetic reads an operand: prime skips blanks around it,
+       and text warns and is 0, so SPACE('abc') is '' and STR('a', ' 2 ')
+       aa (TAFC PB201214, tests/tafc/functions-t24.b). */
+    value = numeric_operand(value, file, line, column);
+    if (!parse_decimal(value, &n)) return 0;
     if (!n.digits) return 0;
     return integer(value, file, line, column);
 }
@@ -6948,6 +7038,15 @@ void jbc_ins(jbc_variable *slot, const char *value, const char **indices, int co
              const char *file, int line, int column)
 {
     const char *source = slot->value ? slot->value : "";
+    /* INS before field 0 of '' keeps the empty field after the value:
+       INS 'x' BEFORE A<0> gives x and a field mark, A<1> gives x (TAFC
+       PB201214, tests/tafc/dynamic-array-edits.b). */
+    int last = count;
+    while (last > 1 && !truncated(indices[last - 1], file, line, column)) --last;
+    if (!jbc_size(source) && last == 1 && !truncated(indices[0], file, line, column)) {
+        assign_value(slot, jbc_concat(value, "\376"));
+        return;
+    }
     assign_value(slot, jbc_update_array(source, value, indices, count, 1, file, line, column));
 }
 
@@ -7186,22 +7285,37 @@ const char *jbc_substring(const char *text, const char *start, const char *lengt
         take = count <= 0 ? 0 : (uint64_t)count > n ? n : (size_t)count;
         offset = n - take;
     }
+    /* TAFC PB201214 (tests/tafc/substrings-t24.b): a negative length runs
+       to the end, X[2,-1] of abcdef is bcdef. Assigning, a start of 0
+       inserts at the front, and a start past the end pads with blanks:
+       T[10,2] = 'XY' gives abcdef followed by three blanks and XY. */
+    size_t pad = 0;
+    if (start && count < 0) take = n - offset;
+    if (start && replacement && first == 0) take = 0;
+    if (start && replacement && first > 0 && (uint64_t)(first - 1) > n) {
+        if ((uint64_t)(first - 1) - n > SIZE_MAX / 2) fail("substring result too large");
+        pad = (size_t)(first - 1) - n;
+    }
     if (!replacement) {
         char *out = allocate(take);
         memcpy(out, text + offset, take);
         return finish_bytes(out, take);
     }
     size_t added = jbc_size(replacement);
-    if (added > SIZE_MAX - (n - take)) fail("substring result too large");
-    char *out = allocate(n - take + added);
+    if (added > SIZE_MAX - (n - take) - pad) fail("substring result too large");
+    char *out = allocate(n - take + pad + added);
     memcpy(out, text, offset);
-    memcpy(out + offset, replacement, added);
-    memcpy(out + offset + added, text + offset + take, n - offset - take);
-    return finish_bytes(out, n - take + added);
+    memset(out + offset, ' ', pad);
+    memcpy(out + offset + pad, replacement, added);
+    memcpy(out + offset + pad + added, text + offset + take, n - offset - take);
+    return finish_bytes(out, n - take + pad + added);
 }
 
 const char *jbc_left(const char *text, const char *length, const char *file, int line, int column)
 {
+    /* A negative length is '' here, where X[1,-1] runs to the end
+       (TAFC PB201214, tests/snippets/left-right.b). */
+    if (truncated(length, file, line, column) < 0) return "";
     return jbc_substring(text, "1", length, file, line, column, NULL);
 }
 

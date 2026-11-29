@@ -1,0 +1,23 @@
+0,2: [ab] [XYabcdef] [abcdef] [XY]
+1,0: [] [XYabcdef] [abcdef] [XY]
+-2,2: [ef] [abcdXY] [abcd] [XY]
+-1: []
+3: [def] [abcXY]
+10,2: [] [abcdef   XY] [abcdef   ] [         XY]
+2,-1: [bcdef] [aXY] [a] [ XY]
+-10,3: [abc] [XYdef] [def] [XY]
+0: [] [abcdefXY]
+-3,10: [def] [abcXY] [abc] [XY]
+6,1: [f] [abcdeXY] [abcde] [     XY]
+7,1: [] [abcdefXY] [abcdef] [      XY]
+0,0: [] [XYabcdef] [abcdef] [XY]
+-6,1: [a] [XYbcdef] [bcdef] [XY]
+-7,2: [ab] [XYcdef] [cdef] [XY]
+2,99: [bcdef] [aXY] [a] [ XY]
+10: [abcdef] [XY]
+1.5,2: [ab] [XYcdef] [cdef] [XY]
+2,1.5: [b] [aXYcdef] [acdef] [ XY]
+0,-1: [abcdef] [XYabcdef] [abcdef] [XY]
+234 45 13 2.
+3 254
+ab^Xd

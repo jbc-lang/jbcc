@@ -1692,9 +1692,10 @@ class Compiler:
             self.expect(')')
             self.record_api_call(opening, 1)
             assigned = word == 'ASSIGNED'
-            comparison = '!=' if assigned else '=='
             value = self.temporary(
-                f'{slot}.value {comparison} NULL ? "1" : "0"'
+                f'jbc_unassigned_value({slot}.value) ? '
+                f'{chr(34) + ("0" if assigned else "1") + chr(34)} : '
+                f'{chr(34) + ("1" if assigned else "0") + chr(34)}'
             )
             if target.word not in self.matrices:
                 self.assignment_facts[value, assigned] = {target.word}
@@ -4771,7 +4772,8 @@ class Compiler:
             )
         else:
             self.emit(
-                f"jbc_matrix_fill({dest.base}, {dest.count}, {self.expression()});"
+                f"jbc_matrix_assign({dest.base}, {dest.rank}, {dest.limits}, "
+                f"{self.expression()});"
             )
 
     def matrix_slot(self, token, reading=False):
