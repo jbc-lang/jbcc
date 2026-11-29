@@ -82,43 +82,58 @@ def test_itype_requires_backend_only_when_evaluation_is_reached(compiler):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name, call',
-    [
-        pytest.param('xml_1.b', "XMLTOXML('<doc/>', '', Code)", id='xml-1'),
-        pytest.param(
-            'xml_2.b', "XMLTODYN('<array/>', '', Codes(1))", id='xml-2'
-        ),
-        pytest.param('xml_3.b', "XMLTODYN('<array/>', '')", id='xml-3'),
-        pytest.param('xml_4.b', "DYNTOXML('a':@FM:'b', '', Code)", id='xml-4'),
-        pytest.param(
-            'xml_5.b', "DYNTOXML('a':@FM:'b', '', Codes(1))", id='xml-5'
-        ),
-        pytest.param('xml_6.b', "DYNTOXML('a':@FM:'b', '')", id='xml-6'),
-        pytest.param(
-            'xml_7.b', "DYNTOXMLEXT('a':@FM:'b', '', Code)", id='xml-7'
-        ),
-    ],
-)
-def test_xml_transforms_require_a_backend_when_reached(
-    compiler, fixture_name, call
-):
+def test_dyntoxmlext_requires_a_backend_when_reached(compiler):
     source = (
-        ROOT
-        / 'tests/programs/xml-transforms-require-a-backend-when-reached'
-        / fixture_name
+        ROOT / 'tests/programs/xml-transforms-require-a-backend-when-reached/xml_7.b'
     )
     result = compiler.run_native(source)
-    name = call.split('(', 1)[0]
     assert (result.returncode, result.stdout, result.stderr) == (
         1,
         expected_bytes('xml-transforms-require-a-backend-when-reached.stdout'),
         expected_text(
             'xml-transforms-require-a-backend-when-reached.stderr',
             source=source,
-            value_2=name,
+            value_2='DYNTOXMLEXT',
         ).encode(),
     )
+
+
+def _xml_libraries():
+    import ctypes.util
+
+    return ctypes.util.find_library('xml2') and ctypes.util.find_library('xslt')
+
+
+@pytest.mark.skipif(not _xml_libraries(), reason='libxml2 and libxslt are not installed')
+@pytest.mark.parametrize(
+    'fixture_name, output',
+    [
+        # XMLTOXML needs a stylesheet, and XMLTODYN an XML declaration
+        # (tests/tafc/xml-transforms.b).
+        pytest.param('xml_1.b', b'-1', id='xml-1'),
+        pytest.param('xml_2.b', b'-1', id='xml-2'),
+        pytest.param('xml_3.b', b'Invalid XML document', id='xml-3'),
+        pytest.param('xml_4.b', b'0', id='xml-4'),
+        pytest.param('xml_5.b', b'0', id='xml-5'),
+        pytest.param(
+            'xml_6.b',
+            b'<?xml version="1.0" encoding ="ASCII"?><array>'
+            b'<data attribute="1" value="1" subvalue="1">a</data>'
+            b'<data attribute="2" value="1" subvalue="1">b</data></array>',
+            id='xml-6',
+        ),
+    ],
+)
+def test_xml_transforms_without_a_stylesheet(compiler, fixture_name, output):
+    """libxml2 and libxslt load when a transform is reached; a skipped one
+    leaves its status unassigned."""
+    source = (
+        ROOT
+        / 'tests/programs/xml-transforms-require-a-backend-when-reached'
+        / fixture_name
+    )
+    result = compiler.run_native(source)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b'0\n' + output + b'\n', b'')
 
 
 @pytest.mark.parametrize(

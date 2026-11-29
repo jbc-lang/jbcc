@@ -595,6 +595,22 @@ All 26,307 tests, with these changes:
 | unsupported | 11 | |
 | rejected and the rest | 477 | |
 
+#### XML transforms baseline (2026-11-29)
+
+All 26,307 tests in 27 min (unit cache cold after a compiler change),
+with DYNTOXML, XMLTODYN and XMLTOXML through libxml2 and libxslt
+(TAFC-CROSSCHECK.md): 11 of the 36 tests that stopped at them pass; most
+of the rest transform with stylesheets their records hold.
+
+| State | Tests | Change from the collector and conditions baseline |
+|---|---:|---|
+| passed | 23,429 | 89.1%; 11 more, 1 fewer (`EB.HANDLE.DEADLOCK_01`, a timeout under load) |
+| failed | 2,264 | |
+| timeout | 32 | |
+| error | 94 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

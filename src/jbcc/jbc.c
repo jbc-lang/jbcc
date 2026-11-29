@@ -1,7 +1,7 @@
 #if defined(JBC_SEQUENTIAL) && defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE 1
 #endif
-#if (defined(JBC_SEQUENTIAL) || defined(JBC_SAVED_LISTS) || defined(JBC_REPORT) || defined(JBC_TERMINAL) || defined(JBC_HUSH) || defined(JBC_SLEEP) || defined(JBC_EXECUTE) || defined(JBC_PUTENV) || defined(JBC_HOST_INFO) || defined(JBC_REGEXP) || defined(JBC_SESSION) || defined(JBC_TIMESTAMP)) && !defined(_POSIX_C_SOURCE)
+#if (defined(JBC_SEQUENTIAL) || defined(JBC_SAVED_LISTS) || defined(JBC_REPORT) || defined(JBC_TERMINAL) || defined(JBC_HUSH) || defined(JBC_SLEEP) || defined(JBC_EXECUTE) || defined(JBC_PUTENV) || defined(JBC_HOST_INFO) || defined(JBC_REGEXP) || defined(JBC_XML) || defined(JBC_SESSION) || defined(JBC_TIMESTAMP)) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 
@@ -22,6 +22,9 @@
 #endif
 #ifdef __wasi__
 #include <wasi/api.h>
+#endif
+#if defined(JBC_XML) && !defined(__wasi__)
+#include <dlfcn.h>
 #endif
 
 struct jbc_buffer {
@@ -10313,12 +10316,285 @@ const char *jbc_itype(const char *descriptor, const char *file, int line, int co
     return "";
 }
 
+#if defined(JBC_XML) && !defined(__wasi__)
+/* DYNTOXML, XMLTODYN and XMLTOXML as TAFC PB201214 gives them
+   (tests/tafc/xml-transforms.b). TAFC transforms with Xalan; jbcc loads
+   libxml2 and libxslt when a program first transforms, so that programs
+   link without them, and stops as before when they are missing. */
+static struct {
+    int tried;
+    void *(*read)(const char *, int, const char *, const char *, int);
+    void (*free_doc)(void *);
+    void *(*parse_style)(void *);
+    void *(*apply)(void *, void *, const char **);
+    int (*save)(unsigned char **, int *, void *, void *);
+    void (*free_style)(void *);
+    void (**xml_free)(void *);
+} xslt;
+
+static void xslt_quiet(void *context, const char *message, ...)
+{
+    (void)context;
+    (void)message;
+}
+
+static int xslt_load(void)
+{
+    if (xslt.tried) return xslt.read != NULL;
+    xslt.tried = 1;
+    static const char *xml_names[] = {"libxml2.so.2", "libxml2.2.dylib", "/usr/lib/libxml2.2.dylib"};
+    static const char *xslt_names[] = {"libxslt.so.1", "libxslt.1.dylib", "/usr/lib/libxslt.1.dylib"};
+    void *xml = NULL, *xsl = NULL;
+    for (size_t i = 0; !xml && i < sizeof xml_names / sizeof *xml_names; ++i)
+        xml = dlopen(xml_names[i], RTLD_NOW | RTLD_GLOBAL);
+    for (size_t i = 0; !xsl && i < sizeof xslt_names / sizeof *xslt_names; ++i)
+        xsl = dlopen(xslt_names[i], RTLD_NOW | RTLD_GLOBAL);
+    if (!xml || !xsl) return 0;
+    /* POSIX: a function pointer converts through a void * from dlsym. */
+#define XSLT_SYMBOL(handle, field, name) \
+    *(void **)(&xslt.field) = dlsym(handle, name)
+    XSLT_SYMBOL(xml, read, "xmlReadMemory");
+    XSLT_SYMBOL(xml, free_doc, "xmlFreeDoc");
+    XSLT_SYMBOL(xsl, parse_style, "xsltParseStylesheetDoc");
+    XSLT_SYMBOL(xsl, apply, "xsltApplyStylesheet");
+    XSLT_SYMBOL(xsl, save, "xsltSaveResultToString");
+    XSLT_SYMBOL(xsl, free_style, "xsltFreeStylesheet");
+    xslt.xml_free = (void (**)(void *))dlsym(xml, "xmlFree");
+    void (*xml_errors)(void *, void (*)(void *, const char *, ...));
+    void (*xsl_errors)(void *, void (*)(void *, const char *, ...));
+    *(void **)(&xml_errors) = dlsym(xml, "xmlSetGenericErrorFunc");
+    *(void **)(&xsl_errors) = dlsym(xsl, "xsltSetGenericErrorFunc");
+#undef XSLT_SYMBOL
+    if (!xslt.read || !xslt.free_doc || !xslt.parse_style || !xslt.apply || !xslt.save
+        || !xslt.free_style || !xslt.xml_free || !xml_errors || !xsl_errors) {
+        xslt.read = NULL;
+        return 0;
+    }
+    xml_errors(NULL, xslt_quiet);
+    xsl_errors(NULL, xslt_quiet);
+    return 1;
+}
+
+static void *xml_document(const char *text)
+{
+    enum { NO_ERROR_REPORTS = 32, NO_WARNINGS = 64, NO_NETWORK = 2048 };
+    size_t length = jbc_size(text);
+    if (length > INT_MAX) return NULL;
+    return xslt.read(text, (int)length, NULL, NULL, NO_ERROR_REPORTS | NO_WARNINGS | NO_NETWORK);
+}
+
+/* Applies stylesheet to the document text and gives the result as
+   Xalan writes it: its declaration names UTF-8 and has no line break after
+   it. NULL, with *error set, when either does not parse. */
+static const char *xml_apply(const char *text, const char *stylesheet, const char **error)
+{
+    void *style_doc = *stylesheet ? xml_document(stylesheet) : NULL;
+    void *style = style_doc ? xslt.parse_style(style_doc) : NULL;
+    if (!style) {
+        if (style_doc) xslt.free_doc(style_doc);
+        *error = "Invalid XML StyleSheet";
+        return NULL;
+    }
+    void *doc = xml_document(text);
+    if (!doc) {
+        xslt.free_style(style);
+        *error = "Invalid XML document";
+        return NULL;
+    }
+    void *result = xslt.apply(style, doc, NULL);
+    unsigned char *out = NULL;
+    int length = 0;
+    const char *value = NULL;
+    if (result && xslt.save(&out, &length, result, style) == 0) {
+        const char *bytes = out ? (const char *)out : "";
+        size_t n = out ? (size_t)length : 0;
+        if (n >= 5 && !memcmp(bytes, "<?xml", 5)) {
+            const char *end = memchr(bytes, '>', n);
+            size_t skip = end ? (size_t)(end - bytes) + 1 : 0;
+            if (skip < n && bytes[skip] == '\n') ++skip;
+            static const char declaration[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
+            char *joined = allocate(sizeof declaration - 1 + n - skip);
+            memcpy(joined, declaration, sizeof declaration - 1);
+            memcpy(joined + sizeof declaration - 1, bytes + skip, n - skip);
+            n = sizeof declaration - 1 + n - skip;
+            if (n && joined[n - 1] == '\n') --n;
+            value = finish_bytes(joined, n);
+        } else {
+            char *copy = allocate(n);
+            memcpy(copy, bytes, n);
+            value = finish_bytes(copy, n);
+        }
+    } else {
+        *error = "Invalid XML document";
+    }
+    if (out) (*xslt.xml_free)(out);
+    if (result) xslt.free_doc(result);
+    xslt.free_doc(doc);
+    xslt.free_style(style);
+    return value;
+}
+
+static const char *xml_escaped(const char *text, size_t length)
+{
+    const char *out = "";
+    for (size_t i = 0; i < length;) {
+        size_t run = i;
+        while (run < length && !strchr("&<>\"'", text[run])) ++run;
+        if (run > i) {
+            char *part = allocate(run - i);
+            memcpy(part, text + i, run - i);
+            out = jbc_concat(out, finish_bytes(part, run - i));
+        }
+        if (run == length) break;
+        switch (text[run]) {
+        case '&': out = jbc_concat(out, "&amp;"); break;
+        case '<': out = jbc_concat(out, "&lt;"); break;
+        case '>': out = jbc_concat(out, "&gt;"); break;
+        case '"': out = jbc_concat(out, "&quot;"); break;
+        default: out = jbc_concat(out, "&apos;"); break;
+        }
+        i = run + 1;
+    }
+    return out;
+}
+
+/* DYNTOXML's own document: a data element for each subvalue, except an
+   empty one, which only ends the array or follows another subvalue. */
+static const char *dynamic_to_xml(const char *array)
+{
+    const char *out = "<?xml version=\"1.0\" encoding =\"ASCII\"?><array>";
+    size_t length = jbc_size(array);
+    size_t field = 1, value = 1, subvalue = 1, start = 0;
+    for (size_t i = 0; i <= length; ++i) {
+        unsigned char c = i < length ? (unsigned char)array[i] : 0;
+        if (i < length && c != 254 && c != 253 && c != 252) continue;
+        if (i > start || i == length || subvalue > 1) {
+            char head[96];
+            snprintf(head, sizeof head, "<data attribute=\"%zu\" value=\"%zu\" subvalue=\"%zu\">",
+                     field, value, subvalue);
+            out = jbc_concat(jbc_concat(out, head), jbc_concat(xml_escaped(array + start, i - start), "</data>"));
+        }
+        if (c == 254) { ++field; value = subvalue = 1; }
+        else if (c == 253) { ++value; subvalue = 1; }
+        else if (c == 252) ++subvalue;
+        start = i + 1;
+    }
+    return jbc_concat(out, "</array>");
+}
+
+static const char *xml_attribute(const char *tag, size_t length, const char *name)
+{
+    size_t n = strlen(name);
+    for (size_t i = 0; i + n + 2 <= length; ++i) {
+        if (memcmp(tag + i, name, n) || tag[i + n] != '=' || (tag[i + n + 1] != '"' && tag[i + n + 1] != '\''))
+            continue;
+        if (i && tag[i - 1] != ' ' && tag[i - 1] != '\t' && tag[i - 1] != '\n') continue;
+        const char *from = tag + i + n + 2, *to = memchr(from, tag[i + n + 1], length - (size_t)(from - tag));
+        if (!to) return "1";
+        char *value = allocate((size_t)(to - from));
+        memcpy(value, from, (size_t)(to - from));
+        return finish_bytes(value, (size_t)(to - from));
+    }
+    return "1";
+}
+
+static const char *xml_unescaped(const char *text, size_t length)
+{
+    char *out = allocate(length), *w = out;
+    for (size_t i = 0; i < length;) {
+        if (text[i] == '&') {
+            static const struct { const char *name; char c; } entities[] = {
+                {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&apos;", '\''},
+            };
+            int done = 0;
+            for (size_t e = 0; e < sizeof entities / sizeof *entities && !done; ++e) {
+                size_t n = strlen(entities[e].name);
+                if (i + n <= length && !memcmp(text + i, entities[e].name, n)) {
+                    *w++ = entities[e].c;
+                    i += n;
+                    done = 1;
+                }
+            }
+            if (!done && i + 2 < length && text[i + 1] == '#') {
+                const char *semi = memchr(text + i, ';', length - i);
+                if (semi) {
+                    long code = text[i + 2] == 'x' ? strtol(text + i + 3, NULL, 16) : strtol(text + i + 2, NULL, 10);
+                    *w++ = (char)(code & 0xFF);
+                    i = (size_t)(semi - text) + 1;
+                    done = 1;
+                }
+            }
+            if (done) continue;
+        }
+        *w++ = text[i++];
+    }
+    return finish_bytes(out, (size_t)(w - out));
+}
+
+/* XMLTODYN's document: a declaration, then array, each data element
+   setting the field, value and subvalue its attributes give (1 when
+   missing). NULL when it is not one. */
+static const char *xml_to_dynamic(const char *xml)
+{
+    const char *p = xml;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    if (strncmp(p, "<?xml", 5)) return NULL;
+    p = strstr(p, "?>");
+    if (!p) return NULL;
+    p += 2;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    if (strncmp(p, "<array", 6) || (p[6] != '>' && p[6] != ' ' && p[6] != '/')) return NULL;
+    const char *result = "";
+    for (const char *data = strstr(p, "<data"); data; data = strstr(data, "<data")) {
+        const char *close = strchr(data, '>');
+        if (!close) return NULL;
+        size_t tag = (size_t)(close - data);
+        const char *indices[3] = {xml_attribute(data, tag, "attribute"), xml_attribute(data, tag, "value"),
+                                  xml_attribute(data, tag, "subvalue")};
+        const char *text = "";
+        if (close[-1] != '/') {
+            const char *end = strstr(close + 1, "</data>");
+            if (!end) return NULL;
+            text = xml_unescaped(close + 1, (size_t)(end - close - 1));
+            data = end + 7;
+        } else {
+            data = close + 1;
+        }
+        result = jbc_array(result, indices, 3, text);
+    }
+    return result;
+}
+#endif
+
 const char *jbc_xml_transform(const char *input, const char *stylesheet, jbc_variable *status,
                               const char *reason, const char *file, int line, int column)
 {
+#if defined(JBC_XML) && !defined(__wasi__)
+    /* reason names the function: "DYNTOXML requires an XML backend". */
+    if (xslt_load()) {
+        const char *error = NULL, *value = NULL;
+        if (!strncmp(reason, "DYNTOXML ", 9)) {
+            const char *xml = dynamic_to_xml(input);
+            value = *stylesheet ? xml_apply(xml, stylesheet, &error) : xml;
+        } else if (!strncmp(reason, "XMLTODYN ", 9)) {
+            const char *xml = *stylesheet ? xml_apply(input, stylesheet, &error) : input;
+            if (xml) {
+                value = xml_to_dynamic(xml);
+                if (!value) error = "Invalid XML document";
+            }
+        } else if (!strncmp(reason, "XMLTOXML ", 9)) {
+            value = xml_apply(input, stylesheet, &error);
+        } else {
+            numeric_error(file, line, column, reason); /* DYNTOXMLEXT */
+        }
+        if (status) assign_value(status, value ? "0" : "-1");
+        return value ? value : error;
+    }
+#else
     (void)input;
     (void)stylesheet;
     (void)status;
+#endif
     numeric_error(file, line, column, reason);
     return "";
 }

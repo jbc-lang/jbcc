@@ -72,7 +72,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 88 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 89 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -425,6 +425,24 @@ Done for section 3 (2026-11-27):
   `'RT.SC.DOC.STATUS'` is `.SC.DOC.STATUS`). Not followed: longer digit
   masks scale the number (`FMT(7, '100200')` is `70000.0`); jbcc still
   reports them.
+- DYNTOXML, XMLTODYN and XMLTOXML (`tests/tafc/xml-transforms.b`). TAFC
+  transforms with Xalan, whose library `libTAFCxml.so` needs
+  `libcurl.so.4`: the image lacks it, so the probe was recorded with a
+  local image that adds Debian's `libcurl4`. DYNTOXML writes
+  `<?xml version="1.0" encoding ="ASCII"?><array>` and a
+  `<data attribute="f" value="v" subvalue="s">` element for each subvalue,
+  escaping `& < > " '`, and leaves out an empty one unless it ends the
+  array or follows another subvalue. XMLTODYN reads that form back, and
+  needs the XML declaration (else `Invalid XML document`, status -1);
+  a missing value or subvalue is 1. A stylesheet's result starts
+  `<?xml version="1.0" encoding="UTF-8"?>` with no line break, or is plain
+  text for `method="text"`; XMLTOXML without one gives
+  `Invalid XML StyleSheet`. jbcc loads libxml2 and libxslt when a program
+  first transforms (`dlopen`), so programs link without them; without
+  them it stops as before. Not followed: Xalan's own error messages (a
+  malformed stylesheet gives `Xalan fatal error: ...`; jbcc gives
+  `Invalid XML StyleSheet`), and XMLTODYN with data elements out of order
+  (TAFC loses some).
 - FMT masks from T24 code (`tests/tafc/fmt-masks.b`): a width before the
   justification of a numeric mask (`'16R2,'` pads as `'R2,#16'`), the
   precision after the separator (`'25R,2'`), text justified in the width,
