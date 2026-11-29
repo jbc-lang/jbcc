@@ -707,9 +707,9 @@ def test_sqrt_diagnostics(compiler, fixture_name, message_fixture):
         ),
         pytest.param(
             'power_3.b',
-            7,
+            9,
             'power-domain-and-diagnostics_3.stderr',
-            False,
+            True,
             id='power-3',
         ),
         pytest.param(

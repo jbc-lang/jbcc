@@ -332,15 +332,24 @@ static int parse_decimal(const char *text, struct decimal *n)
 
 static const char *trim_blanks(const char *text);
 
+/* A sign, a point or a sign and a point, with no digits: TAFC PB201214 takes
+   it as zero, so it is false in a condition (tests/tafc/string-truth-*.b). */
+static int sign_point_only(const char *value)
+{
+    if (*value == '+' || *value == '-') ++value;
+    if (*value == '.') ++value;
+    return !*value;
+}
+
 /* TAFC PB201214 (tests/tafc/emulation-rules-*.b): the empty string is
    numeric. Under prime, spaces and tabs around a number are skipped and a
-   lone sign or point is not a number; under jbase a lone sign or point is
-   numeric and blanks are not. */
+   lone sign or point is not a number; under jbase a sign, a point or a sign
+   and a point are numeric and blanks are not (tests/tafc/string-truth-jbase.b). */
 const char *jbc_num(const char *value)
 {
     if (!*value) return "1";
     if (jbc_emulation_prime) value = trim_blanks(value);
-    else if (!value[1] && strchr(".+-", *value)) return "1";
+    else if (sign_point_only(value)) return "1";
     struct decimal n;
     return parse_decimal(value, &n) ? "1" : "0";
 }
@@ -398,7 +407,7 @@ int jbc_truth(const char *value)
     struct decimal n;
     /* Prime ignores spaces and tabs around a number: ' ' is false. */
     if (jbc_emulation_prime) value = trim_blanks(value);
-    if (!parse_decimal(value, &n)) return *value != '\0';
+    if (!parse_decimal(value, &n)) return !sign_point_only(value);
     limit_places(&n, jbc_precision);
     return n.sign != 0;
 }
@@ -804,9 +813,7 @@ static const char *numeric_operand(const char *text, const char *file, int line,
     struct decimal n;
     if (jbc_emulation_prime) text = trim_blanks(text);
     if (parse_decimal(text, &n)) return text;
-    if (!*text || ((text[0] == '+' || text[0] == '-' || text[0] == '.') &&
-                   (!text[1] || (text[1] == '.' && text[0] != '.' && !text[2]))))
-        return "0";
+    if (sign_point_only(text)) return "0";
     fprintf(stderr, "%s:%d:%d: warning: Non-numeric value -- ZERO USED\n", file, line, column);
     return "0";
 }
@@ -7052,6 +7059,10 @@ const char *jbc_sqrt(const char *text, const char *file, int line, int column)
 
 const char *jbc_pwr(const char *left, const char *right, const char *file, int line, int column)
 {
+    /* Operands as the other arithmetic reads them: '' ** 2 is 0 and
+       2 ** '' is 1 (tests/tafc/rare-operators.b). */
+    left = numeric_operand(left, file, line, column);
+    right = numeric_operand(right, file, line, column);
     struct decimal base, exponent;
     if (!parse_decimal(left, &base) || !parse_decimal(right, &exponent))
         numeric_error(file, line, column, "PWR requires numeric operands");

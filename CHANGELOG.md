@@ -22,6 +22,11 @@ PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
   (`tests/tafc/comparison-chains.b`).
 - `@TTY` without a terminal is `''`; it was `phantom`, which a T24 unit
   test still gets (`tests/tafc/at-tty.b`).
+- A sign, a point or a sign and a point with no digits (`.`, `-`, `+`,
+  `-.`, `+.`) is false in a condition; it was true. Under jbase
+  `NUM('-.')` is 1 (`tests/tafc/string-truth-*.b`).
+- `**` and `^` take `''` as 0 and other text as 0 with a warning, and
+  carry on; they stopped the program (`tests/tafc/rare-operators.b`).
 
 ### Added
 

@@ -63,6 +63,5 @@ been run since #97.
 - Run the R07, R10, R12 and R13 scans after compiler or runtime changes,
   not only the R19 scan and the unit tests: they render units alone,
   which is how the #97 regression showed.
-- R12 has no unit tests, so translation is the whole check; its routines
-  are candidates for TAFC probes of the statements pre-component T24
-  leans on most.
+- R12 has no unit tests, so translation is the whole check; its usage
+  ranks the TAFC probes to write next (TAFC-CROSSCHECK.md, section 12).

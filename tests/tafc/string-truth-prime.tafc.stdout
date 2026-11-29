@@ -1,0 +1,46 @@
+1 [] if F not 1 and 0 or 0 notnot 0
+2 [0] if F not 1 and 0 or 0 notnot 0
+3 [0.0] if F not 1 and 0 or 0 notnot 0
+4 [00] if F not 1 and 0 or 0 notnot 0
+5 [ 0] if F not 1 and 0 or 0 notnot 0
+6 [0 ] if F not 1 and 0 or 0 notnot 0
+7 [-0] if F not 1 and 0 or 0 notnot 0
+8 [+0] if F not 1 and 0 or 0 notnot 0
+9 [abc] if T not 0 and 1 or 1 notnot 1
+10 [1] if T not 0 and 1 or 1 notnot 1
+11 [-1] if T not 0 and 1 or 1 notnot 1
+12 [0.00001] if F not 1 and 0 or 0 notnot 0
+13 [1E2] if T not 0 and 1 or 1 notnot 1
+14 [0E0] if T not 0 and 1 or 1 notnot 1
+15 [.] if F not 1 and 0 or 0 notnot 0
+16 [-] if F not 1 and 0 or 0 notnot 0
+17 [+] if F not 1 and 0 or 0 notnot 0
+18 [0.] if F not 1 and 0 or 0 notnot 0
+19 [.0] if F not 1 and 0 or 0 notnot 0
+20 [ ] if F not 1 and 0 or 0 notnot 0
+21 [0x1] if T not 0 and 1 or 1 notnot 1
+22 [0a] if T not 0 and 1 or 1 notnot 1
+23 [a0] if T not 0 and 1 or 1 notnot 1
+24 [1,0] if T not 0 and 1 or 1 notnot 1
+25 [0.0.0] if T not 0 and 1 or 1 notnot 1
+26 [00000000000000000000000] if F not 1 and 0 or 0 notnot 0
+27 [0.000000000000000000001] if F not 1 and 0 or 0 notnot 0
+28 [E] if T not 0 and 1 or 1 notnot 1
+29 [-.] if F not 1 and 0 or 0 notnot 0
+30 [+.] if F not 1 and 0 or 0 notnot 0
+31 [..] if T not 0 and 1 or 1 notnot 1
+32 [--] if T not 0 and 1 or 1 notnot 1
+33 [ - ] if F not 1 and 0 or 0 notnot 0
+34 [.-] if T not 0 and 1 or 1 notnot 1
+35 [0-] if T not 0 and 1 or 1 notnot 1
+36 [-+] if T not 0 and 1 or 1 notnot 1
+37 [+-0] if T not 0 and 1 or 1 notnot 1
+38 [- 0] if T not 0 and 1 or 1 notnot 1
+39 [.E1] if T not 0 and 1 or 1 notnot 1
+vm T
+tab0 F
+num F
+diff F
+float F
+add [1] [1] [0] [1]
+num [00000]
