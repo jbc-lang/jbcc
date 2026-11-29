@@ -39,6 +39,12 @@
 
 ### Changed
 
+- `tools/run_tuts.py` keeps translated units on disk between tests and
+  runs, compiles the runtime once per set of feature macros
+  (`tools/runtime_object.py`, shared with the native tests), runs each
+  worker's tests by module, and links each test once: a run with its
+  caches filled takes about 60% of the time it took.
+
 - A dynamic-array position below -1 appends, and a MAT parameter read
   with fewer subscripts than its matrix has takes the missing ones as 1,
   as in TAFC PB201214.
