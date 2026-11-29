@@ -32,14 +32,19 @@
   calls and, past that depth, routines that call nothing. A scalar for
   the target's MAT parameter is a matrix of its fields, a call that a
   used-up stub would match does nothing, and a DEFC function the test
-  doesn't stub, such as `Logger`, does nothing. 23,146 of the 26,307
-  tests pass.
+  doesn't stub, such as `Logger`, does nothing. In a unit test, a
+  negative or out-of-bounds matrix subscript names no stored element, a
+  WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
+  are the runtime's own. 23,350 of the 26,307 tests pass.
 
 ### Changed
 
 - A dynamic-array position below -1 appends, and a MAT parameter read
   with fewer subscripts than its matrix has takes the missing ones as 1,
   as in TAFC PB201214.
+- LOCATE searches from 1 when its start is '', 0 or negative, TRIM with a
+  longer trim string trims its first character, and an FMT `#` pattern
+  needs no parentheses (`'R###/###'`), as in TAFC PB201214.
 
 - R19 component constants take bare text values (`= ALL.IDS`) and dotted
   names (`FileDataObject.messageFormat`), and a domain class's fields are

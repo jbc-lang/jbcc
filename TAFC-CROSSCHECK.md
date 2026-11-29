@@ -72,7 +72,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 85 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 87 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -407,6 +407,17 @@ Done for section 3 (2026-11-27):
   `A(3,2)` is `A(2,1)` (`tests/tafc/mat-param-rank.b`); jbcc stopped with
   "wrong number of MAT parameter subscripts". A local matrix read that way
   fails to compile in TAFC, as in jbcc.
+- LOCATE searches from 1 when its start is `''`, 0 or a negative
+  coordinate, and truncates a fraction: `LOCATE X IN A,''`, `IN A,0` and
+  `IN B<-1>` search all of A or B, and `IN C,1.5` from 1
+  (`tests/tafc/locate-starts.b`). jbcc stopped with "LOCATE start must be
+  a positive integer" or "LOCATE positions start at one".
+- TRIM with a trim string longer than one character trims its first
+  character: `TRIM(X, '}}', 'T')` trims `}` (`tests/tafc/trim-string.b`);
+  jbcc stopped with "TRIM requires a single trim byte".
+- An FMT pattern after L or R needs no parentheses: `FMT('123456',
+  'R###/###')` is `123/456` and `FMT('12', 'R###/###')` is `   / 12`
+  (`tests/tafc/fmt-masks.b`). `R#10` stays a fill and a width.
 - FMT masks from T24 code (`tests/tafc/fmt-masks.b`): a width before the
   justification of a numeric mask (`'16R2,'` pads as `'R2,#16'`), the
   precision after the separator (`'25R,2'`), text justified in the width,

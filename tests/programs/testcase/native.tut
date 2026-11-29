@@ -1,0 +1,21 @@
+TESTCASE SAMPLE.NATIVE_1
+* TF.List and TF.ErrorHandling are the runtime's own: a list's items are
+* separated by item marks, and an exception keeps code, name and
+* description as fields until consumeException.
+    UTF.setTarget("SAMPLE.NATIVE")
+    LIST = ""
+    TF.List.add(LIST, "one")
+    TF.List.add(LIST, "two")
+    TF.List.insert(LIST, 2, "one.five")
+    TF.List.insert(LIST, 5, "five")
+    REMOVED = TF.List.remove(LIST, 3)
+    TF.List.set(LIST, 10, "four")
+    UTF.assertEquals(REMOVED, "two")
+    UTF.assertEquals(TF.List.get(LIST, 10), "four")
+    UTF.assertEquals(TF.List.size(LIST), 10)
+    TF.ErrorHandling.setException("CODE", "T24CoreException", "text")
+    UTF.addParam(RESULT)
+    UTF.runTest()
+    UTF.assertEquals(RESULT, "CODE/text")
+    UTF.assertEquals(TF.ErrorHandling.consumeException(), "")
+END
