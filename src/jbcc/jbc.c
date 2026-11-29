@@ -81,6 +81,9 @@ static void fail(const char *message)
     jbc_terminate(EXIT_FAILURE);
 }
 
+/* Buffers allocated so far, and when jbc_collect last ran. */
+static size_t allocated_buffers, collected_at;
+
 static char *allocate(size_t length)
 {
     if (length >= SIZE_MAX - sizeof(struct jbc_buffer))
@@ -90,6 +93,7 @@ static char *allocate(size_t length)
         fail("out of memory");
     buffer->next = buffers;
     buffer->length = SIZE_MAX;
+    ++allocated_buffers;
     buffers = buffer;
     return buffer->text;
 }
@@ -1183,6 +1187,9 @@ struct jbc_slots {
 
 static struct jbc_slots *storages;
 
+/* The elements of all storages, which pace collections (jbc_collect). */
+static size_t storage_elements;
+
 static struct jbc_slots *storage(size_t count, const char *name)
 {
     if (name) {
@@ -1197,6 +1204,7 @@ static struct jbc_slots *storage(size_t count, const char *name)
     s->name = name;
     s->next = storages;
     storages = s;
+    storage_elements += count;
     /* Named storage is COMMON. Prime starts COMMON scalars and matrix
        elements at 0 (named_common and unnamed_common = zero in TAFC's
        Config_EMULATE; tests/tafc/common-*.b); jbase leaves them unassigned. */
@@ -1249,6 +1257,7 @@ static struct jbc_slots *resize_storage(struct jbc_slots *s, int rank, const int
     grown->bounds = s->bounds;
     memcpy(grown->bounds, bounds, (size_t)rank * sizeof *bounds);
     grown->rank = rank;
+    storage_elements -= s->count;
     free(s);
     return grown;
 }
@@ -1304,6 +1313,7 @@ void jbc_release(jbc_variable *slots)
     while ((*link)->values != slots) link = &(*link)->next;
     struct jbc_slots *s = *link;
     *link = s->next;
+    storage_elements -= s->count;
     free(s->bounds);
     free(s);
 }
@@ -1313,7 +1323,52 @@ static void free_storages(void)
     while (storages) jbc_release(storages->values);
 }
 
-static int held_in_storage(const char *value)
+/* The values the matrices hold, as an open-addressing set of pointers, so
+   that a collection checks each buffer once instead of scanning every
+   element for each (T24 programs hold thousands of COMMON elements). */
+struct value_set {
+    const char **slots;
+    size_t mask;
+};
+
+static size_t value_hash(const char *value)
+{
+    return (size_t)(((uintptr_t)value >> 4) * (uintptr_t)0x9E3779B97F4A7C15u);
+}
+
+static void value_set_add(struct value_set *set, const char *value)
+{
+    if (!value) return;
+    size_t at = value_hash(value) & set->mask;
+    while (set->slots[at] && set->slots[at] != value) at = (at + 1) & set->mask;
+    set->slots[at] = value;
+}
+
+/* The values the storages hold and, from live, the frame's variables. */
+static struct value_set storage_values(const char ***live)
+{
+    size_t count = 0;
+    for (struct jbc_slots *s = storages; s; s = s->next) count += s->count;
+    for (const char ***slot = live; *slot; ++slot) ++count;
+    size_t capacity = 64;
+    while (capacity < count * 2) capacity *= 2;
+    struct value_set set = {calloc(capacity, sizeof *set.slots), capacity - 1};
+    if (!set.slots) fail("out of memory");
+    for (struct jbc_slots *s = storages; s; s = s->next)
+        for (size_t i = 0; i < s->count; ++i) value_set_add(&set, s->values[i].value);
+    for (const char ***slot = live; *slot; ++slot) value_set_add(&set, **slot);
+    return set;
+}
+
+static int value_set_has(const struct value_set *set, const char *value)
+{
+    for (size_t at = value_hash(value) & set->mask; set->slots[at]; at = (at + 1) & set->mask)
+        if (set->slots[at] == value) return 1;
+    return 0;
+}
+
+/* set: the matrices' values, or NULL to scan them. */
+static int held_in_storage(const char *value, const struct value_set *set)
 {
     if (jbc_record_id.value == value || jbc_record.value == value || jbc_filename.value == value
         || jbc_company_no.value == value) return 1;
@@ -1322,6 +1377,7 @@ static int held_in_storage(const char *value)
 #ifdef JBC_UTF
     if (utf_holds(value)) return 1;
 #endif
+    if (set) return value_set_has(set, value);
     for (struct jbc_slots *s = storages; s; s = s->next)
         for (size_t i = 0; i < s->count; ++i)
             if (s->values[i].value == value) return 1;
@@ -1502,13 +1558,31 @@ size_t jbc_matrix_read_index(int rank, const int *bounds, int count, const char 
 /* Keep live values and leave allocations made by calling bodies alone. */
 void jbc_collect(struct jbc_buffer *mark, const char ***live)
 {
+    /* A collection checks each pending buffer against the values the
+       storages hold. With many elements (T24 programs hold thousands in
+       COMMON), it waits for a buffer per eight elements and then hashes
+       the values once, so that its cost per buffer stays constant; a few
+       elements are scanned at once. Freeing a buffer can close a
+       sequential file, so those programs collect at once. */
+#ifndef JBC_SEQUENTIAL
+    if (allocated_buffers - collected_at < storage_elements / 8) return;
+#endif
+    collected_at = allocated_buffers;
+    struct value_set set = {NULL, 0};
+    if (storage_elements >= 256) set = storage_values(live);
     struct jbc_buffer **link = &buffers;
     while (*link != mark) {
         struct jbc_buffer *buffer = *link;
-        const char ***slot = live;
-        while (*slot && **slot != buffer->text) ++slot;
-        if (*slot || buffer->text == jbc_input_prompt ||
-            held_in_storage(buffer->text)) {
+        int is_live = 0;
+        if (set.slots) {
+            is_live = value_set_has(&set, buffer->text);
+        } else {
+            const char ***slot = live;
+            while (*slot && **slot != buffer->text) ++slot;
+            is_live = *slot != NULL;
+        }
+        if (is_live || buffer->text == jbc_input_prompt ||
+            held_in_storage(buffer->text, set.slots ? &set : NULL)) {
             link = &buffer->next;
         } else {
             *link = buffer->next;
@@ -1519,6 +1593,7 @@ void jbc_collect(struct jbc_buffer *mark, const char ***live)
             free(buffer);
         }
     }
+    free(set.slots);
 }
 
 /* Locate a component at this level, recurse within its byte range, then
@@ -8247,7 +8322,7 @@ void jbc_leave_sequential(const char ***roots)
         struct sequential_file *next = file->next;
         const char ***root = roots;
         while (*root && **root != file->token) ++root;
-        if (*root || held_in_storage(file->token)) --file->depth;
+        if (*root || held_in_storage(file->token, NULL)) --file->depth;
         else release_sequential(file->token);
         file = next;
     }
@@ -9370,32 +9445,38 @@ static void utf_append(char ***list, int count, const char *value)
     (*list)[count] = utf_copy(value);
 }
 
+/* Whether actual is the value a stub expects: any(), a matcher such as
+   matches(pattern), or an equal value. */
+static int utf_value_matches(const char *actual, const char *expected)
+{
+    if (!strcmp(expected, utf_any)) return 1;
+    if (utf_marked(expected, utf_matches))
+        return jbc_truth(jbc_matches(actual, expected + strlen(utf_matches)));
+    if (utf_marked(expected, utf_contains)) {
+        const char *part = expected + strlen(utf_contains);
+        return find_bytes(actual, jbc_size(actual), part, strlen(part)) != NULL;
+    }
+    if (utf_marked(expected, utf_greater))
+        return jbc_compare(actual, expected + strlen(utf_greater), jbc_precision) > 0;
+    if (utf_marked(expected, utf_starts)) {
+        const char *part = expected + strlen(utf_starts);
+        return !strncmp(actual, part, strlen(part));
+    }
+    if (utf_marked(expected, utf_ends)) {
+        const char *part = expected + strlen(utf_ends);
+        size_t n = strlen(actual), m = strlen(part);
+        return m <= n && !strcmp(actual + n - m, part);
+    }
+    if (utf_marked(expected, utf_less))
+        return jbc_compare(actual, expected + strlen(utf_less), jbc_precision) < 0;
+    return jbc_compare(actual, expected, jbc_precision) == 0;
+}
+
 static int utf_stub_matches(const struct utf_stub *stub, int count, const jbc_utf_argument *args)
 {
-    for (int i = 0; i < stub->count && i < count; ++i) {
-        const char *expected = stub->expected[i];
-        if (!strcmp(expected, utf_any)) continue;
-        const char *actual = utf_actual(&args[i]);
-        if (utf_marked(expected, utf_matches)) {
-            if (!jbc_truth(jbc_matches(actual, expected + strlen(utf_matches)))) return 0;
-        } else if (utf_marked(expected, utf_contains)) {
-            const char *part = expected + strlen(utf_contains);
-            if (!find_bytes(actual, jbc_size(actual), part, strlen(part))) return 0;
-        } else if (utf_marked(expected, utf_greater)) {
-            if (jbc_compare(actual, expected + strlen(utf_greater), jbc_precision) <= 0) return 0;
-        } else if (utf_marked(expected, utf_starts)) {
-            const char *part = expected + strlen(utf_starts);
-            if (strncmp(actual, part, strlen(part))) return 0;
-        } else if (utf_marked(expected, utf_ends)) {
-            const char *part = expected + strlen(utf_ends);
-            size_t n = strlen(actual), m = strlen(part);
-            if (m > n || strcmp(actual + n - m, part)) return 0;
-        } else if (utf_marked(expected, utf_less)) {
-            if (jbc_compare(actual, expected + strlen(utf_less), jbc_precision) >= 0) return 0;
-        } else if (jbc_compare(actual, expected, jbc_precision) != 0) {
+    for (int i = 0; i < stub->count && i < count; ++i)
+        if (strcmp(stub->expected[i], utf_any) && !utf_value_matches(utf_actual(&args[i]), stub->expected[i]))
             return 0;
-        }
-    }
     return 1;
 }
 
@@ -9439,7 +9520,9 @@ static int utf_conditions_hold(const struct utf_stub *stub)
         } else if (!utf_property_call(condition->accessor, 0, NULL, &value)) {
             return 0;
         }
-        if (jbc_compare(value, condition->value, jbc_precision) != 0) return 0;
+        /* A condition takes a matcher, as addStubCommonCondition(STUB,
+           COMI, matches(...)) does. */
+        if (!utf_value_matches(value, condition->value)) return 0;
     }
     return 1;
 }

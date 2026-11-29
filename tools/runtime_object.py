@@ -51,6 +51,34 @@ def runtime_interface(source, declarations, names, only_named=False):
     header = [preamble]
     exports = set()
     hooks = set()
+    # With only_named, the structs the generated code names and those they
+    # hold by value (struct report holds struct report_banner).
+    def own(declaration):
+        bounds = declaration.get("range", {})
+        return (
+            "includedFrom" not in declaration.get("loc", {})
+            and "offset" in bounds.get("begin", {})
+            and "offset" in bounds.get("end", {})
+        )
+
+    def text(declaration):
+        return source[declaration["range"]["begin"]["offset"] : _token_end(declaration["range"]["end"])]
+
+    records = {
+        declaration.get("name", "").encode(): text(declaration)
+        for declaration in declarations
+        if declaration["kind"] == "RecordDecl" and declaration.get("completeDefinition") and own(declaration)
+    }
+    wanted = {name for name in records if name in names}
+    for declaration in declarations:
+        if declaration["kind"] == "TypedefDecl" and own(declaration):
+            wanted |= set(re.findall(rb"struct (\w+)\s+(?!\*)\w", text(declaration))) & records.keys()
+    pending = list(wanted)
+    while pending:
+        for held in re.findall(rb"struct (\w+)\s+(?!\*)\w", records[pending.pop()]):
+            if held in records and held not in wanted:
+                wanted.add(held)
+                pending.append(held)
     defined = {
         declaration.get("name", "").encode()
         for declaration in declarations
@@ -92,9 +120,7 @@ def runtime_interface(source, declarations, names, only_named=False):
             kind == "RecordDecl"
             and name
             and declaration.get("completeDefinition")
-            # A struct the runtime alone uses may size an array by a
-            # private variable, as input_signals.
-            and (name in names or not only_named)
+            and (name in wanted or not only_named)
         ):
             header.append(source[start : _token_end(end)] + b";")
         else:
@@ -112,12 +138,21 @@ def prepare(directory, source, flags, names, only_named=False):
     full = directory / "jbcc-runtime-full.c"
     full.write_bytes(source)
     tree = subprocess.check_output(["cc", *flags, "-fsyntax-only", "-Xclang", "-ast-dump=json", str(full)])
-    header, exports, hooks = runtime_interface(source, json.loads(tree)["inner"], names, only_named)
-    (directory / HEADER).write_bytes(header)
-    # The header must compile alone.
-    subprocess.run(
-        ["cc", *flags, "-fsyntax-only", "-x", "c", str(directory / HEADER)], check=True, capture_output=True
-    )
+    declarations = json.loads(tree)["inner"]
+    # Every struct, as the native tests take them; failing that, only the
+    # ones the generated code names: a struct the runtime alone uses may
+    # size an array by a private variable, as input_signals. The header
+    # must compile alone.
+    for named in (False, True) if only_named else (False,):
+        header, exports, hooks = runtime_interface(source, declarations, names, named)
+        (directory / HEADER).write_bytes(header)
+        check = subprocess.run(
+            ["cc", *flags, "-fsyntax-only", "-x", "c", str(directory / HEADER)], capture_output=True
+        )
+        if check.returncode == 0:
+            break
+    else:
+        raise subprocess.CalledProcessError(check.returncode, check.args)
     for start in sorted(exports, reverse=True):
         assert source[start : start + len(STATIC)] == STATIC
         source = source[:start] + source[start + len(STATIC) :]
@@ -165,6 +200,7 @@ class RuntimeObjects:
 
         digest = hashlib.blake2b(features + self.runtime + repr(self.flags).encode(), digest_size=12)
         digest.update((ROOT / "src/jbcc/compiler.py").read_bytes())
+        digest.update(Path(__file__).read_bytes())
         target = self.directory / digest.hexdigest()
         if not (target / "hooks").exists():
             self.directory.mkdir(parents=True, exist_ok=True)

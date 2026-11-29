@@ -36,9 +36,19 @@
   negative or out-of-bounds matrix subscript names no stored element, a
   WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
   are the runtime's own, and a matrix used before its DIM runs is
-  allocated. 23,397 of the 26,307 tests pass.
+  allocated, and a stub's condition takes a matcher. 23,419 of the 26,307
+  tests pass.
 
 ### Changed
+
+- The runtime's collector waits for a buffer per eight matrix elements and
+  then checks pending values against a hash of the values matrices and
+  live variables hold, instead of scanning them all for each value: T24
+  programs with thousands of COMMON elements spent most of their time
+  there. Programs with sequential files still collect at once.
+- `tools/runtime_object.py` puts in the header the structs that generated
+  code names and those they hold by value, so every feature set gets a
+  precompiled runtime.
 
 - `tools/run_tuts.py` keeps translated units on disk between tests and
   runs, compiles the runtime once per set of feature macros
