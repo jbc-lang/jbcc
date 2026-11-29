@@ -72,7 +72,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 90 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 91 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -438,6 +438,11 @@ Done for section 3 (2026-11-27):
   (`tests/tafc/locate-starts.b`). ON out of range branches to the first
   or last label in TAFC too, which traps (COMPUTED_LESS, COMPUTED_MORE);
   jbcc warns and continues, as before.
+- ENCRYPT with JBASE_SECUREHASH_SHA256 (32) gives the SHA-256 digest of
+  the value, ignoring the key, and its Base64 form with the BASE64 mask
+  (`tests/tafc/encrypt-sha256.b`); jbcc required a backend.
+- An FMT fill mask of width 0 (`'L%0'`, as T24 builds `'L%' :
+  decimals`) gives the value as it is (`tests/tafc/fmt-masks.b`).
 - DYNTOXML, XMLTODYN and XMLTOXML (`tests/tafc/xml-transforms.b`). TAFC
   transforms with Xalan, whose library `libTAFCxml.so` needs
   `libcurl.so.4`: the image lacks it, so the probe was recorded with a

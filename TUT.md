@@ -628,6 +628,21 @@ opened doing nothing.
 | unsupported | 11 | |
 | rejected and the rest | 477 | |
 
+#### SHA-256 and file leniency baseline (2026-11-29)
+
+All 26,307 tests in 29 min, with ENCRYPT's SHA-256, FMT masks of width
+0 and LOCALTIME of `''` as TAFC gives them, and, in a unit test, CLOSE
+and STATUS of a file never opened doing nothing or taking ELSE.
+
+| State | Tests | Change from the text operands baseline |
+|---|---:|---|
+| passed | 23,453 | 89.2%; 11 more, none fewer |
+| failed | 2,274 | |
+| timeout | 31 | |
+| error | 61 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table
