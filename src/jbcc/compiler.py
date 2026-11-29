@@ -3849,7 +3849,7 @@ class Compiler:
         self.expect('=')
         initial = self.expression()
         symbol = self.variable(counter.word)
-        self.emit(f"assign_value(&{symbol}, {initial});")
+        self.emit(f"assign_value(&{symbol}, jbc_for_start({initial}));")
         self.assigned.add(counter.word)
         self.expect('TO')
         self.begin_loop()

@@ -55,16 +55,12 @@ def test_insert_diagnostics(compiler, subtests):
     )
 
 
-def test_delete_function_rejects_nonnumeric_index(compiler):
+def test_delete_function_takes_text_index_as_zero(compiler):
+    # Text that is not a number is position 0, as in TAFC
+    # (tests/tafc/text-operands.b).
     source = ROOT / 'tests/programs/array-diagnostics/delete-nonnumeric-index.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'delete-function-rejects-nonnumeric-index.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, b'a\n')
 
 
 def test_extract_rejects_nonnumeric_index(compiler):
@@ -94,13 +90,10 @@ def test_del_diagnostics(compiler, subtests):
             )
             assert run.returncode != 0
             assert str(source) + diagnostic in run.stderr
+    # A text position deletes nothing (tests/tafc/text-operands.b).
     source = ROOT / 'tests/programs/array-diagnostics/del-nonnumeric-index.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text('del-diagnostics_4.stderr', source=source).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, b'1\n')
 
 
 def test_precision_call_scope(compiler):
@@ -217,23 +210,11 @@ def test_oconvs_empty_mask_diagnostic(compiler):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param('date_7.b', 'oconv-diagnostics_5.stderr', id='date-7'),
-    ],
-)
-def test_oconv_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
-    source = ROOT / 'tests/programs/oconv-diagnostics' / fixture_name
+def test_oconv_date_past_9999_keeps_four_year_digits(compiler):
+    # TAFC writes the year's last four digits (tests/tafc/text-operands.b).
+    source = ROOT / 'tests/programs/oconv-diagnostics/date_7.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'oconv-diagnostics_6.stderr', source=source, message=message
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout.splitlines()[-1]) == (0, b'01 JAN 0000')
 
 
 @pytest.mark.parametrize(
@@ -538,10 +519,16 @@ def test_fmts_invalid_mask(compiler, fixture_name, mask):
     )
 
 
+def test_dround_returns_text_as_it_is(compiler):
+    # tests/tafc/text-operands.b
+    source = ROOT / 'tests/programs/dround-diagnostics/dround_1.b'
+    run = compiler.run_native(source)
+    assert (run.returncode, run.stdout) == (0, b'text\n')
+
+
 @pytest.mark.parametrize(
     'fixture_name, diagnostic_fixture',
     [
-        pytest.param('dround_1.b', 'dround-diagnostics.stderr', id='dround-1'),
         pytest.param(
             'dround_2.b', 'dround-diagnostics_2.stderr', id='dround-2'
         ),
@@ -869,14 +856,9 @@ def test_find_diagnostics(compiler):
             / 'tests/programs/find-diagnostics'
             / f'find-variant-2_{case_number}.b'
         )
+        # Occurrence 0 finds nothing, as in TAFC (tests/tafc/text-operands.b).
         run = compiler.run_native(source)
-        assert run.returncode != 0
-        assert (
-            expected_text(
-                'find-diagnostics_5.stderr', source=source, keyword=keyword
-            ).encode()
-            in run.stderr
-        )
+        assert (run.returncode, run.stdout, keyword) == (0, b'', keyword)
 
 
 def test_swap_diagnostics(compiler):
