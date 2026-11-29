@@ -42,10 +42,17 @@
   negative or out-of-bounds matrix subscript names no stored element, a
   WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
   are the runtime's own, and a matrix used before its DIM runs is
-  allocated, and a stub's condition takes a matcher. 23,725 of the 26,307
+  allocated, and a stub's condition takes a matcher. 23,890 of the 26,307
   tests pass.
 
 ### Changed
+
+- Under prime, numbers with blanks around them compare as numbers, as
+  in TAFC PB201214.
+- A UTF stub of a data-access read with no return value of its own
+  answers from the test's records when they hold the record, and when no
+  stub matches a call exactly, a parameter a stub expects as '' takes a
+  record.
 
 - FOR, ON, DEL, DELETE, FIND, FINDSTR, DROUND, CHANGE, LOCALDATE, LOCATE
   and date OCONV take empty and text operands, and dates past 9999, as

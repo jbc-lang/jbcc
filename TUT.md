@@ -694,6 +694,32 @@ generated sources follow the tools.
 | unsupported | 11 | |
 | rejected and the rest | 477 | |
 
+#### Stubbed reads baseline (2026-11-29)
+
+All 26,307 tests in 27 min, with three changes found by clustering the
+expected and actual values of the failing stubs and assertions:
+- a stub of a data-access read with no return value of its own answers
+  from the test's records when they hold the record, and what the stub
+  sets explicitly overrides them (inferred);
+- when no stub matches a call exactly, a parameter a stub expects as ''
+  takes a record (inferred; taking '' as any() outright loses more than
+  it gains);
+- under prime, numbers with blanks around them compare as numbers, as in
+  TAFC (`tests/tafc/compare-blanks.b`).
+
+Left alone: TAFJ's arithmetic precision (about 31 tests expect 10 to 14
+decimals where jbcc divides to PRECISION 4; no single rule fits them),
+and about 170 assertions on error messages that diverge both ways.
+
+| State | Tests | Change from the function method wrappers baseline |
+|---|---:|---|
+| passed | 23,890 | 90.8%; 168 more, 3 fewer (`TestRScheckCutOffTime`, which depends on the date; `EOD.ACCOUNTING_22` and `ACH.PROCESS.CORP.FILES.SELECT_3`, which the stub rules change) |
+| failed | 1,845 | |
+| timeout | 27 | |
+| error | 57 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

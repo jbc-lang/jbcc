@@ -1398,6 +1398,13 @@ def test_utf_matread_and_opened_file_stubs(compiler):
     assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
 
 
+def test_utf_stubbed_reads_and_empty_record_parameters(compiler):
+    """A stubbed read without a value of its own answers from the records;
+    a stub's '' takes a record when no stub matches exactly."""
+    run = utf_build(compiler, 'stubread.tut', 'SAMPLE.STUBREAD.b', stub_missing=True)
+    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+
+
 def test_utf_cache_changes_and_file_pointers(compiler):
     """addStubCacheChange fills CACHE.READ's records, setFilePointer hands
     the target an open file, endsWith matches a suffix."""

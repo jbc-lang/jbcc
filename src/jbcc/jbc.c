@@ -421,8 +421,13 @@ static int compare_decimals(struct decimal a, struct decimal b, int precision)
 int jbc_compare(const char *left, const char *right, int precision)
 {
     struct decimal a, b;
-    if (!parse_decimal(left, &a) || !parse_decimal(right, &b))
-        return compare_bytes(left, right);
+    int numbers = parse_decimal(left, &a) && parse_decimal(right, &b);
+    /* Under prime, numbers with blanks around them compare as numbers, as
+       NUM takes them: " 1" = "1" (TAFC PB201214, tests/tafc/compare-blanks.b). */
+    if (!numbers && jbc_emulation_prime && (strpbrk(left, " \t") || strpbrk(right, " \t")))
+        numbers = *trim_blanks(left) && *trim_blanks(right) && parse_decimal(trim_blanks(left), &a)
+                  && parse_decimal(trim_blanks(right), &b);
+    if (!numbers) return compare_bytes(left, right);
     return compare_decimals(a, b, precision);
 }
 
@@ -9586,10 +9591,16 @@ static int utf_value_matches(const char *actual, const char *expected)
     return file_for(actual) && !strcmp(utf_file(expected), actual);
 }
 
+/* Set while no stub matches a call exactly: then an expected '' takes a
+   record (see jbc_utf_stub). */
+static int utf_relax_empty;
+
 static int utf_stub_matches(const struct utf_stub *stub, int count, const jbc_utf_argument *args)
 {
     for (int i = 0; i < stub->count && i < count; ++i)
-        if (strcmp(stub->expected[i], utf_any) && !utf_value_matches(utf_actual(&args[i]), stub->expected[i]))
+        if (strcmp(stub->expected[i], utf_any)
+            && !(utf_relax_empty && !*stub->expected[i] && strchr(utf_actual(&args[i]), '\376'))
+            && !utf_value_matches(utf_actual(&args[i]), stub->expected[i]))
             return 0;
     return 1;
 }
@@ -9673,6 +9684,16 @@ const char *jbc_utf_c_function(const char *name, int count, jbc_utf_argument *ar
 /* Called by the generated body of each routine the program doesn't
    define: answers from the stubs, then from the test's records for the
    data-access routines, or fails the test. */
+static int utf_found_record; /* whether the last read of the records found one */
+
+static int utf_contains_ci(const char *text, const char *part)
+{
+    size_t n = strlen(part);
+    for (; *text; ++text)
+        if (!jbc_strncasecmp(text, part, n)) return 1;
+    return 0;
+}
+
 const char *jbc_utf_stub(const char *name, int count, jbc_utf_argument *args)
 {
     struct utf_stub *found = NULL;
@@ -9685,17 +9706,26 @@ const char *jbc_utf_stub(const char *name, int count, jbc_utf_argument *args)
        ones the newest: a test defines a general stub and a case one in
        either order (tests/programs/testcase/stubbed.tut; TUT.md). */
     int best = -1;
-    for (int i = utf.stub_count - 1; i >= 0; --i) {
-        struct utf_stub *stub = &utf.stubs[i];
-        if ((!jbc_strcasecmp(stub->name, name) || (routine && !jbc_strcasecmp(stub->name, routine))) &&
-            (stub->repeatable || !stub->invocations) &&
-            utf_stub_matches(stub, count, args) && utf_conditions_hold(stub)) {
-            int score = utf_specificity(stub);
-            if (score > best) {
-                best = score;
-                found = stub;
+    for (int pass = 0; pass < 2 && !found; ++pass) {
+        /* When no stub matches exactly, a second pass lets a parameter the
+           stub expects as '' take a record (inferred: R19 tests give ''
+           for the record parameters they don't check, as LI's limit
+           records; on every 8th test this gains 9 and loses none, where
+           taking '' as any() in the first pass loses 19). */
+        utf_relax_empty = pass;
+        for (int i = utf.stub_count - 1; i >= 0; --i) {
+            struct utf_stub *stub = &utf.stubs[i];
+            if ((!jbc_strcasecmp(stub->name, name) || (routine && !jbc_strcasecmp(stub->name, routine))) &&
+                (stub->repeatable || !stub->invocations) &&
+                utf_stub_matches(stub, count, args) && utf_conditions_hold(stub)) {
+                int score = utf_specificity(stub);
+                if (score > best) {
+                    best = score;
+                    found = stub;
+                }
             }
         }
+        utf_relax_empty = 0;
     }
     if (getenv("JBCC_UTF_TRACE")) {
         /* Each call, its arguments and the stub that answers. */
@@ -9755,6 +9785,30 @@ const char *jbc_utf_stub(const char *name, int count, jbc_utf_argument *args)
         return "";
     }
     ++found->invocations;
+    /* A stub of a data-access read, with no return value of its own,
+       answers from the test's records when they hold the record, and
+       what the stub sets explicitly overrides them (inferred: R19 tests
+       stub AC.AccountOpening.Account.Read to check the call and expect the
+       record they set; on every 8th test this gains 13 and loses none). */
+    const char *from_records = NULL;
+    if (!found->result
+        && (utf_contains_ci(name, "read") || !jbc_strcasecmp(name, "opf")
+            || !jbc_strcasecmp(name, "eb.dataaccess.opf"))) {
+        const char *answer2 = "";
+        const char *saved[16];
+        int kept = count < 16 ? count : 16;
+        for (int i = 0; i < kept; ++i) saved[i] = args[i].scalar ? args[i].scalar->value : NULL;
+        utf_found_record = 0;
+        if (count <= 16 && utf_data_access(name, count, args, &answer2)) {
+            if (utf_found_record) {
+                from_records = answer2;
+            } else {
+                /* No such record: the stub alone answers. */
+                for (int i = 0; i < kept; ++i)
+                    if (args[i].scalar) args[i].scalar->value = saved[i];
+            }
+        }
+    }
     for (int i = 0; i < found->count && i < count; ++i)
         /* same(), or any() as the returned value, leaves the argument. */
         if (strcmp(found->returned[i], utf_same) && strcmp(found->returned[i], utf_any)) {
@@ -9787,6 +9841,7 @@ const char *jbc_utf_stub(const char *name, int count, jbc_utf_argument *args)
         }
     }
     if (found->stopping && utf.running) longjmp(utf.stop, 1);
+    if (from_records) return from_records;
     return found->result ? copy_value(found->result) : "";
 }
 
@@ -9839,6 +9894,7 @@ static const char *utf_read(const char *file, const char *key, jbc_variable *int
                             jbc_variable *error)
 {
     const char *found = utf_lookup(file, key);
+    utf_found_record = found != NULL;
     const char *value = found ? copy_value(found) : "";
     if (into) assign_value(into, value);
     if (error) assign_value(error, found ? "" : "RECORD NOT FOUND");
@@ -9985,6 +10041,7 @@ static int utf_data_access(const char *name, int count, jbc_utf_argument *args,
         && count == 6 && args[0].scalar && args[1].scalar && !args[2].scalar && args[5].scalar
         && args[2].matrix.values && args[2].matrix.rank) {
         const char *found = utf_lookup(utf_value(&args[0]), utf_value(&args[1]));
+        utf_found_record = found != NULL;
         jbc_matrix *m = &args[2].matrix;
         jbc_matrix_fill(m->values, m->count, "");
         if (found) jbc_matparse(m->values, m->rank, m->bounds, NULL, NULL, found, "\376", NULL, "", 0, 0);
