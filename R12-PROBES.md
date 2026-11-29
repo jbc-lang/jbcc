@@ -104,12 +104,60 @@ TAFC to settle; jbcc's own tests cover it.
     1931).
   - Guide-based expectations in `tests/snippets/fmt*.stdout` corrected
     to TAFC's output.
-- [ ] 3. Dynamic arrays: INS, DEL, REMOVE, `+=`, `-=`, `:=`, RAISE,
-      LOWER, INSERT and DELETE at 0, -1 and past the end; substrings
-      `X[...]` and assignment to them.
-- [ ] 4. Little-probed functions: SPACE, SUM, STR, ABS, NUM, TRIM,
-      UPCASE, TRIMF, TRIMB, MAXIMUM, MINIMUM, SQUOTE, NEG, ALPHA,
-      SUBSTRINGS, SORT; INDEX, COUNT and DCOUNT edges.
-- [ ] 5. File I/O: READ, WRITE, READU and RELEASE, DELETE, CLEARFILE,
-      SELECT and READNEXT, MATREAD, READV, with their ELSE and LOCKED
-      paths. The probes create their files in the TAFC image.
+- [x] 3. Dynamic arrays and substrings. `dynamic-array-edits.b`,
+      `substrings-t24.b`. Fixed:
+  - DEL takes trailing zero positions as DELETE does: `DEL A<2,0,0>`
+    deletes field 2; it deleted nothing.
+  - `INS 'x' BEFORE A<0>` on `''` gives `x` and a field mark.
+  - `X[s,n]` with a negative length runs to the end (`[2,-1]` of
+    abcdef is bcdef); LEFT with a negative length stays `''`.
+  - Assigning `T[s,n]`: a start of 0 inserts at the front, and a start
+    past the end pads with blanks (`T[10,2] = 'XY'` on abcdef gives
+    abcdef, three blanks, XY), also when the value is `''`.
+  - Matched: INSERT and DELETE at 0, -1 and past the end, `<-1>`
+    appends, RAISE, LOWER, `+=`, `-=` and `:=` on `''` and text.
+  - Left out: `T[-1] = 'XY'` gives abcdefeXY and `T[-2,-1] = 'XY'`
+    abcdXYdef in TAFC; a text start such as `S['a', 2]` acts as 2.
+- [x] 4. Functions. `functions-t24.b`, `search-counts-t24.b`,
+      `sum-levels.b`. Fixed:
+  - Counts, lengths and positions (SPACE, STR, LEFT, RIGHT, SUBSTRINGS,
+    INDEX occurrences, substring bounds, `@(x,y)`, EXIT) read text as
+    arithmetic does: prime skips blanks around them, and other text
+    warns and is 0, where jbcc stopped. `SPACE(' 4')` is four blanks.
+  - NEG skips blanks under prime; `NEG(' 4')` is -4.
+  - SUM leaves out an empty total with its mark only when the mark is
+    two or more levels above the one summed (1\2^^3 gives 3^3,
+    1\2]]3 gives 3]0]3).
+  - MAXIMUM and MINIMUM ignore a last empty element, give `''` when
+    every element is text, and return the element as written at any
+    PRECISION (the guide's rounded `-3.903` was wrong).
+  - `DCOUNT(X, '')` is the length plus one.
+  - Tests that expected jbcc to stop on a text count were checked in
+    TAFC and now expect the warning; the guide-based expectations of
+    `tests/snippets/extrema.stdout` follow TAFC.
+  - Matched: ABS, STR, NUM, ALPHA, TRIM, TRIMF, TRIMB with options,
+    UPCASE, DOWNCASE, SQUOTE, DQUOTE, QUOTE, SUBSTRINGS, SORT, INDEX
+    and COUNT with overlaps, empty strings and occurrences 0 and -1.
+  - Left: `SPACES` with empty elements and `Text[1] += 1` work in TAFC
+    and are errors in jbcc; `INPUT X, 'x'` gives 1 in TAFC.
+- [x] 5. File I/O. `file-io-t24.b`, `matread-excess.b`. Matched: OPEN
+      of a missing file, READ, READV (field 0 and past the end), WRITEV,
+      MATREAD and MATWRITE of short and missing records, READU and
+      RELEASE with RECORDLOCKED, DELETE, CLEARFILE, SELECT and READNEXT,
+      with their ELSE paths. Fixed:
+  - Under prime, MATREAD keeps the fields past the last element in
+    element 0, and MATWRITE writes element 0 after the rest; jbcc joined
+    them to the last element (jbase still does).
+  - `MAT A = x` leaves element 0 and the other zero subscripts alone.
+  - Element 0 starts unassigned (`UNASSIGNED(A(0))` is 1) but reads as
+    `''` without a NULL USED warning, as TAFC has it.
+  - Expectations that relied on the old element 0 were corrected:
+    `tests/snippets/matrices`, `remove`, `local-dim` and `assigned` now
+    match TAFC's output; `mat_copy_shapes` and the routine tests read
+    zero subscripts of two-dimensional matrices, which TAFC rejects
+    (ARRAY_SUBS), so their output is jbcc's own.
+
+## Next
+
+- The items left in each batch, and more of the same method on R13 or
+  R10 (`just usage-count`), whose usage is close to R12's.

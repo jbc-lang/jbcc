@@ -25,13 +25,11 @@ def test_ins_diagnostics(compiler, subtests):
             )
             assert run.returncode != 0
             assert str(source) + diagnostic in run.stderr
+    # A text position is 0 with a warning, as in TAFC PB201214.
     source = ROOT / 'tests/programs/array-diagnostics/ins-nonnumeric-index.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text('ins-diagnostics_4.stderr', source=source).encode()
-        in run.stderr
-    )
+    assert run.returncode == 0, run.stderr
+    assert b'warning: Non-numeric value -- ZERO USED' in run.stderr
 
 
 def test_insert_diagnostics(compiler, subtests):
@@ -48,11 +46,8 @@ def test_insert_diagnostics(compiler, subtests):
             assert str(source) + message in run.stderr
     source = ROOT / 'tests/programs/array-diagnostics/insert-nonnumeric-index.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text('insert-diagnostics_3.stderr', source=source).encode()
-        in run.stderr
-    )
+    assert run.returncode == 0, run.stderr
+    assert b'warning: Non-numeric value -- ZERO USED' in run.stderr
 
 
 def test_delete_function_takes_text_index_as_zero(compiler):
@@ -221,9 +216,6 @@ def test_oconv_date_past_9999_keeps_four_year_digits(compiler):
     'fixture_name, message_fixture',
     [
         pytest.param(
-            'repeat_1.b', 'str-repetition-diagnostics.stderr', id='repeat-1'
-        ),
-        pytest.param(
             'repeat_2.b', 'str-repetition-diagnostics_2.stderr', id='repeat-2'
         ),
     ],
@@ -243,6 +235,25 @@ def test_str_repetition_diagnostics(compiler, fixture_name, message_fixture):
     )
 
 
+def test_text_counts_are_zero(compiler):
+    # TAFC PB201214 takes a text count, length or position as 0 with a
+    # warning and carries on (tests/tafc/functions-t24.b).
+    for source in [
+        ROOT / 'tests/programs/str-repetition-diagnostics/repeat_1.b',
+        ROOT / 'tests/programs/spaces-diagnostics/spaces_5.b',
+        ROOT / 'tests/programs/left-right-require-numeric-length/length_1.b',
+        ROOT / 'tests/programs/left-right-require-numeric-length/length_2.b',
+        ROOT / 'tests/programs/suffix-nonnumeric-length.b',
+        ROOT / 'tests/programs/substring-nonnumeric-index.b',
+        ROOT / 'tests/programs/substrings-requires-numeric-bounds/substrings_1.b',
+        ROOT / 'tests/programs/substrings-requires-numeric-bounds/substrings_2.b',
+        ROOT / 'tests/programs/index-diagnostics/index-variant-2.b',
+    ]:
+        run = compiler.run_native(source)
+        assert run.returncode == 0, (source, run.stderr)
+        assert b'warning: Non-numeric value -- ZERO USED' in run.stderr, source
+
+
 @pytest.mark.parametrize(
     'fixture_name, message_fixture',
     [
@@ -250,9 +261,6 @@ def test_str_repetition_diagnostics(compiler, fixture_name, message_fixture):
         pytest.param('spaces_2.b', 'spaces-diagnostics.stderr', id='spaces-2'),
         pytest.param('spaces_3.b', 'spaces-diagnostics.stderr', id='spaces-3'),
         pytest.param('spaces_4.b', 'spaces-diagnostics.stderr', id='spaces-4'),
-        pytest.param(
-            'spaces_5.b', 'spaces-diagnostics_2.stderr', id='spaces-5'
-        ),
         pytest.param(
             'spaces_6.b', 'spaces-diagnostics_3.stderr', id='spaces-6'
         ),
@@ -271,37 +279,9 @@ def test_spaces_diagnostics(compiler, fixture_name, message_fixture):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name',
-    [
-        pytest.param('length_1.b', id='length-1'),
-        pytest.param('length_2.b', id='length-2'),
-    ],
-)
-def test_left_right_require_numeric_length(compiler, fixture_name):
-    source = (
-        ROOT / 'tests/programs/left-right-require-numeric-length' / fixture_name
-    )
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'left-right-require-numeric-length.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
 
 
-def test_suffix_requires_numeric_length(compiler):
-    source = ROOT / 'tests/programs/suffix-nonnumeric-length.b'
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'suffix-requires-numeric-length.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
+
 
 
 @pytest.mark.parametrize(
@@ -412,17 +392,6 @@ def test_concatenation_requires_a_left_operand(compiler):
 
 
 def test_single_index_substring_assignment_diagnostics(compiler):
-    source = ROOT / 'tests/programs/substring-nonnumeric-index.b'
-    result = compiler.run_native(source)
-    assert result.returncode != 0
-    assert (
-        expected_text(
-            'single-index-substring-assignment-diagnostics.stderr',
-            source=source,
-        ).encode()
-        in result.stderr
-    )
-
     source = ROOT / 'tests/programs/substring-invalid-assignment.b'
     result = subprocess.run(
         [CLI, source, '-o', compiler.c], text=True, capture_output=True
@@ -437,27 +406,7 @@ def test_single_index_substring_assignment_diagnostics(compiler):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name',
-    [
-        pytest.param('substrings_1.b', id='substrings-1'),
-        pytest.param('substrings_2.b', id='substrings-2'),
-    ],
-)
-def test_substrings_requires_numeric_bounds(compiler, fixture_name):
-    source = (
-        ROOT
-        / 'tests/programs/substrings-requires-numeric-bounds'
-        / fixture_name
-    )
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'substrings-requires-numeric-bounds.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
+
 
 
 def test_ordered_array_comparisons(compiler):
@@ -1067,13 +1016,6 @@ def test_index_diagnostics(compiler):
     assert (
         expected_text('index-diagnostics.stderr', source=source)
         in result.stderr
-    )
-    source = ROOT / 'tests/programs/index-diagnostics/index-variant-2.b'
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text('index-diagnostics_2.stderr', source=source).encode()
-        in run.stderr
     )
 
 
