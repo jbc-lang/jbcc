@@ -3516,6 +3516,12 @@ These snippets have yet to be run on a reference jBC implementation.
 - `hanoi.b` solves the Towers of Hanoi for four disks. `GOSUB` has no local
   variables, so the recursion saves its arguments in dimensioned arrays
   indexed by depth.
+- `polish-calc.b` is a Reverse Polish calculator. It takes the expression
+  from the command line with `SENTENCE`, either as separate arguments or as
+  one quoted argument, and evaluates `1 2 +` when there is none. The stack
+  is a dynamic array, and `x` multiplies as well as `*`, which a shell would
+  expand. Errors such as a short stack exit with status 1. Run it with
+  `./jbcc --run tests/programs/polish-calc.b -- 3 4 + 2 x`.
 - `map-coloring/map-coloring.b` reads a map of the 48 contiguous US states
   and Washington, DC from standard input, prints its adjacency matrix and
   colors it greedily with four colors. It splits input lines into tokens

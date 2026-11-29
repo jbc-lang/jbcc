@@ -78,6 +78,7 @@ def test_matparse_diagnostics(compiler, subtests):
         'fizzbuzz',
         'sieve',
         'hanoi',
+        'polish-calc',
     ],
 )
 def test_example_program(compiler, program):
@@ -88,6 +89,62 @@ def test_example_program(compiler, program):
         expected_bytes(f'{program}.stdout'),
         b'',
     )
+
+
+@pytest.mark.parametrize(
+    ('args', 'code', 'expected'),
+    [
+        (['3', '4', '+', '2', 'x'], 0, b'3 4 + 2 x = 14\n'),
+        (['3 4 + 2 *'], 0, b'3 4 + 2 * = 14\n'),
+        (['2', '10', '^', '1', '-'], 0, b'2 10 ^ 1 - = 1023\n'),
+        (['5', 'dup', 'x', 'neg'], 0, b'5 dup x neg = -25\n'),
+        (['1', '2', 'swap', '-'], 0, b'1 2 swap - = 1\n'),
+        (['1.5', '2.25', '+'], 0, b'1.5 2.25 + = 3.75\n'),
+        (['1', '0', '/'], 1, b'1 0 /: division by zero\n'),
+        (['1', '+'], 1, b'1 +: + needs 2 numbers, the stack has 1\n'),
+        (['1', '2'], 1, b'1 2: 2 numbers left on the stack: 1 2\n'),
+        (['1', 'foo'], 1, b'1 foo: unknown token foo\n'),
+    ],
+)
+def test_polish_calc_takes_its_expression_from_the_command_line(
+    compiler, args, code, expected
+):
+    source = ROOT / 'tests/programs/polish-calc.b'
+    result = compiler.run_native(source, args=args)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        code,
+        expected,
+        b'',
+    )
+
+
+def test_run_passes_the_arguments_after_double_dash_to_the_program(compiler):
+    """Everything after the first -- goes to the program, a later -- too."""
+    source = ROOT / 'tests/programs/polish-calc.b'
+    for arguments, expected in [
+        (['6', '7', 'x'], (0, b'6 7 x = 42\n')),
+        ([], (0, b'1 2 + = 3\n')),
+        (['1', '--'], (1, b'1 --: unknown token --\n')),
+    ]:
+        run = subprocess.run(
+            [CLI, '--run', source, '--', *arguments],
+            cwd=compiler.work,
+            capture_output=True,
+            timeout=30,
+        )
+        assert (run.returncode, run.stdout) == expected, run.stderr
+
+
+def test_arguments_after_double_dash_need_run(compiler):
+    source = ROOT / 'tests/programs/polish-calc.b'
+    run = subprocess.run(
+        [CLI, source, '-o', compiler.c, '--', '1'],
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 2
+    assert 'arguments after -- need --run' in run.stderr
+    assert not compiler.c.exists()
 
 
 @pytest.mark.parametrize('program', ['map-coloring'])
