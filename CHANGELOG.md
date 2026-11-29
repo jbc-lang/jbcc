@@ -42,10 +42,16 @@
   negative or out-of-bounds matrix subscript names no stored element, a
   WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
   are the runtime's own, and a matrix used before its DIM runs is
-  allocated, and a stub's condition takes a matcher. 23,890 of the 26,307
+  allocated, and a stub's condition takes a matcher. 23,901 of the 26,307
   tests pass.
 
 ### Changed
+
+- Units may declare a named COMMON block with fewer or more members, and
+  share the ones they have by position, as in TAFC PB201214; each block
+  is sized for its largest declaration.
+- `tools/runtime_object.py` also precompiles the runtime header (a clang
+  PCH), which `tools/run_tuts.py` uses for each program.
 
 - Under prime, numbers with blanks around them compare as numbers, as
   in TAFC PB201214.

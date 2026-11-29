@@ -523,7 +523,7 @@ def program_inputs(source, work):
         return [str(c_file)]
     directory, hooks = built
     c_file.write_bytes(runtime_object.thin_program(parts[1], hooks))
-    return ["-I", str(directory), str(c_file), str(directory / runtime_object.OBJECT)]
+    return [*runtime_object.include_flags(directory), str(c_file), str(directory / runtime_object.OBJECT)]
 
 
 def compiles(built):

@@ -6294,6 +6294,19 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
     return "\n".join(lines)
 
 
+def render_common_sizes(layouts):
+    """jbc_common_size: the most members any unit declares for each named
+    COMMON block, so that its storage holds them all whichever unit runs
+    first (tests/tafc/common-members.b)."""
+    if not layouts:
+        return ""
+    lines = ["static size_t jbc_common_size(const char *name)", "{", "    (void)name;"]
+    for name, shapes in sorted(layouts.items()):
+        lines.append(f"    if (!strcmp(name, {c_string(name)})) return {len(shapes)};")
+    lines += ["    return 0;", "}"]
+    return "\n".join(lines)
+
+
 def render_exit_callbacks(units):
     if not any(unit.uses_callonexit for unit in units):
         return ""
@@ -6540,17 +6553,20 @@ def link_units(
         for name, block in unit.commons.items():
             known = layouts.setdefault(name, list(block.shapes))
             # A COMMON matrix keeps the dimensions it is first given, as in
-            # TAFC (tests/tafc/common-dims.b); the members and ranks agree.
-            if len(known) != len(block.shapes) or not all(
-                len(a) == len(b) for a, b in zip(known, block.shapes)
-            ):
+            # TAFC (tests/tafc/common-dims.b), and units that declare fewer
+            # or more members share the ones they have by position
+            # (tests/tafc/common-members.b); the ranks agree.
+            if not all(len(a) == len(b) for a, b in zip(known, block.shapes)):
                 unit.error(
                     f"incompatible COMMON layout for /{name}/", block.token
                 )
             for i, shape in enumerate(block.shapes):
-                known[i] = tuple(
-                    x if x is not None else y for x, y in zip(known[i], shape)
-                )
+                if i < len(known):
+                    known[i] = tuple(
+                        x if x is not None else y for x, y in zip(known[i], shape)
+                    )
+                else:
+                    known.append(shape)
         for target, kinds, is_function in unit.calls:
             if target.word in stubs:
                 formals, stub_is_function = stubs[target.word]
@@ -6582,6 +6598,7 @@ def link_units(
     prototypes.append(render_indirect_calls(units))
     prototypes.append(render_utf_targets(units, utf_aliases, utf_tables, utf_routines))
     prototypes.append(render_exit_callbacks(units))
+    prototypes.append(render_common_sizes(layouts))
     prototypes.append(render_subroutine_exists(units))
     prototypes.append(
         render_empty_arguments(
@@ -6633,6 +6650,8 @@ def render_utf_stub(name, kinds, is_function):
 
 def runtime_features(units):
     flags = []
+    if any(unit.commons for unit in units):
+        flags.append("#define JBC_COMMON_SIZES 1")
     if any(unit.uses_callonexit for unit in units):
         flags.append("#define JBC_CALLONEXIT 1")
     if any(unit.uses_math for unit in units):

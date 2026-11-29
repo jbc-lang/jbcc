@@ -720,6 +720,24 @@ and about 170 assertions on error messages that diverge both ways.
 | unsupported | 11 | |
 | rejected and the rest | 477 | |
 
+#### COMMON members baseline (2026-11-29)
+
+All 26,307 tests in 29 min. Of the 464 tests jbcc rejected, 11 now build:
+units that declare a named COMMON block with fewer or more members share
+it by position, as in TAFC (`tests/tafc/common-members.b`). The other 449
+are mostly constructs TAFC rejects too (`""@VM`, text after the final
+END), inserts the extract lacks, and undeclared component names. The
+runtime header is also precompiled.
+
+| State | Tests | Change from the stubbed reads baseline |
+|---|---:|---|
+| passed | 23,901 | 90.9%; 11 more, none fewer |
+| failed | 1,849 | |
+| timeout | 27 | |
+| error | 57 | |
+| rejected | 449 | 15 fewer |
+| unsupported and the rest | 24 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

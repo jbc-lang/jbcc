@@ -72,7 +72,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 92 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 93 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -443,6 +443,14 @@ Done for section 3 (2026-11-27):
   (`tests/tafc/encrypt-sha256.b`); jbcc required a backend.
 - An FMT fill mask of width 0 (`'L%0'`, as T24 builds `'L%' :
   decimals`) gives the value as it is (`tests/tafc/fmt-masks.b`).
+- Units that declare a named COMMON block with fewer or more members
+  share the members they have, by position; a member only a larger
+  declaration has starts as `0` (`tests/tafc/common-members.b`). jbcc
+  rejected the program ("incompatible COMMON layout"); it now sizes each
+  block for its largest declaration. Ranks must still agree.
+- What jbcc still rejects in R19's unit tests is mostly what TAFC rejects
+  too: a string followed by `@VM` or `FM` without `:` (`""@VM`), and
+  text after the final `END`, are syntax errors in TAFC.
 - Under prime, numbers with blanks around them compare as numbers:
   `" 10100002401" = "10100002401"` and `"20160113    " = "20160113"`
   hold, `" " = ""` does not (`tests/tafc/compare-blanks.b`); jbcc

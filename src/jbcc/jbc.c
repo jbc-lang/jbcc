@@ -1208,11 +1208,23 @@ static struct jbc_slots *storages;
 /* The elements of all storages, which pace collections (jbc_collect). */
 static size_t storage_elements;
 
+#ifdef JBC_COMMON_SIZES
+/* Generated beside the routines: the most members any unit of the program
+   declares for the named COMMON block, or 0. */
+static size_t jbc_common_size(const char *name);
+#endif
+
 static struct jbc_slots *storage(size_t count, const char *name)
 {
     if (name) {
         for (struct jbc_slots *s = storages; s; s = s->next)
             if (s->name && strcmp(name, s->name) == 0) return s;
+#ifdef JBC_COMMON_SIZES
+        /* Units may declare a block with fewer or more members, which they
+           share by position (TAFC PB201214, tests/tafc/common-members.b). */
+        size_t largest = jbc_common_size(name);
+        if (largest > count) count = largest;
+#endif
     }
     if (count > (SIZE_MAX - sizeof(struct jbc_slots)) / sizeof(jbc_variable))
         fail("storage too large");
