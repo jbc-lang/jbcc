@@ -9555,6 +9555,8 @@ static void utf_append(char ***list, int count, const char *value)
 
 /* Whether actual is the value a stub expects: any(), a matcher such as
    matches(pattern), or an equal value. */
+static const char *utf_file(const char *name);
+
 static int utf_value_matches(const char *actual, const char *expected)
 {
     if (!strcmp(expected, utf_any)) return 1;
@@ -9577,7 +9579,11 @@ static int utf_value_matches(const char *actual, const char *expected)
     }
     if (utf_marked(expected, utf_less))
         return jbc_compare(actual, expected + strlen(utf_less), jbc_precision) < 0;
-    return jbc_compare(actual, expected, jbc_precision) == 0;
+    if (jbc_compare(actual, expected, jbc_precision) == 0) return 1;
+    /* An opened file's variable holds the in-memory file's name, without
+       the F. that the test names it by (inferred: tests expect OPF's
+       'F.ACCOUNT$HIS' where TAFJ's file variable reads as its name). */
+    return file_for(actual) && !strcmp(utf_file(expected), actual);
 }
 
 static int utf_stub_matches(const struct utf_stub *stub, int count, const jbc_utf_argument *args)
@@ -9973,6 +9979,19 @@ static int utf_data_access(const char *name, int count, jbc_utf_argument *args,
         {"opf", 2, 0, -1, -1, -1},          {"eb.dataaccess.opf", 2, 0, -1, -1, -1},
         {"f.release", 3, 0, 1, -1, -1},     {"eb.dataaccess.frelease", 3, 0, 1, -1, -1},
     };
+    /* F.MATREAD(file, id, MAT record, size, file variable, error) reads
+       the record into the matrix, as F.READ does into a variable. */
+    if ((!jbc_strcasecmp(name, "f.matread") || !jbc_strcasecmp(name, "eb.dataaccess.fmatread"))
+        && count == 6 && args[0].scalar && args[1].scalar && !args[2].scalar && args[5].scalar
+        && args[2].matrix.values && args[2].matrix.rank) {
+        const char *found = utf_lookup(utf_value(&args[0]), utf_value(&args[1]));
+        jbc_matrix *m = &args[2].matrix;
+        jbc_matrix_fill(m->values, m->count, "");
+        if (found) jbc_matparse(m->values, m->rank, m->bounds, NULL, NULL, found, "\376", NULL, "", 0, 0);
+        assign_value(args[5].scalar, found ? "" : "RECORD NOT FOUND");
+        (void)result;
+        return 1;
+    }
     for (size_t i = 0; i < sizeof routines / sizeof routines[0]; ++i) {
         if (jbc_strcasecmp(name, routines[i].name) || count != routines[i].count) continue;
         for (int j = 0; j < count; ++j)
