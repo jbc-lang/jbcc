@@ -862,37 +862,5 @@ functions at once.
 
 ## 12. Probes ranked by R12 usage
 
-R12 (R12-CORPUS.md) has no unit tests, so its routines rank what to
-probe: jbcc's lexer counted the statements, functions, operators and
-conversion codes of its 18,794 units (includes not expanded), against
-their uses in `tests/tafc`. The probes are written from scratch; no
-corpus code is copied. Batches, most used and least probed first:
-
-- [x] 1. Truth of text, comparisons, precedence and rare operators
-      (`NOT(` in 6,873 units, `EQ`/`NE`/`AND`/`OR` tens of thousands of
-      times, `><`, `=>`, `=<`, `#>`, `#<`, `**`, `^`, `&`, `!`).
-      `string-truth-prime.b`, `string-truth-jbase.b`,
-      `compare-text-numbers.b`, `logic-precedence.b`,
-      `rare-operators.b`. Found and fixed:
-  - A sign, a point or a sign and a point with no digits (`.`, `-`,
-    `+`, `-.`, `+.`) is 0, so false in a condition, under both
-    emulations; prime also skips blanks around it (`' - '`). `..`,
-    `--`, `0x1` and `0.0.0` are true. Under jbase `NUM('-.')` is 1.
-  - `**` and `^` read their operands as the other arithmetic does:
-    `'' ** 2` is 0, `2 ** ''` is 1, and text warns and is 0; jbcc
-    stopped with "PWR requires numeric operands".
-  - Comparisons of numbers held as text, AND/OR/`:` precedence and the
-    rare operators already matched. TAFC rejects
-    `(A <= B) : (A >= B)` in one statement (it reads `>=` as `GT =`
-    there); jbcc accepts it.
-- [ ] 2. Literal FMT masks (`2'0'R`, `30L`, `6R0,`, `19R`, `R#12`; 5,121
-      width masks) and the conversion codes in use: OCONV `D-`, `MD`,
-      `MD0`, `MD6`, `MTS`, `D2/E`, `D4/E`; ICONV `DE`, `MD`, `MD6`.
-- [ ] 3. Dynamic arrays: INS, DEL, REMOVE, `+=`/`-=`/`:=`, RAISE, LOWER,
-      INSERT, DELETE at 0, -1 and past the end; substrings `X[...]` and
-      assignment to them.
-- [ ] 4. Little-probed functions: SPACE, SUM, STR, ABS, NUM, TRIM,
-      UPCASE, TRIMF/TRIMB, MAXIMUM/MINIMUM, SQUOTE, NEG, ALPHA,
-      SUBSTRINGS, SORT; INDEX, COUNT and DCOUNT edges.
-- [ ] 5. File I/O: READ, WRITE, READU/RELEASE, DELETE, CLEARFILE,
-      SELECT/READNEXT, MATREAD, READV with ELSE and LOCKED paths.
+R12-PROBES.md plans probes in the order R12 uses the language most and
+the probes test it least, and records what each batch found.
