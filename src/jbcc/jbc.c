@@ -3321,6 +3321,19 @@ unsupported:
     if (!ascii_digit((unsigned char)*mask) && *mask != '\'' && *mask != '"' && *mask != '('
         && (!ascii_alpha((unsigned char)*mask) || !strchr("LRTDMG", *mask)))
         return "";
+    /* More T24 typos (tests/tafc/fmt-typos.b): a mask of digits leaves
+       text and '' as they are, and two digits round a number to the first
+       one's places ('24' gives 1.50), and L, R or T before text that is no FMT
+       code gives that text: 'LIMIT' is IMIT, 'RT.SC.DOC.STATUS'
+       .SC.DOC.STATUS. */
+    if (!mask[strspn(mask, "0123456789")]) {
+        struct decimal n;
+        if (!*text || !parse_decimal(text, &n)) return text;
+        /* Longer masks scale the number: FMT(7, '100200') is 70000.0. */
+        if (strlen(mask) == 2) return fmt_decimal(n, (size_t)(*mask - '0'));
+    }
+    const char *rest = mask + strspn(mask, "LRT");
+    if (rest > mask && (ascii_alpha((unsigned char)*rest) || *rest == '.')) return rest;
     fprintf(stderr, "%s:%d:%d: unsupported FMT mask '%s'\n", file, line, column, mask);
     jbc_terminate(EXIT_FAILURE);
 }

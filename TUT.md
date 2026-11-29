@@ -554,6 +554,27 @@ All 26,307 tests in 39 min, with these changes:
 | unsupported | 11 | |
 | rejected and the rest | 483 | |
 
+#### Typo masks and early matrices baseline (2026-11-29)
+
+All 26,307 tests in 28 min (unit cache cold after a compiler change),
+with these changes:
+- FMT masks from T24's typos follow TAFC (TAFC-CROSSCHECK.md);
+- in a unit test, a matrix used before its DIM runs is allocated, 1,000
+  elements for one dimension (R19 tests write `MAT R = ''` before
+  `DIM R(...)`, where TAFC stops), and the DIM resizes it;
+- test programs get a 512 MB stack: a test's body is one C function and
+  each GOSUB enters it again, so the largest tests crashed.
+
+| State | Tests | Change from the lenient unit tests baseline |
+|---|---:|---|
+| passed | 23,397 | 88.9%; 47 more, none fewer |
+| failed | 2,252 | |
+| timeout | 40 | |
+| error | 130 | |
+| crashed | 0 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

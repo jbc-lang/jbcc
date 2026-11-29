@@ -146,6 +146,19 @@ synthesized = None
 disk_cache = None  # (directory, version) of the translated units on disk
 runtime_objects = None  # runtime_object.RuntimeObjects, when cc is Clang
 C_FLAGS = ["-std=c99", "-w"]
+# A test's body is one C function, with a slot for each temporary, and
+# each GOSUB enters it again: large tests need more than the default 8 MB
+# stack. macOS sets the main thread's stack when linking, Linux by rlimit.
+STACK = ["-Wl,-stack_size,0x20000000"] if sys.platform == "darwin" else []
+
+
+def larger_stack():
+    import resource
+
+    try:
+        resource.setrlimit(resource.RLIMIT_STACK, (512 << 20, resource.getrlimit(resource.RLIMIT_STACK)[1]))
+    except (ValueError, OSError):
+        pass
 
 
 def initialize_worker(
@@ -545,14 +558,14 @@ def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
         program = work / "test"
         inputs = program_inputs(source, work)
         built = subprocess.run(
-            ["cc", *C_FLAGS, *inputs, *libraries, "-o", str(program)], capture_output=True, text=True
+            ["cc", *C_FLAGS, *inputs, *libraries, *STACK, "-o", str(program)], capture_output=True, text=True
         )
         if built.returncode and len(inputs) > 1:
             # Never let the precompiled runtime decide a test's result.
             whole = work / "whole.c"
             whole.write_text(source, encoding="utf-8")
             built = subprocess.run(
-                ["cc", *C_FLAGS, str(whole), *libraries, "-o", str(program)], capture_output=True, text=True
+                ["cc", *C_FLAGS, str(whole), *libraries, *STACK, "-o", str(program)], capture_output=True, text=True
             )
         if built.returncode:
             return relative, "not built", target, first_line(built.stderr)
@@ -565,6 +578,7 @@ def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
                 timeout=timeout,
                 # Printer output (PRINTER ON, PRINT) goes to the work directory.
                 env={**os.environ, "JBCC_PRINT_DIR": str(work)},
+                preexec_fn=None if STACK else larger_stack,
             )
         except subprocess.TimeoutExpired as expired:
             output = (expired.stdout or b"") + (expired.stderr or b"")

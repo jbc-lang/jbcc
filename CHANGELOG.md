@@ -35,7 +35,8 @@
   doesn't stub, such as `Logger`, does nothing. In a unit test, a
   negative or out-of-bounds matrix subscript names no stored element, a
   WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
-  are the runtime's own. 23,350 of the 26,307 tests pass.
+  are the runtime's own, and a matrix used before its DIM runs is
+  allocated. 23,397 of the 26,307 tests pass.
 
 ### Changed
 
@@ -51,6 +52,9 @@
 - LOCATE searches from 1 when its start is '', 0 or negative, TRIM with a
   longer trim string trims its first character, and an FMT `#` pattern
   needs no parentheses (`'R###/###'`), as in TAFC PB201214.
+- FMT with a mask of digits leaves text as it is and rounds a number to
+  the first digit's places (two digits), and L, R or T before text that is
+  no FMT code gives that text, as TAFC PB201214 does with T24's typos.
 
 - R19 component constants take bare text values (`= ALL.IDS`) and dotted
   names (`FileDataObject.messageFormat`), and a domain class's fields are
