@@ -25,6 +25,12 @@ PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
 
 ### Added
 
+- `//` outside a string starts a comment to the end of the line, wherever
+  it stands, as in TAFC PB201214: `Y = 6 // 3` assigns 6
+  (`tests/tafc/slash-comments.b`).
+
+- The corpus checker covers the R12 extract (`R12-CORPUS.md`).
+
 - ENCRYPT with JBASE_SECUREHASH_SHA256 and its Base64 form.
 
 - DYNTOXML, XMLTODYN and XMLTOXML, with or without an XSLT stylesheet,
@@ -70,6 +76,10 @@ PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
   after `--` are an error.
 
 ### Changed
+
+- A unit with a named COMMON checked alone, as the corpus checker does,
+  compiles again: only a linked program sizes COMMON blocks through
+  `jbc_common_size`.
 
 - A read that jbcc cannot prove is assigned compiles with a warning and is
   checked at runtime by default, as TAFC PB201214 compiles it; the runtime

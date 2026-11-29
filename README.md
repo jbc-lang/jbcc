@@ -1,7 +1,7 @@
 # jbcc
 
 jbcc is an experimental jBC-to-C compiler prototype. Its grammar has been
-tested against the T24 R07, R10 and R13 source corpora. Some system calls are
+tested against the T24 R07, R10, R12 and R13 source corpora. Some system calls are
 stubbed, and development and testing take place mainly on macOS. The
 translator is written in Python 3 and emits standalone C99 that the system C
 compiler can build into a native executable.
@@ -40,11 +40,12 @@ local-routine exclusion and, for R19, the
 | T24 release | Files scanned | Source units translated and checked | Wall time |
 | --- | ---: | ---: | ---: |
 | R10 | 22,474 | 17,336 | 2 min 18 s |
+| R12 | 24,390 | 18,789 | 3 min 14 s |
 | R07 | 18,362 | 15,030 | 2 min 2 s |
 | R13 | 25,374 | 19,536 | 2 min 53 s |
 | R19 | 39,675 | 39,669 | 4 min 59 s |
 
-The R07, R10 and R13 file totals also count headers and include
+The R07, R10, R12 and R13 file totals also count headers and include
 fragments. The R19 total counts the catalogued production units only;
 its includes are resolved through the catalog, and 6 units are excluded
 because their generated inserts have no `.domain` class.
@@ -3213,6 +3214,24 @@ Render the R07 API report with:
 ```sh
 python3 tools/api_coverage.py /tmp/jbcc-r07.json > /tmp/jbcc-r07-coverage.md
 ```
+
+### R12 corpus
+
+The R12 corpus is in `../t24-extract/201201-R12`: one flat `BP` folder
+of 18,789 source units and 5,601 include fragments, from before T24's
+component framework. `BP` goes on the include search path, and `JBC.h`
+comes from the PB201214 headers unpacked by `just tafc-headers`.
+
+```sh
+python3 tools/check_corpus.py ../t24-extract/201201-R12 -I .cache/PB201214/include \
+  -I ../t24-extract/201201-R12/BP --t24-catalog ../t24-extract/catalog.sqlite \
+  -j 8 --source-encoding bytes --defer-unassigned-reads --quiet-next-warnings \
+  --t24-source-fixes > /tmp/jbcc-r12.json
+```
+
+`--t24-source-fixes` corrects the leading-dot selector in
+`BP/STEST.AZ.PD.DATES.CHK`, as in R07, R10 and R13. With it every R12
+unit passes strict C99 checking. See [R12-CORPUS.md](R12-CORPUS.md).
 
 ### R13 corpus
 

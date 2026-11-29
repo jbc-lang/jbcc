@@ -495,6 +495,11 @@ def lex_line(line, n, path, words, parentheses, *, source_line=False):
         word = match[0]
         if match.lastgroup == 'space':
             continue
+        # TAFC PB201214 takes // outside a string as a comment to the end of
+        # the line, anywhere on it: Y = 6 // 3 assigns 6
+        # (tests/tafc/slash-comments.b).
+        if word == '/' and line.startswith('/', offset):
+            break
         if len(words) in (first_on_line, statement_start) and (
             word.startswith('*') or word in ('!', 'REM')
         ):
@@ -6619,6 +6624,11 @@ def link_parts(
     }
     prototypes.append(render_empty_arguments(units, signatures))
     features = runtime_features(units)
+    if layouts:
+        # Only a linked program defines jbc_common_size (render_common_sizes);
+        # a unit rendered alone, as the corpus checker does, sizes each
+        # block from its own declaration.
+        features = "\n".join(filter(None, [features, "#define JBC_COMMON_SIZES 1"]))
     for unit in units:
         for warning in unit.warnings:
             print(warning, file=sys.stderr)
@@ -6710,8 +6720,6 @@ def render_utf_stub(name, kinds, is_function):
 
 def runtime_features(units):
     flags = []
-    if any(unit.commons for unit in units):
-        flags.append("#define JBC_COMMON_SIZES 1")
     if any(unit.uses_callonexit for unit in units):
         flags.append("#define JBC_CALLONEXIT 1")
     if any(unit.uses_math for unit in units):

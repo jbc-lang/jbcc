@@ -1587,3 +1587,16 @@ def test_runtime_object_makes_program_hooks_public(monkeypatch):
     assert runtime_object.thin_program(program, {'jbc_utf_call_target'}) == (
         b'#include "jbcc-runtime.h"\nint jbc_utf_call_target(int n)\n{\n}\nstatic int other(void);\n'
     )
+
+
+def test_corpus_checks_a_unit_with_named_common_alone(compiler):
+    """A unit rendered alone, as the corpus checker renders each one, has
+    no jbc_common_size: only a linked program sizes its COMMON blocks
+    (tests/tafc/common-members.b). R12 showed it: every unit with a named
+    COMMON failed strict C checking."""
+    (compiler.work / 'SHARED.b').write_text(
+        'SUBROUTINE SHARED\nCOMMON /BLOCK/ A, B\nA = 1\nRETURN\nEND\n'
+    )
+    command = [sys.executable, ROOT / 'tools/check_corpus.py', compiler.work]
+    report = json.loads(subprocess.check_output(command, text=True))
+    assert report['files']['SHARED.b'] == {'status': 'translated'}

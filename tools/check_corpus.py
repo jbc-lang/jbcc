@@ -87,6 +87,10 @@ R13_SOURCE_FIXES = {
     "STEST.AZ.PD.DATES.CHK": T24_SOURCE_FIXES["STEST.AZ.PD.DATES.CHK"],
 }
 
+R12_SOURCE_FIXES = {
+    "STEST.AZ.PD.DATES.CHK": T24_SOURCE_FIXES["STEST.AZ.PD.DATES.CHK"],
+}
+
 # R19 keeps each source in a module tree, so its fixes name the path from
 # the extract root.
 R19_SOURCE_FIXES = {
@@ -132,6 +136,7 @@ R19_SOURCE_FIXES = {
 # fixes name paths from the root) and the fixes for that release.
 RELEASE_SOURCE_FIXES = {
     "200707-R07": (Path("GLOBUS.BP"), R07_SOURCE_FIXES),
+    "201201-R12": (Path("BP"), R12_SOURCE_FIXES),
     "201307-R13": (Path("T24.BP"), R13_SOURCE_FIXES),
     "201809-R19": (None, R19_SOURCE_FIXES),
 }
