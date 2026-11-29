@@ -17,6 +17,11 @@ PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
   first pass (`tests/tafc/text-operands.b`).
 - LOCATE holds its start in 32 bits: a start of 99999999999 is 1215752191
   (`tests/tafc/locate-starts.b`).
+- A spaced `A < B > C` is the extraction `A<B>` with `C` as an implicit
+  format, and `A < B >= C` is `A<B> = C`; both compared as a chain
+  (`tests/tafc/comparison-chains.b`).
+- `@TTY` without a terminal is `''`; it was `phantom`, which a T24 unit
+  test still gets (`tests/tafc/at-tty.b`).
 
 ### Added
 
@@ -62,6 +67,11 @@ PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
   tests pass.
 
 ### Changed
+
+- A read that jbcc cannot prove is assigned compiles with a warning and is
+  checked at runtime by default, as TAFC PB201214 compiles it; the runtime
+  warns and uses `''`. `--reject-unassigned-reads` keeps the compile-time
+  error; `--defer-unassigned-reads` is still accepted.
 
 - `tools/run_tuts.py` compiles each linked routine once into a cached
   object (`.cache/tut-objects`) and builds each test from its own part

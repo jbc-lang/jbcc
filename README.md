@@ -191,16 +191,15 @@ bytes in active code, literals or include paths report a source location;
 TAFC PB201214 rejects a NUL byte in a literal as a syntax error too. Use
 `CHAR(0)` for byte 0.
 
-Use `--defer-unassigned-reads` for legacy code that reads a scalar before
-jbcc can establish an assignment. This opt-in turns that compile-time
-diagnostic into a warning. If execution reaches the read of an unassigned
-variable, the runtime warns, assigns and uses an empty string, and goes on,
-as TAFC PB201214 does (`Invalid or uninitialised variable -- NULL USED`).
-Unknown function calls remain compile errors. Without the option, jbcc
-still rejects a read it can prove unassigned, where TAFC compiles it with
-a warning.
-Compound assignments such as `+=` and `:=` also check the target's old
-value at runtime under this option.
+When jbcc cannot establish that a scalar is assigned before it is read, it
+compiles the read with a warning, as TAFC PB201214 compiles it. If
+execution reaches the read of an unassigned variable, the runtime warns,
+assigns and uses an empty string, and goes on, as TAFC does (`Invalid or
+uninitialised variable -- NULL USED`; `tests/tafc/unassigned-continues.b`).
+Compound assignments such as `+=` and `:=` check the target's old value at
+runtime too. Unknown function calls remain compile errors, as in TAFC. Use
+`--reject-unassigned-reads` to reject such a read at compile time instead;
+`--defer-unassigned-reads`, the default now, is still accepted.
 
 The source assigns `"2"` to N. The first CRT adds 3 and prints `5`.
 The second concatenates 3 and prints `23`. Each output ends in a newline.
@@ -275,8 +274,10 @@ substring selector. Reads also allow whitespace, as in `X = R <FIELD>` and
 `LOCATE X IN R <FIELD> SETTING POS`.
 
 The reference preprocessor pairs angle brackets within an expression and
-checks for intervening logical operators. jbcc keeps a spaced comparison
-chain such as `A < B > C` when an operand follows the closing bracket.
+checks for intervening logical operators. As in TAFC PB201214, a spaced
+`A < B > C` is the extraction `A<B>` with `C` as an implicit format, and
+`A < B >= C` is `A<B> = C` (`tests/tafc/comparison-chains.b`); a logical
+operator, THEN, ELSE or a bracket between them keeps two comparisons.
 Before a binary operator, `R <1> + 3` reads field one and adds three. Use
 `LT` and `GT` to make ambiguous comparisons explicit.
 
@@ -781,9 +782,9 @@ are empty.
 
 `@TTY` returns the POSIX device name for the terminal on standard
 input, such as `/dev/pts/2`. If standard input has no terminal device
-name, jbcc returns `phantom`, which T24 tests for a background job. A
-plain TAFC PB201214 run without a terminal gives an empty string
-(`tests/tafc/at-tty.b`).
+name, jbcc returns an empty string, as a plain TAFC PB201214 run does
+(`tests/tafc/at-tty.b`). A T24 unit test gets `phantom`, which T24 tests
+for a background job.
 [jBASE system variables](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/jbc2_%40.htm).
 
 `@TERM.TYPE`, `@TERM_TYPE`, and `@TERMTYPE` expose the terminal type

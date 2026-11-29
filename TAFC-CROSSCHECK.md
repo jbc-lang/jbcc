@@ -308,10 +308,10 @@ Done for section 3 (2026-11-27):
   wording (`Non-numeric value -- ZERO USED`, `unassigned variable 'X' --
   NULL USED`, `division by zero`). The harness drops TAFC's stdout
   warning lines before comparing.
-- jbcc keeps rejecting a read it can prove unassigned at compile time; it
-  catches typos, and T24 scans already pass `--defer-unassigned-reads`.
-  A read that reaches run time follows TAFC: warn, assign `''`, continue,
-  so `ASSIGNED` is then 1.
+- A read jbcc can prove unassigned compiles with a warning, as in TAFC
+  (`tests/tafc/unassigned-continues.b`); `--reject-unassigned-reads`
+  rejects it at compile time, which catches typos. A read that reaches run
+  time follows TAFC: warn, assign `''`, continue, so `ASSIGNED` is then 1.
 - Numeric text: `''`, `'-'`, `'+'`, `'.'` are 0 without a warning;
   `'+5'`, `'5.'`, `'.5'` are numbers; `'1E3'` and `'1]2'` warn
   (`tests/tafc/nonnumeric-operands.b`).
@@ -561,11 +561,13 @@ Done for section 4 (2026-11-27):
   (TAFC gives `-1^-30` one way and `1^29` the other).
 - CacheStats CACHE_SIZE counts items, the purge limit counts items, and
   CacheClear drops the bucket (`tests/snippets/cache.b` now matches TAFC).
-- Not copied, listed in LANGUAGE-GAPS: spaced comparison chains (TAFC
-  reads `2 < 3 > 0` as an extraction plus implicit format), pre-1970
-  timestamp truncation, and the 2038 overflow.
-- Still open: `@(-1)` and the `@(-n)` table (with section 6), `@TTY`
-  (`''` in TAFC without a terminal, `phantom` in jbcc), and the
+- Not copied, listed in LANGUAGE-GAPS: pre-1970 timestamp truncation, and
+  the 2038 overflow. Spaced comparison chains now follow TAFC: `2 < 3 > 0`
+  is the extraction `2<3>` with an implicit format, and `2 < 3 >= 0` is
+  `2<3> = 0` (`tests/tafc/comparison-chains.b`); jbcc compared before.
+- `@TTY` without a terminal is `''`, as in TAFC (`tests/tafc/at-tty.b`);
+  a unit test (`JBC_UTF`) still gives `phantom`, which T24 tests for.
+- Still open: `@(-1)` and the `@(-n)` table (with section 6), and the
   `fmt-numeric-g` lines where TAFC prints `345,600.00` for a scaled mask
   and `Error in Range Test.` for range masks.
 
