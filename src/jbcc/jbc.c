@@ -331,6 +331,7 @@ static int parse_decimal(const char *text, struct decimal *n)
 }
 
 static const char *trim_blanks(const char *text);
+static int fmt_number(const char **text, struct decimal *n);
 
 /* A sign, a point or a sign and a point, with no digits: TAFC PB201214 takes
    it as zero, so it is false in a condition (tests/tafc/string-truth-*.b). */
@@ -827,11 +828,19 @@ static const char *numeric_operand(const char *text, const char *file, int line,
    10^m; ICONV multiplies and rounds to a whole number. */
 struct md_mask {
     char justify, sign;
-    int places, scale, zero, thousands, dollar, keep_point, truncate;
+    int places, scale, zero, thousands, dollar, keep_point, truncate, plain;
 };
 
 static int md_parse(const char *mask, struct md_mask *md)
 {
+    /* MD alone: OCONV gives the number as written, ICONV rounds it as MD0
+       does (TAFC PB201214, tests/tafc/md-mt-codes-t24.b). */
+    if (!strcmp(mask, "MD")) {
+        memset(md, 0, sizeof *md);
+        md->justify = 'D';
+        md->plain = 1;
+        return 1;
+    }
     if (mask[0] != 'M' || !mask[1] || !strchr("DRL", mask[1]) || mask[2] < '0' || mask[2] > '9')
         return 0;
     memset(md, 0, sizeof *md);
@@ -906,14 +915,41 @@ static const char *md_output(const char *value, const struct md_mask *md)
     if (!*value && md->justify != 'R') return "";
     const char *text = *value ? value : "0";
     struct decimal check;
-    if (!parse_decimal(text, &check)) return value;
+    /* The number as FMT reads it (fmt_number): '+5' is text, and leading
+       zeros stay, shifted with the digits: OCONV('0001234', 'MD2') is
+       00012.34 (TAFC PB201214, tests/tafc/fmt-number-text.b). */
+    if (!fmt_number(&text, &check)) return value;
+    if (md->plain) return text;
+    size_t written = check.digits;
+    parse_decimal(text, &check);
     struct exact n;
     exact_parse(text, check.places, &n);
     int negative = check.sign < 0;
-    if (!(md->keep_point && strchr(text, '.'))) n.scale += (size_t)md->scale;
+    size_t scale = md->keep_point && strchr(text, '.') ? 0 : (size_t)md->scale;
+    n.scale += scale;
     n = exact_round(n, (size_t)md->places, md->truncate);
     if (md->zero && !n.length) return "";
-    const char *digits = fixed_digits(n, (size_t)md->places, md->thousands);
+    const char *digits = fixed_digits(n, (size_t)md->places, 0);
+    size_t whole = strcspn(digits, "."), wanted = written > scale ? written - scale : 0;
+    if (!md->zero && wanted > whole) {
+        char *padded = allocate(strlen(digits) + wanted - whole);
+        memset(padded, '0', wanted - whole);
+        strcpy(padded + (wanted - whole), digits);
+        digits = padded;
+        whole = wanted;
+    }
+    if (md->thousands && whole > 3) {
+        /* Group the whole digits in threes, leading zeros among them:
+           OCONV('0050', 'MD0,') is 0,050. */
+        size_t length = strlen(digits), commas = (whole - 1) / 3;
+        char *grouped = allocate(length + commas), *g = grouped;
+        for (size_t i = 0; i < length; ++i) {
+            if (i && i < whole && (whole - i) % 3 == 0) *g++ = ',';
+            *g++ = digits[i];
+        }
+        *g = '\0';
+        digits = grouped;
+    }
     const char *before = "", *after = "";
     switch (md->sign) {
     case '-': after = negative ? "-" : " "; break;
@@ -930,6 +966,8 @@ static const char *md_output(const char *value, const struct md_mask *md)
 
 static const char *md_input(const char *value, const struct md_mask *md, int *status)
 {
+    /* Prime skips blanks around the number: ICONV(' 3 ', 'MD2') is 300. */
+    if (jbc_emulation_prime) value = trim_blanks(value);
     size_t length = strlen(value);
     char *plain = allocate(length), *w = plain;
     for (const char *p = value; *p; ++p)
@@ -2506,6 +2544,38 @@ static char *fmt_decimal(struct decimal n, size_t places)
     return out;
 }
 
+/* A number as FMT reads it, which keeps it as written (TAFC PB201214,
+   tests/tafc/fmt-t24-masks.b): leading zeros and a minus sign stay, so
+   FMT('0050.5', 'R2') is 0050.50 and FMT('-0.001', 'R2') -0.00; a plus
+   sign makes it text; prime skips blanks before it but not after it.
+   *text moves past the skipped blanks. */
+static int fmt_number(const char **text, struct decimal *n)
+{
+    const char *t = *text;
+    if (jbc_emulation_prime) t += strspn(t, " \t");
+    if (*t == '+') return 0;
+    n->sign = *t == '-' ? -1 : 1;
+    if (*t == '-') ++t;
+    n->whole = t;
+    n->digits = strspn(t, "0123456789");
+    const char *f = t + n->digits;
+    if (*f == '.') ++f;
+    n->fraction = f;
+    n->places = strspn(f, "0123456789");
+    if (f[n->places] || (!n->digits && !n->places)) return 0;
+    *text = t - (n->sign < 0);
+    return 1;
+}
+
+/* fmt_decimal for a number fmt_number read: the minus sign stays on zero. */
+static const char *fmt_number_text(struct decimal n, size_t places)
+{
+    int negative = n.sign < 0;
+    n.sign = 1;
+    char *digits = fmt_decimal(n, places);
+    return negative ? jbc_concat("-", digits) : digits;
+}
+
 const char *jbc_dround(const char *value, const char *precision,
                        const char *file, int line, int column)
 {
@@ -3202,6 +3272,30 @@ static const char *pattern_format(const char *text, const char *mask)
     return out;
 }
 
+/* A width before the justification ('6R0,', "2'0'R", '30L') wraps a value
+   longer than the width into width-sized blocks separated by text marks.
+   L cuts the blocks from the left and pads the last one; R cuts them from
+   the right and pads the first, as TAFC PB201214 does
+   (tests/tafc/fmt-t24-masks.b). */
+static const char *wrap_blocks(const char *text, size_t width, char align, char fill)
+{
+    size_t length = strlen(text);
+    size_t blocks = length ? 1 + (length - 1) / width : 1;
+    size_t first = align == 'R' ? length - (blocks - 1) * width : width;
+    char *out = allocate(blocks * width + (blocks - 1)), *write = out;
+    for (size_t i = 0; i < blocks; ++i) {
+        size_t remaining = strlen(text);
+        size_t used = i == 0 && first < remaining ? first : remaining < width ? remaining : width;
+        memset(write, fill, width);
+        memcpy(write + (align == 'R' ? width - used : 0), text, used);
+        write += width;
+        text += used;
+        if (i + 1 < blocks) *write++ = (char)251;
+    }
+    *write = '\0';
+    return out;
+}
+
 /* Numeric FMT masks with the parts the guide's table lists after the
    justification and precision: a scaling digit m, Z, the thousands
    separator ",", a credit indicator (C, D, E, M or N), "$", "&x" and a
@@ -3258,9 +3352,17 @@ static const char *numeric_format(const char *text, const char *mask)
     struct decimal n;
     if (!*text && align == 'L') return "";
     if (!*text) text = "0";
-    if (!parse_decimal(text, &n)) {
+    /* Z gives '' for zero and drops leading zeros; otherwise the number
+       stays as written. */
+    int number_read = fmt_number(&text, &n);
+    while (zero && number_read && n.digits && *n.whole == '0') {
+        ++n.whole;
+        --n.digits;
+    }
+    if (!number_read) {
         /* Text that is not a number is only justified in the width. */
         size_t length = strlen(text);
+        if (leading) return wrap_blocks(text, width, align, fill);
         if (length >= width) return text;
         char *out = allocate(width);
         memset(out, fill, width);
@@ -3282,15 +3384,18 @@ static const char *numeric_format(const char *text, const char *mask)
         }
         *w = '\0';
         text = shifted;
-        parse_decimal(text, &n);
+        fmt_number(&text, &n);
+        while (zero && n.digits && *n.whole == '0') {
+            ++n.whole;
+            --n.digits;
+        }
     }
     int negative = n.sign < 0;
     n.sign = 1;
     const char *number = fmt_decimal(n, precision < 0 ? 0 : (size_t)precision);
     if (precision < 0 && n.places) number = fmt_decimal(n, n.places);
     int is_zero = number[strspn(number, "0.")] == '\0';
-    if (is_zero) negative = 0;
-    if (zero && is_zero) number = "";
+    if (zero && is_zero) { negative = 0; number = ""; }
     /* Group the whole digits in threes. */
     size_t len = strlen(number), whole = strcspn(number, ".");
     size_t commas = thousands && whole > 3 ? (whole - 1) / 3 : 0;
@@ -3309,12 +3414,25 @@ static const char *numeric_format(const char *text, const char *mask)
     case 'E': before = negative ? "<" : " "; after = negative ? ">" : " "; break;
     default: break; /* N: no minus sign at all */
     }
+    /* $ comes before the minus sign: $-7.00. */
     size_t used = strlen(before) + (dollar ? 1 : 0) + strlen(body) + strlen(after);
+    char *joined = allocate(used);
+    sprintf(joined, "%s%s%s%s", dollar ? "$" : "", before, body, after);
+    if (credit == 'E') sprintf(joined, "%s%s%s%s", before, dollar ? "$" : "", body, after);
+    if (leading && used > width) return wrap_blocks(joined, width, align, fill);
+    /* A #, % or * width keeps the end of a longer result under R and its
+       start under L: FMT('0001234', 'R2,$#12') is 0,001,234.00. */
+    if (width && used > width) {
+        char *cut = allocate(width);
+        memcpy(cut, align == 'R' ? joined + (used - width) : joined, width);
+        cut[width] = '\0';
+        return cut;
+    }
     size_t total = used > width ? used : width;
     char *out = allocate(total), *o = out;
     size_t padding = total - used;
     if (align == 'R') { memset(o, fill, padding); o += padding; }
-    o += sprintf(o, "%s%s%s%s", before, dollar ? "$" : "", body, after);
+    o += sprintf(o, "%s", joined);
     if (align == 'L') { memset(o, fill, padding); o += padding; }
     *o = '\0';
     return out;
@@ -3352,6 +3470,52 @@ static const char *group_extract(const char *text, const char *mask)
     return out;
 }
 
+/* A mask of two digits n and m, as T24's '30' and '29': a number with a
+   point is rounded to n places; a whole number first has its digits
+   shifted by the precision less m, as text, so that leading zeros stay:
+   at the default precision of 4, FMT(5, '30') is 50000.000, FMT('007',
+   '22') 00700.00 and FMT(1234567890123, '29') 12345678.90
+   (TAFC PB201214, tests/tafc/fmt-t24-masks.b). */
+static const char *fmt_two_digits(const char *text, struct decimal n, int places, int scale)
+{
+    if (strchr(text, '.')) return fmt_number_text(n, (size_t)places);
+    const char *digits = text + (*text == '-' || *text == '+');
+    int negative = *text == '-';
+    int shift = (jbc_precision < 0 ? 4 : jbc_precision) - scale;
+    size_t length = strlen(digits);
+    size_t right = shift < 0 ? (size_t)-shift : 0;
+    size_t left = shift > 0 ? (size_t)shift : 0;
+    /* whole holds the digits before the point, fraction those after it. */
+    size_t whole_length = length > right ? length - right + left : 1;
+    char *whole = allocate(whole_length + 1);
+    char *fraction = allocate(right + (size_t)places + 1);
+    if (length > right) {
+        memcpy(whole, digits, length - right);
+        memset(whole + length - right, '0', left);
+        memcpy(fraction, digits + length - right, right);
+    } else {
+        whole[0] = '0';
+        memset(fraction, '0', right - length);
+        memcpy(fraction + right - length, digits, length);
+    }
+    whole[whole_length] = '\0';
+    size_t fraction_length = right;
+    if (fraction_length < (size_t)places) memset(fraction + fraction_length, '0', (size_t)places - fraction_length);
+    int carry = fraction_length > (size_t)places && fraction[places] >= '5';
+    for (size_t i = (size_t)places; carry && i-- > 0;) {
+        if (fraction[i] == '9') fraction[i] = '0';
+        else { ++fraction[i]; carry = 0; }
+    }
+    for (size_t i = whole_length; carry && i-- > 0;) {
+        if (whole[i] == '9') whole[i] = '0';
+        else { ++whole[i]; carry = 0; }
+    }
+    fraction[places] = '\0';
+    char *out = allocate(whole_length + (size_t)places + 3);
+    sprintf(out, "%s%s%s%s%s", negative ? "-" : "", carry ? "1" : "", whole, places ? "." : "", fraction);
+    return out;
+}
+
 const char *jbc_oconv(const char *value, const char *mask, const char *file, int line, int column);
 
 const char *jbc_fmt(const char *text, const char *mask, const char *file, int line, int column)
@@ -3374,10 +3538,11 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
        (TAFC PB201214, tests/tafc/fmt-masks.b). */
     if (ascii_digit((unsigned char)*mask) && !mask[1]) {
         struct decimal n;
-        if (!parse_decimal(*text ? text : "0", &n)) return text;
-        return fmt_decimal(n, (size_t)(*mask - '0'));
+        const char *number = *text ? text : "0";
+        if (!fmt_number(&number, &n)) return text;
+        return fmt_number_text(n, (size_t)(*mask - '0'));
     }
-    int wrap = ascii_digit(*p), filled = 0;
+    int wrap = ascii_digit(*p);
     char fill = ' ';
     size_t width = 0;
     if (wrap) {
@@ -3387,10 +3552,8 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
             p += 3;
         } else if (*p && !ascii_alpha((unsigned char)*p) && !ascii_digit((unsigned char)*p)
                    && (p[1] == 'L' || p[1] == 'R')) {
-            /* A fill character before the justification: '40=L', '18.L';
-               an empty value fills the width. */
+            /* A fill character before the justification: '40=L', '18.L'. */
             fill = *p++;
-            filled = 1;
         }
     }
     if (*p != 'L' && *p != 'R' && !(wrap && *p == 'T')) goto unsupported;
@@ -3410,12 +3573,18 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     if (*p || (wrap && !width)) goto unsupported;
     if (width == SIZE_MAX) numeric_error(file, line, column, "FMT width too large");
     struct decimal n;
-    if (precision >= 0 && parse_decimal(text, &n)) text = fmt_decimal(n, (size_t)precision);
-    if ((!*text && !filled) || !width) return text;
+    /* '' is 0 to a precision and blank in a width: FMT('', 'R6') is
+       0.000000 and FMT('', '30L') 30 spaces (tests/tafc/fmt-t24-masks.b). */
+    if (!*text && precision >= 0) text = "0";
+    if (precision >= 0 && fmt_number(&text, &n)) text = fmt_number_text(n, (size_t)precision);
+    if (!width) return text;
     size_t length = strlen(text);
     const char *end = text + length;
     size_t blocks = wrap && length ? 1 + (length - 1) / width : 1;
     if (align == 'T') {
+        /* T pads with blanks whatever the fill: FMT(' aa bbbb ', "5'.'T")
+           is aa   ]bbbb  (TAFC PB201214, tests/snippets/fmt-text.b). */
+        fill = ' ';
         text = skip_wrap_spaces(text, end);
         blocks = 1;
         for (const char *start = text; start < end;) {
@@ -3425,6 +3594,7 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     }
     if (width > (SIZE_MAX - (blocks - 1)) / blocks)
         numeric_error(file, line, column, "FMT result too large");
+    if (wrap && align != 'T') return wrap_blocks(text, width, align, fill);
     char *out = allocate(blocks * width + (blocks - 1));
     char *write = out;
     if (!wrap && length > width && align == 'R') text += length - width;
@@ -3456,9 +3626,13 @@ unsupported:
        .SC.DOC.STATUS. */
     if (!mask[strspn(mask, "0123456789")]) {
         struct decimal n;
+        if (strlen(mask) == 2) {
+            const char *number = text;
+            if (!*text || !fmt_number(&number, &n)) return text;
+            return fmt_two_digits(number, n, mask[0] - '0', mask[1] - '0');
+        }
         if (!*text || !parse_decimal(text, &n)) return text;
         /* Longer masks scale the number: FMT(7, '100200') is 70000.0. */
-        if (strlen(mask) == 2) return fmt_decimal(n, (size_t)(*mask - '0'));
     }
     const char *rest = mask + strspn(mask, "LRT");
     if (rest > mask && (ascii_alpha((unsigned char)*rest) || *rest == '.')) return rest;
@@ -4089,7 +4263,7 @@ enum input_conversion { ICONV_UNSUPPORTED, ICONV_DATE, ICONV_DATE_EUROPEAN, ICON
 static enum input_conversion input_mask(const char *mask)
 {
     if (!strcmp(mask, "MX")) return ICONV_HEX;
-    if (!strcmp(mask, "MT") || !strcmp(mask, "MTS")) return ICONV_TIME;
+    if (!strncmp(mask, "MT", 2)) return ICONV_TIME;
     if (*mask++ != 'D') return ICONV_UNSUPPORTED;
     if (!strcmp(mask, "G")) return ICONV_DATE;
     if (ascii_digit((unsigned char)*mask)) ++mask;
@@ -4154,6 +4328,13 @@ static const char *input_date(const char *value, int european, int *status)
         year = numbers[0] / 10000;
         month = (int)(numbers[0] / 100 % 100);
         day = numbers[0] % 100;
+    } else if (!month && count == 1 && widths[0] == 6) {
+        /* YYMMDD whatever the E: 311211 is 11 DEC 1931 (TAFC PB201214,
+           tests/tafc/oconv-iconv-dates-t24.b). */
+        year = numbers[0] / 10000;
+        month = (int)(numbers[0] / 100 % 100);
+        day = numbers[0] % 100;
+        year_width = 2;
     } else if (!month && count == 1 && widths[0] == 7) {
         /* YYYYDDD, a year and a day of the year: 2012123 is 2 May 2012. */
         year = numbers[0] / 1000;
@@ -4193,35 +4374,54 @@ invalid:
     return "";
 }
 
-/* ICONV time: H:MM or H:MM:SS with an optional AM or PM. As in TAFC
-   PB201214, hours, minutes and seconds may overflow (25:00 is 90000 and
-   12:99 is 49140); the MT mask then sets STATUS 3, MTS does not. */
-static const char *input_time(const char *value, int seconds_mask, int *status)
+/* ICONV time as TAFC PB201214 reads it, for any MT code
+   (tests/tafc/md-mt-codes-t24.b, tests/tafc/mt-input.b): up to three groups
+   of digits separated by any character that is not a digit or a letter;
+   what follows is ignored (12:3X is 12:03). One group followed by a
+   separator is the hour (5 PM is 17:00); one group alone is read from the
+   right as MM, HMM or HMMSS (12 is 720 and 5PM 12:05). Then AM, after
+   blanks unless there were seconds, makes hour 12 into 0, and PM adds 12 to any other hour
+   (13:00PM is 25:00); lower case does nothing. Nothing is range checked.
+   A value that does not start with a digit is invalid, with STATUS 1; a
+   valid one leaves STATUS as it was. */
+static const char *input_time(const char *value, int *status)
 {
     const char *p = value;
-    size_t width = strspn(p, "0123456789");
-    if (!width || width > 4 || p[width] != ':') goto invalid;
-    size_t hour = read_decimal_count(&p, p + width);
-    size_t minute, second = 0;
-    ++p;
-    width = strspn(p, "0123456789");
-    if (!width || width > 4) goto invalid;
-    minute = read_decimal_count(&p, p + width);
-    if (*p == ':') {
+    unsigned long groups[3] = {0, 0, 0};
+    size_t count = 0, lone = 0;
+    int separated = 0;
+    if (!ascii_digit((unsigned char)*p)) goto invalid;
+    while (ascii_digit((unsigned char)*p)) {
+        size_t width = strspn(p, "0123456789");
+        if (width > 9) goto invalid;
+        unsigned long group = 0;
+        for (size_t i = 0; i < width; ++i) group = group * 10 + (unsigned long)(p[i] - '0');
+        if (count < 3) groups[count] = group;
+        if (!count) lone = width;
+        ++count;
+        p += width;
+        separated = *p && !ascii_digit((unsigned char)*p) && !ascii_alpha((unsigned char)*p);
+        if (!separated || count == 3) break;
         ++p;
-        width = strspn(p, "0123456789");
-        if (!width || width > 4) goto invalid;
-        second = read_decimal_count(&p, p + width);
     }
-    while (*p == ' ') ++p;
-    /* PM adds 12 to an hour below 12; AM changes nothing, so 12:34 AM is
-       45240 as in TAFC. */
-    if (!strcmp(p, "AM") || !strcmp(p, "PM")) {
-        if (hour > 12) goto invalid;
-        if (*p == 'P' && hour < 12) hour += 12;
-    } else if (*p) goto invalid;
-    *status = !seconds_mask && (minute >= 60 || second >= 60) ? 3 : 0;
-    return size_value(hour * 3600 + minute * 60 + second);
+    unsigned long hour, minute, second;
+    if (count == 1 && !separated) {
+        /* One group alone: MM, HMM or HMMSS from the right. */
+        unsigned long n = groups[0];
+        hour = lone <= 2 ? 0 : lone <= 4 ? n / 100 : n / 10000;
+        minute = lone <= 2 ? n : lone <= 4 ? n % 100 : n / 100 % 100;
+        second = lone <= 4 ? 0 : n % 100;
+    } else {
+        hour = groups[0];
+        minute = groups[1];
+        second = groups[2];
+    }
+    /* After a third group a blank ends the value: 12:34:56 AM is 45296,
+       12:00:00AM is 0. */
+    while (count < 3 && *p == ' ') ++p;
+    if (!strncmp(p, "AM", 2) && hour == 12) hour = 0;
+    else if (!strncmp(p, "PM", 2) && hour != 12) hour += 12;
+    return size_value((size_t)(hour * 3600 + minute * 60 + second));
 
 invalid:
     *status = 1;
@@ -4248,6 +4448,7 @@ static const char *input_hex(const char *value, const char **error)
 static const char *convert_input(const char *value, enum input_conversion conversion,
                                  const char *mask, int *status)
 {
+    (void)mask;
     *status = 0;
     if (conversion == ICONV_HEX) {
         const char *error = NULL;
@@ -4256,7 +4457,7 @@ static const char *convert_input(const char *value, enum input_conversion conver
         *status = 1;
         return "";
     }
-    if (conversion == ICONV_TIME) return input_time(value, !strcmp(mask, "MTS"), status);
+    if (conversion == ICONV_TIME) return input_time(value, status);
     return input_date(value, conversion == ICONV_DATE_EUROPEAN, status);
 }
 
@@ -4353,7 +4554,11 @@ static int output_mask(const char *mask, struct output_conversion *conversion)
         if (conversion->twelve) ++suffix;
         conversion->seconds = *suffix == 'S';
         if (conversion->seconds) ++suffix;
-        return !*suffix || !strcmp(suffix, ":");
+        /* A separator after the code does not change the output: MT. and
+           MT/ write 12:34 as MT does (TAFC PB201214,
+           tests/tafc/md-mt-codes-t24.b). */
+        return !*suffix || (!suffix[1] && !ascii_digit((unsigned char)*suffix)
+                            && !ascii_alpha((unsigned char)*suffix));
     }
 
     if (*mask != 'D') return 0;
@@ -4373,20 +4578,21 @@ static int output_mask(const char *mask, struct output_conversion *conversion)
         conversion->name = 1;
         ++p;
     }
-    if (!conversion->part && *p && strchr("/-.", *p)) {
+    if (!conversion->part && *p && !ascii_digit((unsigned char)*p) && !ascii_alpha((unsigned char)*p)
+        && (unsigned char)*p != 253 && *p != ' ') {
+        /* Any separator, as D#17 writes 12#31#1967; TAFC PB201214 ignores
+           what follows the separator and an E (tests/tafc/oconv-iconv-dates-t24.b). */
         conversion->separator = *p++;
-        if (*p == 'E') {
-            conversion->european = 1;
-            ++p;
-        }
-        /* A value mark ends the code; TAFC ignores what follows. */
-        if ((unsigned char)*p == 253) return 1;
+        if (*p == 'E') conversion->european = 1;
+        return 1;
     } else if (!conversion->part && (unsigned char)*p == 253 && !p[1]) {
         /* D followed by a value mark and nothing else: the mark is the
            separator, as TAFC writes OCONV(0, 'D':@VM:'') as 12]31]1967. */
         conversion->separator = *p;
         return 1;
     }
+    /* DE with no separator is D. */
+    if (!conversion->part && *p == 'E' && !p[1]) return 1;
     return !*p;
 }
 
@@ -4403,6 +4609,7 @@ static const char *convert_output(const char *value, const struct output_convers
        (-1 is 00:00:01). */
     if (conversion->part == 'T') {
         long seconds = 0;
+        if (jbc_emulation_prime) value = value + strspn(value, " \t");
         if (parse_decimal(value, &n) && n.sign >= 0 && n.digits <= 9)
             for (size_t i = 0; i < n.digits; ++i) seconds = seconds * 10 + (n.whole[i] - '0');
         else if (parse_decimal(value, &n))
@@ -4415,8 +4622,9 @@ static const char *convert_output(const char *value, const struct output_convers
         long hours = seconds / 3600;
         const char *suffix = "";
         if (conversion->twelve) {
-            suffix = hours % 24 < 12 ? "AM" : "PM";
-            hours = hours % 12 ? hours % 12 : 12;
+            /* Past a day the hours go on: 90000 is 13:00PM. */
+            suffix = hours < 12 ? "AM" : "PM";
+            hours = hours > 12 ? hours - 12 : hours ? hours : 12;
         }
         char *out = allocate(28);
         if (conversion->seconds)
@@ -4427,7 +4635,9 @@ static const char *convert_output(const char *value, const struct output_convers
     }
 
     /* A date that is not a number comes back as it is, with STATUS 1, and
-       a fractional day count is truncated toward zero, as in TAFC. */
+       a fractional day count is truncated toward zero, as in TAFC. Prime
+       skips blanks before it: ' 15706' is a date. */
+    if (jbc_emulation_prime) value = value + strspn(value, " \t");
     if (!parse_decimal(value, &n)) {
         last_file_status = 1;
         return value;
