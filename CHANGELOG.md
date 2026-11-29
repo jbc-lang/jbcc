@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Behaviour changes
+
+Programs that ran before and now give other results, each to match TAFC
+PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
+
+- REMOVE past the end of its list sets the variable to `''`; it was left
+  unchanged (`tests/tafc/remove-end.b`).
+- MATBUILD leaves out trailing empty elements; they were kept
+  (`tests/tafc/matbuild-trailing.b`).
+- Under prime, numbers with blanks around them compare as numbers:
+  `" 1" = "01"` holds; the bytes were compared (`tests/tafc/compare-blanks.b`).
+- FOR from `''` or text starts its variable at `0`; it held `''` on the
+  first pass (`tests/tafc/text-operands.b`).
+- LOCATE holds its start in 32 bits: a start of 99999999999 is 1215752191
+  (`tests/tafc/locate-starts.b`).
+
 ### Added
 
 - ENCRYPT with JBASE_SECUREHASH_SHA256 and its Base64 form.

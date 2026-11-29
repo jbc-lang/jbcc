@@ -11,6 +11,116 @@ test shows a construct jbcc gets wrong, write a small independent snippet
 for jbcc's own tests and note which corpus file showed it (the corpus's
 AGENTS.md).
 
+## Status: parked (2026-11-29)
+
+The R19 unit tests are parked. The work met its purpose, finding where
+jbcc departs from TAFC in real T24 code, and further pass-rate gains would
+rest on guesses about TAFJ, which has no sources here, rather than on TAFC.
+jbcc's priority is a solid pre-component jBC compiler whose reference is
+the binary TAFC PB201214 in the jbc-internals Docker image; the corpus is
+used for best effort only.
+
+### Baseline
+
+`just tut` on 2026-11-29 (#98), 8 workers, 18 min with warm caches:
+
+| State | Tests |
+|---|---:|
+| passed | 23,901 (90.9%) |
+| failed | 1,849 |
+| rejected | 449 |
+| error | 57 |
+| timeout | 27 |
+| unsupported | 11 |
+| target missing, no target, unlinked | 13 |
+
+The report is kept outside the repository, as it names corpus files:
+`.cache/tut-reports/2026-11-29-baseline.json`.
+
+### As a regression check
+
+Run the tests after runtime or compiler changes, or before a release, and
+compare with the baseline; the comparison fails when a test that passed no
+longer does:
+
+```sh
+just tut /tmp/tut.json
+just tut-compare .cache/tut-reports/2026-11-29-baseline.json /tmp/tut.json
+```
+
+Known to vary: `EB.HANDLE.DEADLOCK_01` times out under load and passes
+alone; `TestRScheckCutOffTime` and `TestOutwardMappingFramework.selectPreBulk`
+depend on the date or the time of day.
+
+### What the work changed, and where it lives
+
+- jbcc's compiler and runtime follow TAFC wherever the tests showed a gap,
+  each with a probe recorded against the Docker TAFC: TAFC-CROSSCHECK.md
+  section 3 lists them, and CHANGELOG.md's "Behaviour changes" names the
+  five that change the output of programs that ran before.
+- The UTF runtime (`#ifdef JBC_UTF` in `src/jbcc/jbc.c`) and the runner
+  (`tools/run_tuts.py`) hold everything inferred from how the tests use
+  TAFJ's UTF framework. Ordinary programs never see it. Inferred, not
+  verified:
+  - stub choice (most specific, then newest; used once unless
+    repeatable), a call that a used-up stub would match doing nothing,
+    conditions that take matchers, a stub's `''` taking a record when no
+    stub matches exactly, and a stubbed read with no value of its own
+    answering from the records;
+  - data-access routines (F.READ, F.MATREAD, CACHE.READ, F.WRITE, OPF,
+    component table reads, including tables the definitions leave out,
+    through their I_F inserts) answering from the test's records; a stub
+    matching an opened file by its F. name;
+  - the routines a test doesn't stub running as themselves, three calls
+    deep, plus routines that call nothing, unless the test calls
+    ignoreMissingStubs; component methods through generated wrappers;
+  - TF.List and TF.ErrorHandling run by the runtime; a DEFC function
+    without a stub doing nothing; a scalar for a MAT parameter becoming a
+    matrix of its fields;
+  - leniency TAFC lacks: a negative or out-of-bounds matrix subscript, a
+    WRITE, DELETE, CLOSE or STATUS of a file never opened, and a matrix
+    used before its DIM run on without stopping.
+
+### What is left, and why it is out of scope
+
+- Failed assertions (1,849): mostly logic that diverges inside a target,
+  one test at a time. Clusters seen: TAFJ's arithmetic precision (about
+  31 tests expect 10 to 14 decimals where TAFC's PRECISION 4 gives 4; no
+  single rule fits), and about 170 assertions on error messages that
+  diverge both ways.
+- Calls no stub answers (about 445): 242 where the stub's parameters
+  differ from what the target passes; 119 to methods with no jBC routine,
+  Java services under TAFJ; 26 to routines deeper than three calls, where
+  a deeper search adds timeouts.
+- Errors (57): CALLJ, transactions, calendar conversions, FMT masks whose
+  TAFC results follow no rule found (`'R2,2'`, `'1-2'`), IOCTL commands.
+- Timeouts (27): T24's interactive template loops waiting for input.
+- Rejected (449): mostly syntax TAFC rejects too (a string followed by
+  `@VM` or `FM` without `:`, text after the final END), inserts the
+  extract lacks, and component names the definitions don't declare.
+
+### Picking it up again
+
+- Inputs: the extract and catalog at `../t24-extract`
+  (`201809-R19`, `catalog.sqlite`); `.cache/PB201214/include` (`just
+  tafc-headers`); `.cache/domain-inserts/201809-R19` (the corpus
+  checker). TAFC's XML library needs `libcurl.so.4`, which the probe image
+  lacks; add Debian's `libcurl4` to probe DYNTOXML and its kin.
+- Caches under `.cache/`: `tut-units` (translated units), `tut-runtime`
+  (runtime objects and PCHs), `tut-objects` (routine objects). A compiler
+  change empties `tut-units`; the others survive when the C they hold is
+  unchanged.
+- Debugging: `JBCC_UTF_TRACE=1` traces every stub call and why the other
+  stubs don't answer; `--keep-logs DIR` keeps each test's output;
+  `JBCC_TUT_REAL_DEPTH` and `JBCC_TUT_REAL_LIMIT` bound the real routines.
+  For a hang, build the test's C and sample the running program with
+  macOS `sample`, killing that program itself, not its shell.
+- The method that worked: cluster the failures by the expected and
+  actual values that differ (from the report and the traces), try a fix
+  on the failing tests and on every 8th test for losses, batch a few
+  fixes, and gate them with one full run and `just tut-compare`. Prefer a
+  TAFC probe to an inference, and keep inferences behind `JBC_UTF`.
+
 ## What the corpus holds (2026-11-27)
 
 - **26,307 tests**, all in R19. 25,877 are under `<Module>/<Component>/Test/UnitTests/`, and 430 are in flat folders. R07, R10 and R13 have none.
@@ -772,8 +882,8 @@ runtime header is also precompiled.
     PB201214 and jbcc give `-5792.69` from the same inputs at PRECISION 4.
     Tests written against TAFJ's Java decimals can fail under TAFC's
     rules; jbcc keeps TAFC's.
-- [ ] Track the pass rate over all 26,307 tests in this file, in the
-      same way R19-CORPUS.md tracks translation.
+- [x] Track the pass rate over all 26,307 tests in this file, in the
+      same way R19-CORPUS.md tracks translation (the baselines above).
 
 ## Open questions
 
