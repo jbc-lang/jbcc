@@ -40,10 +40,15 @@
   negative or out-of-bounds matrix subscript names no stored element, a
   WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
   are the runtime's own, and a matrix used before its DIM runs is
-  allocated, and a stub's condition takes a matcher. 23,429 of the 26,307
+  allocated, and a stub's condition takes a matcher. 23,442 of the 26,307
   tests pass.
 
 ### Changed
+
+- FOR, ON, DEL, DELETE, FIND, FINDSTR, DROUND, CHANGE, LOCALDATE, LOCATE
+  and date OCONV take empty and text operands, and dates past 9999, as
+  TAFC PB201214 does, where jbcc stopped (TAFC-CROSSCHECK.md). In a unit
+  test, a DELETE from a file never opened does nothing.
 
 - The runtime's collector waits for a buffer per eight matrix elements and
   then checks pending values against a hash of the values matrices and

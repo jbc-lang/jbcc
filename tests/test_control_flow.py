@@ -507,19 +507,16 @@ def test_indexed_jump_selector(compiler):
     run = compiler.run_native(source, function)
     assert run.returncode == 0, run.stderr
     assert run.stdout == expected_bytes('indexed-jump-selector.stdout')
-    for fixture_name in (
-        'dispatch-variant-2_1.b',
-        'dispatch-variant-2_2.b',
+    # TAFC takes text as 0, out of range, and truncates a fraction
+    # (tests/tafc/text-operands.b).
+    for fixture_name, stderr in (
+        ('dispatch-variant-2_1.b', 'warning: ON selector out of range, using label 1'),
+        ('dispatch-variant-2_2.b', ''),
     ):
         source = ROOT / 'tests/programs/indexed-jump-selector' / fixture_name
         run = compiler.run_native(source)
-        assert run.returncode != 0
-        assert (
-            expected_text(
-                'indexed-jump-selector.stderr', source=source
-            ).encode()
-            in run.stderr
-        )
+        assert run.returncode == 0
+        assert stderr.encode() in run.stderr and (stderr or not run.stderr)
 
 
 def test_indexed_jump_range(compiler):

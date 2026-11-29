@@ -611,6 +611,23 @@ of the rest transform with stylesheets their records hold.
 | unsupported | 11 | |
 | rejected and the rest | 477 | |
 
+#### Text operands baseline (2026-11-29)
+
+All 26,307 tests in 28 min (unit cache cold after a compiler change),
+with FOR, ON, DEL, DELETE, FIND, FINDSTR, DROUND, CHANGE, LOCALDATE,
+LOCATE and date OCONV taking empty and text operands as TAFC does
+(TAFC-CROSSCHECK.md), and, in a unit test, a DELETE from a file never
+opened doing nothing.
+
+| State | Tests | Change from the XML transforms baseline |
+|---|---:|---|
+| passed | 23,442 | 89.1%; 13 more, none fewer |
+| failed | 2,272 | |
+| timeout | 32 | |
+| error | 73 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

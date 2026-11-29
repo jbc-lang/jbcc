@@ -518,17 +518,18 @@ static int64_t integer(const char *s, const char *file, int line, int column)
 int jbc_jump_index(const char *value, int count, const char *file, int line, int column)
 {
     struct decimal n;
-    if (!parse_decimal(value, &n) || n.places)
-        numeric_error(file, line, column, "ON requires an integer selector");
-    if (n.sign > 0) {
+    /* TAFC PB201214 truncates a fraction (ON 2.7 is ON 2), and takes text
+       that is not a number as 0, out of range (tests/tafc/text-operands.b). */
+    if (!parse_decimal(value, &n)) value = "0", parse_decimal(value, &n);
+    if (n.sign > 0 && n.digits) {
         errno = 0;
-        uintmax_t index = strtoumax(value, NULL, 10);
+        uintmax_t index = strtoumax(n.whole, NULL, 10);
         if (!errno && index <= (uintmax_t)count) return (int)index;
     }
 #ifdef JBCC_ON_FALLTHROUGH
     return 0;
 #else
-    int position = n.sign > 0 ? count : 1;
+    int position = n.sign > 0 && n.digits ? count : 1;
     fprintf(stderr, "%s:%d:%d: warning: ON selector out of range, using label %d\n",
             file, line, column, position);
     return position;
@@ -1063,16 +1064,25 @@ const char *jbc_summation(const char *source, const char *file, int line, int co
     return sum_elements(source, 254, file, line, column);
 }
 
+/* TAFC PB201214 starts FOR at 0 when its value is empty or text that is
+   not a number (tests/tafc/for-empty-bounds.b, text-operands.b). */
+const char *jbc_for_start(const char *value)
+{
+    struct decimal n;
+    return parse_decimal(value, &n) ? value : "0";
+}
+
 int jbc_for_test(const char *value, const char *limit, const char *step,
                  const char *file, int line, int column)
 {
     struct decimal n;
-    /* TAFC PB201214 takes an empty value or bound as 0, and an empty step
-       runs no iteration (tests/tafc/for-empty-bounds.b). */
+    /* TAFC PB201214 takes an empty or text value or bound as 0, and an
+       empty step runs no iteration (tests/tafc/for-empty-bounds.b,
+       text-operands.b). */
     if (!*step) return 0;
-    if (!*value) value = "0";
-    if (!*limit) limit = "0";
-    if (!parse_decimal(value, &n) || !parse_decimal(limit, &n) || !parse_decimal(step, &n))
+    if (!parse_decimal(value, &n)) value = "0";
+    if (!parse_decimal(limit, &n)) limit = "0";
+    if (!parse_decimal(step, &n))
         numeric_error(file, line, column, "FOR requires numeric bounds and step");
     int cmp = jbc_compare(value, limit, jbc_precision);
     return n.sign < 0 ? cmp >= 0 : cmp <= 0;
@@ -1721,13 +1731,16 @@ const char *jbc_read(jbc_variable *slot, const char *name, const char *file, int
 static const char *delete_component(const char *text, const char **indices, int count,
                                     int omit_trailing_zeros, const char *file, int line, int column)
 {
+    (void)file;
+    (void)line;
+    (void)column;
     int depth = omit_trailing_zeros ? 1 : count;
     uintmax_t position[3];
     for (int i = 0; i < count; ++i) {
         struct decimal number;
-        if (!parse_decimal(indices[i], &number))
-            numeric_error(file, line, column, omit_trailing_zeros ? "DELETE requires numeric indices"
-                                                                  : "DEL requires numeric indices");
+        /* Text that is not a number, such as '', is position 0, which
+           deletes nothing, as in TAFC PB201214 (tests/tafc/text-operands.b). */
+        if (!parse_decimal(indices[i], &number)) parse_decimal("0", &number);
         if (omit_trailing_zeros && number.sign) depth = i + 1;
         /* An oversized position lies beyond the end of any stored array. */
         position[i] = number.sign > 0 ? strtoumax(number.whole, NULL, 10) : 0;
@@ -2295,11 +2308,13 @@ int jbc_find(int substring, const char *needle, const char *source, const char *
              jbc_variable *field, jbc_variable *value, jbc_variable *subvalue,
              const char *file, int line, int column)
 {
-    struct decimal n;
-    if (!parse_decimal(occurrence, &n) || n.places || n.sign <= 0)
-        numeric_error(file, line, column, substring ? "FINDSTR occurrence must be a positive integer"
-                                                    : "FIND occurrence must be a positive integer");
-    int64_t remaining = integer(occurrence, file, line, column);
+    (void)file;
+    (void)line;
+    (void)column;
+    /* TAFC PB201214 finds nothing for an occurrence of '', 0 or text that
+       is not a number (tests/tafc/text-operands.b); a fraction truncates. */
+    int64_t remaining = index_value(occurrence);
+    if (remaining < 1) return 0;
     size_t f = 1, v = 1, s = 1;
     size_t length = strlen(needle);
     for (;;) {
@@ -2342,7 +2357,9 @@ int jbc_locate(const char *needle, const char *source, int mark, const char *sta
         numeric_error(file, line, column, "unsupported LOCATE order");
     /* TAFC PB201214 searches from 1 when the start is '', 0 or below
        (tests/tafc/locate-starts.b). */
-    int64_t first = index_value(start);
+    /* TAFC PB201214 holds the start in 32 bits: 99999999999 is 1215752191
+       (tests/tafc/locate-starts.b). */
+    int64_t first = (int32_t)(uint32_t)(uint64_t)index_value(start);
     if (first < 1) first = 1;
 
     size_t index = 1, length = jbc_size(source);
@@ -2396,7 +2413,7 @@ int jbc_locate_at(const char *needle, const char *source, const char **coordinat
     if (jbc_emulation_prime && count > 0) {
         /* <-1> searches from 1, as TAFC PB201214 does
            (tests/tafc/locate-starts.b). */
-        int64_t first = integer(coordinates[count - 1], file, line, column);
+        int64_t first = (int32_t)(uint32_t)(uint64_t)index_value(coordinates[count - 1]);
         if (first < 1) first = 1;
         start = size_value((uintmax_t)first);
         --count;
@@ -2464,8 +2481,9 @@ const char *jbc_dround(const char *value, const char *precision,
                        const char *file, int line, int column)
 {
     struct decimal n;
-    if (!parse_decimal(value, &n))
-        numeric_error(file, line, column, "DROUND requires a numeric value");
+    /* Text that is not a number, '' among it, comes back as it is (TAFC
+       PB201214, tests/tafc/text-operands.b). */
+    if (!parse_decimal(value, &n)) return value;
 
     /* Four places without an argument, whatever the PRECISION (TAFC
        PB201214, tests/snippets/dround.b). */
@@ -3814,6 +3832,9 @@ static int64_t local_seconds(const char *stamp, const char *zone, const char *wh
 
 const char *jbc_localdate(const char *stamp, const char *zone, const char *file, int line, int column)
 {
+    /* An empty timestamp is 0: LOCALDATE('', zone) is 732 in TAFC PB201214
+       (tests/tafc/text-operands.b). */
+    if (!*stamp) stamp = "0";
     int64_t local = local_seconds(stamp, zone, "LOCALDATE requires a numeric timestamp", file, line, column);
     char *out = allocate(24);
     snprintf(out, 24, "%" PRId64, floor_div(local, 86400) + UNIX_EPOCH_DATE);
@@ -4391,7 +4412,10 @@ static const char *convert_output(const char *value, const struct output_convers
         *error = "integer operand out of range";
         return NULL;
     }
-    if (days < -JBC_DATE_EPOCH || days > 2933628) {
+    /* Past 9999, TAFC PB201214 writes the year's last four digits:
+       OCONV(20091224, 'D-') is 11-25-6975, of year 56975, as T24 converts
+       YYYYMMDD dates by mistake (tests/tafc/text-operands.b). */
+    if (days < -JBC_DATE_EPOCH || days > INT_MAX / 2) {
         *error = "OCONV date outside years 1 through 9999";
         return NULL;
     }
@@ -4422,11 +4446,11 @@ static const char *convert_output(const char *value, const struct output_convers
     }
     if (part == 'G') {
         char *out = allocate(8);
-        snprintf(out, 9, "%04d%02d%02d", year, month + 1, day);
+        snprintf(out, 9, "%04d%02d%02d", year % 10000, month + 1, day);
         return out;
     }
     char full_year[5];
-    snprintf(full_year, sizeof full_year, "%04d", year);
+    snprintf(full_year, sizeof full_year, "%04d", year % 10000);
     const char *suffix = full_year + 4 - width;
     char *out = allocate(11);
     if (part == 'Y') strcpy(out, suffix);
@@ -4927,6 +4951,10 @@ const char *jbc_change(const char *text, const char *search, const char *replace
                        const char *message, const char *file, int line, int column)
 {
     struct decimal n;
+    /* An empty occurrence count changes them all, as CHANGE(X, 'a', 'b', '')
+       does in TAFC PB201214 (tests/tafc/text-operands.b). */
+    if (!*limit) limit = "-1";
+    if (!*first) first = "1";
     if (!parse_decimal(limit, &n) || n.places || !parse_decimal(first, &n) || n.places)
         numeric_error(file, line, column, message);
     int64_t count = integer(limit, file, line, column);
@@ -6291,6 +6319,14 @@ int jbc_fileunlock(const char *handle)
 int jbc_delete_record(const char *handle, const char *key, jbc_variable *setting)
 {
     struct memory_file *f = file_for(handle);
+#ifdef JBC_UTF
+    /* In a unit test, a delete from a file the target never opened does
+       nothing, as a write to one (write_record_status). */
+    if (!f) {
+        if (setting) assign_value(setting, "0");
+        return file_result(0);
+    }
+#endif
     if (setting) assign_value(setting, f ? "0" : "128");
     if (!f) return file_result(128);
     struct record_lock *lock = find_lock(f, key);

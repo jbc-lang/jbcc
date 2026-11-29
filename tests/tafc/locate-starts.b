@@ -12,3 +12,5 @@ LOCATE 'r' IN B<-1> SETTING P THEN CRT "e found " : P ELSE CRT "e not " : P
 C = 'u' : @FM : 'v' : @FM : 'w'
 LOCATE 'v' IN C,1.5 SETTING P THEN CRT "f found " : P ELSE CRT "f not " : P
 LOCATE 'u' IN C,1.5 SETTING P THEN CRT "g found " : P ELSE CRT "g not " : P
+P = '99999999999'
+LOCATE 'w' IN C<1, P> SETTING POS THEN CRT "h found " : POS ELSE CRT "h not " : POS

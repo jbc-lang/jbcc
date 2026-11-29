@@ -1,0 +1,16 @@
+m0
+m1
+m2
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line     8 , Source text-operands.b
+on 2
+del a^b]c
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line    15 , Source text-operands.b
+del a^b]c
+findstr '' not
+findstr 0 not
+dround [abc] []
+change [a%b%]
+localdate [732]
+date [11-25-6975] [11/25/6975]

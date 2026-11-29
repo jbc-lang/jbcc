@@ -72,7 +72,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 89 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 90 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -425,6 +425,19 @@ Done for section 3 (2026-11-27):
   `'RT.SC.DOC.STATUS'` is `.SC.DOC.STATUS`). Not followed: longer digit
   masks scale the number (`FMT(7, '100200')` is `70000.0`); jbcc still
   reports them.
+- Empty and text operands where T24 code passes them
+  (`tests/tafc/text-operands.b`), each of which jbcc stopped at: FOR
+  starts at 0 from `''` or text, and a text bound is 0; ON truncates a
+  fraction (`ON 2.7` is `ON 2`) and takes text as 0, out of range; DEL at
+  a `''` or text position deletes nothing; FINDSTR with occurrence `''` or
+  0 finds nothing; DROUND gives text, and `''`, back as it is; CHANGE with
+  an empty occurrence count changes every occurrence; LOCALDATE of `''` is
+  that of 0; OCONV of a date past 9999 writes the year's last four digits
+  (`OCONV("20091224", 'D-')` is `11-25-6975`, of year 56975). LOCATE holds
+  its start in 32 bits: `X<1, 99999999999>` starts at 1215752191
+  (`tests/tafc/locate-starts.b`). ON out of range branches to the first
+  or last label in TAFC too, which traps (COMPUTED_LESS, COMPUTED_MORE);
+  jbcc warns and continues, as before.
 - DYNTOXML, XMLTODYN and XMLTOXML (`tests/tafc/xml-transforms.b`). TAFC
   transforms with Xalan, whose library `libTAFCxml.so` needs
   `libcurl.so.4`: the image lacks it, so the probe was recorded with a
