@@ -320,7 +320,13 @@ def accessor_source(name, binding):
 
 def synthesized_path(name, source):
     path = synthesized / (name.encode("utf-8").hex() + ".b")
-    if not path.exists():
+    # The directory outlives runs: a source the tools now generate
+    # differently replaces the old one.
+    try:
+        current = path.read_text(encoding="utf-8")
+    except OSError:
+        current = None
+    if current != source:
         temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         temporary.write_text(source, encoding="utf-8")
         os.replace(temporary, path)
@@ -370,10 +376,9 @@ def real_routines(test, callers, root, directories, exclude):
         callers = added
         if not added or len(units) > REAL_LIMIT:
             break
-    else:
-        # Past the depth, a routine that calls nothing, such as
-        # AA.Framework.OptionSelected's OPTION.SELECTED, still runs itself.
-        units += real_callees(callers, stubbed, root, directories, exclude, leaves=True)
+    # Past the depth or the limit, a routine that calls nothing, such as
+    # AA.Framework.OptionSelected's OPTION.SELECTED, still runs itself.
+    units += real_callees(callers, stubbed, root, directories, exclude, leaves=True)
     return units
 
 
@@ -410,14 +415,17 @@ def real_callees(callers, stubbed, root, directories, exclude, leaves=False):
             or (leaves and unit.calls)
         ):
             continue
-        exclude.update({name, routine})
-        units.append(unit)
+        wrapper = None
         if routine != name:
             source = method_wrapper(name, routine, formals, is_function)
             try:
-                units.append(compile_cached(synthesized_path(name, source), root, directories))
+                wrapper = compile_cached(synthesized_path(name, source), root, directories)
             except Exception:
-                units.pop()
+                continue  # stays a stub
+        exclude.update({name, routine})
+        units.append(unit)
+        if wrapper:
+            units.append(wrapper)
     return units
 
 
@@ -427,7 +435,7 @@ def method_wrapper(name, routine, formals, is_function):
     parameters = ", ".join(("MAT " if matrix else "") + f"P{i + 1}" for i, matrix in enumerate(formals))
     if is_function:
         return (
-            f"FUNCTION {name}({parameters})\nDEFFUN {routine}({', '.join('MAT' if m else '' for m in formals)})\n"
+            f"FUNCTION {name}({parameters})\nDEFFUN {routine}({parameters})\n"
             f"RETURN {routine}({parameters})\nEND\n"
         )
     return f"SUBROUTINE {name}({parameters})\nCALL {routine}({parameters})\nRETURN\nEND\n"

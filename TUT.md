@@ -676,6 +676,24 @@ matching the variable OPF opened, which holds the in-memory file's name.
 | unsupported | 11 | |
 | rejected and the rest | 477 | |
 
+#### Function method wrappers baseline (2026-11-29)
+
+All 26,307 tests in 30 min. A component method implemented by a
+FUNCTION of two or more arguments, as AA.Framework.OptionSelected, now
+runs its routine: the generated wrapper declared `DEFFUN NAME(, )`,
+which did not compile, so the method had stayed a stub. Routines that
+call nothing are linked past the routine limit too, and the cache's
+generated sources follow the tools.
+
+| State | Tests | Change from the F.MATREAD and file variables baseline |
+|---|---:|---|
+| passed | 23,725 | 90.2%; 20 more, none fewer |
+| failed | 2,009 | |
+| timeout | 28 | |
+| error | 57 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

@@ -1535,15 +1535,15 @@ def test_run_tuts_wraps_component_methods_around_their_routines(
         run_tuts.method_wrapper('Shop.Orders.place', 'ORDER.PLACE', (False, True), False)
     )
     (work / 'Shop.Orders.total.b').write_text(
-        run_tuts.method_wrapper('Shop.Orders.total', 'ORDER.TOTAL', (False,), True)
+        run_tuts.method_wrapper('Shop.Orders.total', 'ORDER.TOTAL', (False, False), True)
     )
     (work / 'ORDER.PLACE.b').write_text(
         'SUBROUTINE ORDER.PLACE(ID, MAT LINES)\nLINES(1) = ID\nRETURN\nEND\n'
     )
-    (work / 'ORDER.TOTAL.b').write_text('FUNCTION ORDER.TOTAL(N)\nRETURN N * 2\nEND\n')
+    (work / 'ORDER.TOTAL.b').write_text('FUNCTION ORDER.TOTAL(N, M)\nRETURN N * M\nEND\n')
     (work / 'main.b').write_text(
         'DIM L(2)\nCALL Shop.Orders.place("A1", MAT L)\n'
-        'DEFFUN Shop.Orders.total()\nCRT L(1) : " " : Shop.Orders.total(21)\n'
+        'DEFFUN Shop.Orders.total()\nCRT L(1) : " " : Shop.Orders.total(21, 2)\n'
     )
     run = compiler.run_native(
         work / 'main.b',

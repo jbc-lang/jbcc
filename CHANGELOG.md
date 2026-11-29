@@ -42,7 +42,7 @@
   negative or out-of-bounds matrix subscript names no stored element, a
   WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
   are the runtime's own, and a matrix used before its DIM runs is
-  allocated, and a stub's condition takes a matcher. 23,705 of the 26,307
+  allocated, and a stub's condition takes a matcher. 23,725 of the 26,307
   tests pass.
 
 ### Changed
@@ -58,6 +58,11 @@
   file whose name starts like a company prefix (FILE.) keeps it.
   F.MATREAD answers from the test's records, and a stub expecting a file
   by its F. name matches the variable OPF opened.
+- `tools/run_tuts.py` links a component method implemented by a FUNCTION
+  of two or more arguments: its wrapper declared `DEFFUN NAME(, )`, which
+  did not compile, so the method stayed a stub. Routines past the
+  reference limit that call nothing run as themselves too, and generated
+  sources in the cache are rewritten when the tools change them.
 
 - The runtime's collector waits for a buffer per eight matrix elements and
   then checks pending values against a hash of the values matrices and
