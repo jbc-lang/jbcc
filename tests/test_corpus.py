@@ -1531,3 +1531,30 @@ def test_run_tuts_wraps_component_methods_around_their_routines(
         work / 'ORDER.TOTAL.b',
     )
     assert (run.returncode, run.stdout) == (0, b'A1 42\n')
+
+
+def test_run_tuts_batches_tests_by_module(monkeypatch):
+    """A worker gets tests of one module directory at a time, the largest
+    batches first, so that the routines they link stay in its cache."""
+    monkeypatch.syspath_prepend(str(ROOT / 'tools'))
+    import run_tuts
+
+    tests = [f'AA/AA_X/Test/t{i}.tut' for i in range(5)] + ['EB/EB_Y/Test/u.tut']
+    assert run_tuts.batches(tests, size=2) == [
+        tests[0:2],
+        tests[2:4],
+        [tests[4]],
+        [tests[5]],
+    ]
+
+
+def test_runtime_object_makes_program_hooks_public(monkeypatch):
+    """With the runtime precompiled, a hook it declares and the program
+    defines, such as jbc_utf_call_target, loses its static."""
+    monkeypatch.syspath_prepend(str(ROOT / 'tools'))
+    import runtime_object
+
+    program = b'static int jbc_utf_call_target(int n)\n{\n}\nstatic int other(void);\n'
+    assert runtime_object.thin_program(program, {'jbc_utf_call_target'}) == (
+        b'#include "jbcc-runtime.h"\nint jbc_utf_call_target(int n)\n{\n}\nstatic int other(void);\n'
+    )

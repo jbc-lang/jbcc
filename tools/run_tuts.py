@@ -22,9 +22,11 @@ and belongs outside the repository.
 """
 
 import argparse
+import hashlib
 import io
 import json
 import os
+import pickle
 import re
 import signal
 import sqlite3
@@ -32,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from collections import Counter, OrderedDict
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing, redirect_stderr
@@ -39,12 +42,13 @@ from functools import partial
 from pathlib import Path
 
 if __package__:
-    from . import check_corpus
+    from . import check_corpus, runtime_object
     from .t24_components import (
         read_component_members, read_component_methods, read_component_properties, read_component_tables,
     )
 else:
     import check_corpus
+    import runtime_object
     from t24_components import (
         read_component_members, read_component_methods, read_component_properties, read_component_tables,
     )
@@ -139,48 +143,134 @@ targets_by_name = {}
 unit_cache = OrderedDict()
 CACHE_SIZE = 3000
 synthesized = None
-next_index = 0
+disk_cache = None  # (directory, version) of the translated units on disk
+runtime_objects = None  # runtime_object.RuntimeObjects, when cc is Clang
+C_FLAGS = ["-std=c99", "-w"]
 
 
-def initialize_worker(include_index, members, accessors, table_files, method_routines, routine_paths):
-    global properties, tables, methods, synthesized, targets_by_name
+def initialize_worker(
+    include_index, members, accessors, table_files, method_routines, routine_paths, unit_cache_setting,
+    runtime_directory,
+):
+    global properties, tables, methods, synthesized, targets_by_name, disk_cache, runtime_objects
     check_corpus.initialize_worker(include_index, members)
     properties, tables, methods = accessors, table_files, method_routines
     targets_by_name = routine_paths
-    synthesized = Path(tempfile.mkdtemp(prefix="tut-units-"))
+    disk_cache = unit_cache_setting
+    if runtime_directory:
+        runtime_objects = runtime_object.RuntimeObjects(runtime_directory, C_FLAGS)
+    if disk_cache:
+        # Shared by the workers and kept between runs, so that a
+        # synthesized unit keeps its path, its index and its cached C.
+        synthesized = disk_cache[0] / "synthesized"
+        synthesized.mkdir(parents=True, exist_ok=True)
+    else:
+        synthesized = Path(tempfile.mkdtemp(prefix="tut-units-"))
+
+
+# What a translated unit depends on besides its own source: jbcc and these
+# tools. The cache key adds the settings and the source's bytes.
+CACHE_SOURCES = [
+    Path(__file__).resolve().parents[1] / "src/jbcc/compiler.py",
+    Path(__file__).resolve(),
+    Path(__file__).resolve().with_name("check_corpus.py"),
+    Path(__file__).resolve().with_name("t24_components.py"),
+]
+
+
+def cache_version(settings):
+    digest = hashlib.blake2b(repr(settings).encode(), digest_size=16)
+    for path in CACHE_SOURCES:
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def unit_index(path):
+    """A unit's index from its path, so that a cached unit's C names stay
+    distinct from every other unit's it links with (compile_unit)."""
+    return int.from_bytes(hashlib.blake2b(str(path).encode(), digest_size=6).digest(), "big")
+
+
+def disk_entry(path):
+    directory, version = disk_cache
+    digest = hashlib.blake2b(version.encode() + str(path).encode() + b"\0", digest_size=20)
+    digest.update(path.read_bytes())
+    key = digest.hexdigest()
+    return directory / key[:2] / f"{key}.pickle.z"
+
+
+def load_unit(entry):
+    """The unit, or the Diagnostic, cached at entry; None when there is none."""
+    try:
+        kind, state = pickle.loads(zlib.decompress(entry.read_bytes()))
+    except (OSError, zlib.error, pickle.UnpicklingError, EOFError, ValueError):
+        return None
+    if kind == "diagnostic":
+        return COMPILER.Diagnostic(state)
+    unit = object.__new__(COMPILER.Compiler)
+    unit.__dict__.update(state)
+    unit.component_members = check_corpus.worker_component_members
+    unit.next_warning = lambda _message: None
+    return unit
+
+
+def store_unit(entry, kind, state):
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    temporary = entry.with_name(f"{entry.name}.{os.getpid()}.tmp")
+    temporary.write_bytes(zlib.compress(pickle.dumps((kind, state), pickle.HIGHEST_PROTOCOL), 1))
+    os.replace(temporary, entry)
 
 
 def compile_cached(path, root, directories, *, cache=True):
-    """A compiled unit, from the worker's cache when it has one. Each unit
-    gets an index of its own, so cached units link together."""
-    global next_index
+    """A compiled unit, from the worker's cache or the cache on disk when
+    one has it. A Diagnostic is cached as well, and raised again."""
     if cache and path in unit_cache:
         unit_cache.move_to_end(path)
-        return unit_cache[path]
-    next_index += 1
-    resolver = check_corpus.worker_include_index
-    unit = COMPILER.compile_unit(
-        path,
-        directories,
-        next_index,
-        source_encoding="bytes",
-        defer_unassigned_reads=True,
-        source_filter=lambda source_path, source: check_corpus.fix_t24_source(
-            source_path, source, root=root, fixes=[]
-        ),
-        include_resolver=partial(resolver.resolve, lookups=[]) if resolver else None,
-        builtin_includes=False,
-        component_members=check_corpus.worker_component_members,
-        stub_void_results=True,
-        relax_access=True,
-        next_warning=lambda _message: None,
-        stub_c_functions=True,
-    )
-    if cache:
-        unit_cache[path] = unit
-        if len(unit_cache) > CACHE_SIZE:
-            unit_cache.popitem(last=False)
+        unit = unit_cache[path]
+    else:
+        entry = disk_entry(path) if disk_cache else None
+        unit = load_unit(entry) if entry else None
+        if unit is None:
+            unit = translate(path, root, directories)
+            if entry:
+                if isinstance(unit, COMPILER.Diagnostic):
+                    store_unit(entry, "diagnostic", str(unit))
+                else:
+                    state = dict(vars(unit))
+                    del state["component_members"], state["next_warning"]
+                    store_unit(entry, "unit", state)
+        if cache:
+            unit_cache[path] = unit
+            if len(unit_cache) > CACHE_SIZE:
+                unit_cache.popitem(last=False)
+    if isinstance(unit, COMPILER.Diagnostic):
+        raise unit
     return unit
+
+
+def translate(path, root, directories):
+    """The unit for path, or the Diagnostic that rejects it."""
+    resolver = check_corpus.worker_include_index
+    try:
+        return COMPILER.compile_unit(
+            path,
+            directories,
+            unit_index(path),
+            source_encoding="bytes",
+            defer_unassigned_reads=True,
+            source_filter=lambda source_path, source: check_corpus.fix_t24_source(
+                source_path, source, root=root, fixes=[]
+            ),
+            include_resolver=partial(resolver.resolve, lookups=[]) if resolver else None,
+            builtin_includes=False,
+            component_members=check_corpus.worker_component_members,
+            stub_void_results=True,
+            relax_access=True,
+            next_warning=lambda _message: None,
+            stub_c_functions=True,
+        )
+    except COMPILER.Diagnostic as error:
+        return error
 
 
 def accessor_source(name, binding):
@@ -215,7 +305,9 @@ def accessor_source(name, binding):
 def synthesized_path(name, source):
     path = synthesized / (name.encode("utf-8").hex() + ".b")
     if not path.exists():
-        path.write_text(source, encoding="utf-8")
+        temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        temporary.write_text(source, encoding="utf-8")
+        os.replace(temporary, path)
     return path
 
 
@@ -324,15 +416,18 @@ def method_wrapper(name, routine, formals, is_function):
 
 def link_units(test, target, root, directories, real=True):
     """The test, its target and the component property accessors they
-    use, as synthesized units. The routines the test does not stub run as
-    themselves; every other routine they call is a stub that the UTF
-    runtime answers (TUT.md)."""
+    use, as synthesized units, and how many routines the test does not
+    stub run as themselves; every other routine they call is a stub that
+    the UTF runtime answers (TUT.md)."""
     units = [
         compile_cached(test, root, directories, cache=False),
         compile_cached(target, root, directories),
     ]
+    real_count = 0
     if real and units[1].routine is not None:
-        units += real_routines(test, units[:2], root, directories, {units[1].routine.word})
+        added = real_routines(test, units[:2], root, directories, {units[1].routine.word})
+        units += added
+        real_count = len(added)
     accessors = {call.word for unit in units for call, _, _ in unit.calls}
     # A change or condition on a matrix-backed property, such as RNew, sets
     # or reads it whole (setDynArrayToRNew, getDynArrayFromRNew).
@@ -347,7 +442,7 @@ def link_units(test, target, root, directories, real=True):
         if name in properties:
             path = synthesized_path(name, accessor_source(name, properties[name]))
             units.append(compile_cached(path, root, directories))
-    return units
+    return units, real_count
 
 
 def first_line(text):
@@ -360,8 +455,7 @@ def last_line(text):
 
 def build(path, target_path, root, directories, aliases, real):
     """The C program and libraries for a test with its target."""
-    units = link_units(path, target_path, root, directories, real=real)
-    real_count = len(units) - len(link_units(path, target_path, root, directories, real=False)) if real else 0
+    units, real_count = link_units(path, target_path, root, directories, real=real)
     called = {call.word for unit in units for call, _, _ in unit.calls}
     used = {name.rsplit(".", 1)[0] for name in called}
     # A component's table<Name> read names the table by its member.
@@ -380,15 +474,35 @@ def build(path, target_path, root, directories, aliases, real):
     return source, libraries, real_count > 0
 
 
+def program_inputs(source, work):
+    """The cc inputs for a generated program written in work: only the
+    program's own part, with the runtime precompiled once, when it can be."""
+    data = source.encode("utf-8")
+    parts = runtime_objects.split(data) if runtime_objects else None
+    built = runtime_objects.for_features(parts[0]) if parts else None
+    c_file = work / "test.c"
+    if built is None:
+        c_file.write_bytes(data)
+        return [str(c_file)]
+    directory, hooks = built
+    c_file.write_bytes(runtime_object.thin_program(parts[1], hooks))
+    return ["-I", str(directory), str(c_file), str(directory / runtime_object.OBJECT)]
+
+
 def compiles(built):
-    """Whether the C compiler accepts the program (a syntax check)."""
-    source = built[0]
+    """Whether the C compiler accepts the program (a syntax check). A
+    program that fails with the precompiled runtime is checked whole, so
+    that the runtime object never decides it."""
     with tempfile.TemporaryDirectory(prefix="tut-check-") as work:
-        c_file = Path(work) / "test.c"
-        c_file.write_text(source, encoding="utf-8")
-        return subprocess.run(
-            ["cc", "-std=c99", "-w", "-fsyntax-only", str(c_file)], capture_output=True
-        ).returncode == 0
+        work = Path(work)
+        inputs = [i for i in program_inputs(built[0], work) if not i.endswith(".o")]
+        if subprocess.run(["cc", *C_FLAGS, "-fsyntax-only", *inputs], capture_output=True).returncode == 0:
+            return True
+        if len(inputs) == 1:
+            return False
+        whole = work / "whole.c"
+        whole.write_text(built[0], encoding="utf-8")
+        return subprocess.run(["cc", *C_FLAGS, "-fsyntax-only", str(whole)], capture_output=True).returncode == 0
 
 
 def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
@@ -428,14 +542,18 @@ def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
         return relative, "rejected", target, detail
     with tempfile.TemporaryDirectory(prefix="tut-") as work:
         work = Path(work)
-        c_file = work / "test.c"
         program = work / "test"
-        c_file.write_text(source, encoding="utf-8")
+        inputs = program_inputs(source, work)
         built = subprocess.run(
-            ["cc", "-std=c99", "-w", str(c_file), *libraries, "-o", str(program)],
-            capture_output=True,
-            text=True,
+            ["cc", *C_FLAGS, *inputs, *libraries, "-o", str(program)], capture_output=True, text=True
         )
+        if built.returncode and len(inputs) > 1:
+            # Never let the precompiled runtime decide a test's result.
+            whole = work / "whole.c"
+            whole.write_text(source, encoding="utf-8")
+            built = subprocess.run(
+                ["cc", *C_FLAGS, str(whole), *libraries, "-o", str(program)], capture_output=True, text=True
+            )
         if built.returncode:
             return relative, "not built", target, first_line(built.stderr)
         try:
@@ -468,6 +586,23 @@ def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
     return relative, "error", target, last_line(stderr)
 
 
+def batches(tests, size=48):
+    """The tests in batches of one module directory (AA/AA_Framework), so
+    that a worker's tests share the routines they link, largest first to
+    balance the workers."""
+    modules = {}
+    for relative in tests:
+        modules.setdefault(Path(relative).parts[:2], []).append(relative)
+    chunks = [
+        group[start : start + size] for group in modules.values() for start in range(0, len(group), size)
+    ]
+    return sorted(chunks, key=len, reverse=True)
+
+
+def run_batch(run, batch):
+    return [run(relative) for relative in batch]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build and run T24 R19's unit tests with their targets.")
     parser.add_argument("corpus", type=Path, help="the R19 extract, such as ../t24-extract/201809-R19")
@@ -481,6 +616,16 @@ def main():
     parser.add_argument("--keep-logs", type=Path, help="write each run's output to this directory")
     parser.add_argument("-j", type=int, default=os.cpu_count(), help="parallel workers")
     parser.add_argument("-o", "--output", type=Path, required=True, help="the JSON report")
+    parser.add_argument(
+        "--unit-cache",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / ".cache/tut-units",
+        help="where translated units are kept between tests and runs (default .cache/tut-units)",
+    )
+    parser.add_argument("--no-unit-cache", action="store_true", help="translate every unit afresh")
+    parser.add_argument(
+        "--no-runtime-object", action="store_true", help="compile the runtime into every test program"
+    )
     options = parser.parse_args()
 
     root = options.corpus.resolve()
@@ -503,6 +648,19 @@ def main():
         tests = tests[: options.limit]
     if options.keep_logs:
         options.keep_logs.mkdir(parents=True, exist_ok=True)
+    unit_cache_setting = None
+    if not options.no_unit_cache:
+        settings = (
+            str(root),
+            [str(path.resolve()) for path in options.includes],
+            str(options.t24_domain_inserts.resolve()) if options.t24_domain_inserts else None,
+            str(options.t24_catalog.resolve()),
+            options.t24_catalog.stat().st_mtime_ns,
+        )
+        unit_cache_setting = (options.unit_cache.resolve(), cache_version(settings))
+    runtime_directory = None
+    if not options.no_runtime_object and runtime_object.clang_available():
+        runtime_directory = Path(__file__).resolve().parents[1] / ".cache/tut-runtime"
 
     run = partial(
         run_test,
@@ -519,16 +677,21 @@ def main():
     with ProcessPoolExecutor(
         max_workers=options.j,
         initializer=initialize_worker,
-        initargs=(include_index, members, accessors, table_files, method_routines, targets),
+        initargs=(
+            include_index, members, accessors, table_files, method_routines, targets, unit_cache_setting,
+            runtime_directory,
+        ),
     ) as pool:
-        for relative, state, target, detail in pool.map(run, tests, chunksize=4):
-            counts[state] += 1
-            entry = {"state": state}
-            if target:
-                entry["target"] = target
-            if detail:
-                entry["detail"] = detail
-            results[relative] = entry
+        for batch in pool.map(partial(run_batch, run), batches(tests)):
+            for relative, state, target, detail in batch:
+                counts[state] += 1
+                entry = {"state": state}
+                if target:
+                    entry["target"] = target
+                if detail:
+                    entry["detail"] = detail
+                results[relative] = entry
+    results = {relative: results[relative] for relative in tests}
     report = {
         "counts": {state: counts[state] for state in STATES if counts[state]},
         "seconds": round(time.monotonic() - started, 1),

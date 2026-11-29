@@ -6217,6 +6217,9 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
         "    (void)params;",
         "    (void)result;",
     ]
+    aliases_of = {}
+    for alias, routine in (aliases or {}).items():
+        aliases_of.setdefault(routine, []).append(alias)
     for unit in units:
         if not unit.routine:
             continue
@@ -6238,11 +6241,7 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
         loose = [i for i, matrix in enumerate(kinds) if matrix]
         if unit.is_function:
             args.insert(0, "result")
-        names = [unit.routine.word] + sorted(
-            alias
-            for alias, routine in (aliases or {}).items()
-            if routine == unit.routine.word
-        )
+        names = [unit.routine.word] + sorted(aliases_of.get(unit.routine.word, ()))
         matches = " || ".join(
             f"strcmp(name, {c_string(n, unit.encoding)}) == 0" for n in names
         )

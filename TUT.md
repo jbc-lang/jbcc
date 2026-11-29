@@ -146,6 +146,23 @@ statement forms are the only ones to look at later.
     missing, rejected, unlinked (with the first routine missing),
     not built, passed, failed (with the check), unsupported, not run,
     error (a runtime stop), crashed or timeout.
+  - keeps work between tests and runs, under `.cache/`:
+    - `tut-units/`: each translated unit (or the diagnostic rejecting
+      it), keyed on its source, the run's settings and the sources of
+      jbcc's compiler and these tools; `--no-unit-cache` turns it off;
+    - `tut-runtime/`: the runtime compiled once for each set of feature
+      macros, with a header (`tools/runtime_object.py`, as the native
+      tests do), so that cc compiles only each program's own part; a
+      program that fails to build that way is built whole, so the
+      runtime object never decides a result; `--no-runtime-object` turns
+      it off;
+    - each worker takes batches of up to 48 tests from one module
+      directory, so the routines they link stay in its memory.
+
+    On every 8th test (3,289), 8 workers: 305 s before, 265 s with
+    empty caches, 191 s with them filled, with the same results. All
+    26,307 tests with mostly empty caches: 29 min, down from 39, with the
+    same results (`EB.HANDLE.DEADLOCK_01`, a timeout under load, passed).
 
 Inferred behaviour, to revisit as more tests run:
 
