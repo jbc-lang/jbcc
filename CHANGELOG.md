@@ -27,6 +27,18 @@ PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
   `NUM('-.')` is 1 (`tests/tafc/string-truth-*.b`).
 - `**` and `^` take `''` as 0 and other text as 0 with a warning, and
   carry on; they stopped the program (`tests/tafc/rare-operators.b`).
+- FMT and MD keep a number as written: leading zeros and a minus sign on
+  zero stay (`FMT('0050.5', 'R2')` is `0050.50`, `FMT(-0.001, 'R2')`
+  `-0.00`), and `+5` is text; FMT formats `''` in a width or to a
+  precision; a value longer than the width before R wraps from the
+  right; two-digit masks such as `'30'` shift whole numbers by the
+  precision; T ignores the fill character (`tests/tafc/fmt-*.b`).
+- ICONV MT reads as TAFC does: `12` is 12 minutes (720), `12:00AM` is
+  0, any separator splits the groups and a success leaves STATUS()
+  alone; OCONV MTH goes on past a day; plain MD converts; dates skip
+  leading blanks, take any separator and read YYMMDD
+  (`tests/tafc/md-mt-codes-t24.b`, `mt-input.b`,
+  `oconv-iconv-dates-t24.b`).
 
 ### Added
 

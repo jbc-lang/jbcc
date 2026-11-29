@@ -70,10 +70,40 @@ TAFC to settle; jbcc's own tests cover it.
     `#<`, `&`, `!`, `++`, `--`, `/=`, `*=`.
   - Left: TAFC rejects `(A <= B) : (A >= B)` in one statement, reading
     `>=` as `GT =`; jbcc accepts it.
-- [ ] 2. FMT masks as T24 writes them (`2'0'R`, `30L`, `6R0,`, `19R`,
-      `R#12`, text longer than the width) and the conversion codes in
-      use: OCONV `D-`, `MD`, `MD0`, `MD6`, `MTS`, `D2/E`, `D4/E`; ICONV
-      `DE`, `MD`, `MD6`.
+- [x] 2. FMT masks and conversion codes. `fmt-t24-masks.b`,
+      `fmt-number-text.b`, `md-mt-codes-t24.b`, `mt-input.b`,
+      `oconv-iconv-dates-t24.b`; the conversion probes show STATUS()
+      after each conversion with STATUS() 0 and then 1 before it, since
+      a conversion that succeeds may leave STATUS() alone. Fixed:
+  - FMT formats `''`: blank in a width (`'30L'` gives 30 blanks), 0 to a
+    precision (`'R6'` gives `0.000000`).
+  - A width before R wraps a longer value into blocks cut from the right,
+    the first one padded (`FMT('123', "2'0'R")` is `01`, `23`); comma
+    masks with a width (`'6R0,'`) wrap too. L cut from the left already.
+  - FMT and MD keep a number as written: leading zeros stay, also under
+    commas (`'0001234'` with `R0,` is `0,001,234`, with MD2 `00012.34`),
+    a minus sign stays on zero (`-0.00`), `+5` is text, and prime skips
+    blanks before the number but not after it. `$` comes before the
+    minus sign; a `#` width keeps the end of a longer result under R.
+  - Two-digit masks (`'30'`, `'29'`, 22 uses): a whole number's digits
+    shift by the precision less the second digit, then round to the
+    first (`FMT(5, '30')` is `50000.000`).
+  - T pads with blanks whatever the fill character.
+  - Plain `MD`: OCONV gives the number as written, ICONV rounds it as
+    MD0. ICONV MD skips blanks on both sides under prime.
+  - OCONV MT: blanks before the number skipped; `MT.` and `MT/` write
+    as MT; AM and PM go on past a day (90000 is `13:00PM`).
+  - ICONV MT, any MT code: up to three digit groups split by any
+    separator, a lone group as MM, HMM or HMMSS (`12` is 720), AM and
+    PM in capitals (`12:00AM` is 0, `13:00PM` 25:00), no range checks
+    and no STATUS() change on success. The old STATUS() 3 for `12:99`
+    was left over from an earlier conversion.
+  - Dates: prime skips blanks before a day number; `DE` is D; any
+    separator works (`D#17` writes `12#31#1967`) and what follows it is
+    ignored; ICONV reads six digits as YYMMDD (`311211` is 11 DEC
+    1931).
+  - Guide-based expectations in `tests/snippets/fmt*.stdout` corrected
+    to TAFC's output.
 - [ ] 3. Dynamic arrays: INS, DEL, REMOVE, `+=`, `-=`, `:=`, RAISE,
       LOWER, INSERT and DELETE at 0, -1 and past the end; substrings
       `X[...]` and assignment to them.
