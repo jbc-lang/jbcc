@@ -163,6 +163,12 @@ temporary executable after the program exits. Use `-o` to keep it.
 ./jbcc --run -o banner tests/programs/banner.b
 ```
 
+Arguments after `--` go to the program, which reads them with `SENTENCE`:
+
+```sh
+./jbcc --run tests/programs/polish-calc.b -- 3 4 + 2 x
+```
+
 To inspect the generated C, try the coercion example.
 
 ```sh

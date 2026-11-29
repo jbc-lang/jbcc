@@ -26,8 +26,9 @@ def test_jbcc_help_describes_every_option():
     text = help_text([CLI])
     for heading in ('input:', 'output and build:', 'diagnostics:', 'environment:'):
         assert f'\n{heading}\n' in text
-    options = options_in_usage(text) - {'-h'}
+    options = options_in_usage(text) - {'-h', '--'}
     assert {'-I', '-o', '--exe', '--run', '--no-builtin-includes'} <= options
+    assert '[-- ARGUMENT ...]' in text.split('\n\n', 1)[0]
     for option in options:
         assert described(text, option), option
 

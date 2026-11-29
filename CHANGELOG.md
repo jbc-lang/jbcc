@@ -23,6 +23,9 @@
   in-memory files, so a target's own `OPEN`, `READ` and `WRITE` statements
   see them, and a DEFC function the runtime lacks answers from the stubs.
   18,199 of the 26,307 tests pass.
+- `jbcc --run main.b -- ARGUMENT ...` passes the arguments after `--` to the
+  program, which reads them with `SENTENCE`. Without `--run`, arguments
+  after `--` are an error.
 
 ### Changed
 
