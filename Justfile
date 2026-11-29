@@ -114,6 +114,10 @@ tafc-guide *args:
 tafc-probe +args:
     python3 tools/tafc_crosscheck/crosscheck.py probe "$@"
 
+# Count a corpus folder's jBC usage against the probes' (R12-PROBES.md).
+usage-count corpus *args:
+    python3 tools/count_usage.py "$@"
+
 # Compare jbcc with the recorded TAFC stdout of the probes in tests/tafc (no Docker).
 tafc-recorded *paths="tests/tafc":
     python3 tools/tafc_crosscheck/crosscheck.py recorded "$@"
