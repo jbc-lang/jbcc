@@ -79,6 +79,7 @@ def test_matparse_diagnostics(compiler, subtests):
         'sieve',
         'hanoi',
         'polish-calc',
+        'maze',
     ],
 )
 def test_example_program(compiler, program):
@@ -145,6 +146,37 @@ def test_arguments_after_double_dash_need_run(compiler):
     assert run.returncode == 2
     assert 'arguments after -- need --run' in run.stderr
     assert not compiler.c.exists()
+
+
+MAZE_5_BY_3_SEED_42 = b"""\
++  +--+--+--+--+
+|     |        |
++--+  +  +--+  +
+|     |     |  |
++  +--+--+  +  +
+|           |  |
++--+--+--+--+  +
+"""
+
+
+@pytest.mark.parametrize(
+    ('args', 'code', 'expected'),
+    [
+        (['5', '3', '42'], 0, MAZE_5_BY_3_SEED_42),
+        (['1', '1'], 0, b'+  +\n|  |\n+  +\n'),
+        (['0'], 1, b'usage: maze [width [height [seed]]]\n'),
+    ],
+)
+def test_maze_takes_size_and_seed_from_the_command_line(
+    compiler, args, code, expected
+):
+    source = ROOT / 'tests/programs/maze.b'
+    result = compiler.run_native(source, args=args)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        code,
+        expected,
+        b'',
+    )
 
 
 @pytest.mark.parametrize('program', ['map-coloring'])

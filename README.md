@@ -3522,6 +3522,12 @@ These snippets have yet to be run on a reference jBC implementation.
   is a dynamic array, and `x` multiplies as well as `*`, which a shell would
   expand. Errors such as a short stack exit with status 1. Run it with
   `./jbcc --run tests/programs/polish-calc.b -- 3 4 + 2 x`.
+- `maze.b` generates a maze with a recursive backtracker, keeping the path
+  back to the start as a dynamic array. It takes the width, height and seed
+  from the command line, 12 by 8 with seed 1 by default. `RND` cannot be
+  seeded, so the program uses its own Park-Miller generator, and a seed
+  always gives the same maze. Run it with
+  `./jbcc --run tests/programs/maze.b -- 30 15 7`.
 - `map-coloring/map-coloring.b` reads a map of the 48 contiguous US states
   and Washington, DC from standard input, prints its adjacency matrix and
   colors it greedily with four colors. It splits input lines into tokens
