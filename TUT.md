@@ -661,6 +661,21 @@ table file whose name starts like a company prefix (FILE.) keeps it.
 | unsupported | 11 | |
 | rejected and the rest | 477 | |
 
+#### F.MATREAD and file variables baseline (2026-11-29)
+
+All 26,307 tests in 29 min, with F.MATREAD answering from the test's
+records and a stub expecting a file by its F. name (`'F.ACCOUNT$HIS'`)
+matching the variable OPF opened, which holds the in-memory file's name.
+
+| State | Tests | Change from the undeclared tables baseline |
+|---|---:|---|
+| passed | 23,705 | 90.1%; 41 more, 1 fewer (`FUNDS.TRANSFER_10`: its FRead stub, which expects the file by its F. name and returns no record, now answers where the records did; with TAFJ's file variable unknown, the 11 that the matching gains outweigh it) |
+| failed | 2,028 | |
+| timeout | 29 | |
+| error | 57 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

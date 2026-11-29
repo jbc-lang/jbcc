@@ -42,7 +42,7 @@
   negative or out-of-bounds matrix subscript names no stored element, a
   WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
   are the runtime's own, and a matrix used before its DIM runs is
-  allocated, and a stub's condition takes a matcher. 23,665 of the 26,307
+  allocated, and a stub's condition takes a matcher. 23,705 of the 26,307
   tests pass.
 
 ### Changed
@@ -56,6 +56,8 @@
   EB.SystemTables's FileControl, reads and writes the T24 file its name
   spells (FILE.CONTROL, from the I_F.FILE.CONTROL insert), and a table
   file whose name starts like a company prefix (FILE.) keeps it.
+  F.MATREAD answers from the test's records, and a stub expecting a file
+  by its F. name matches the variable OPF opened.
 
 - The runtime's collector waits for a buffer per eight matrix elements and
   then checks pending values against a hash of the values matrices and

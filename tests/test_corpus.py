@@ -1391,6 +1391,13 @@ def test_utf_native_components(compiler):
     assert (run.returncode, run.stderr) == (0, b'UTF: passed 5 checks in 1 runs\n')
 
 
+def test_utf_matread_and_opened_file_stubs(compiler):
+    """F.MATREAD answers from the records, and a stub expecting 'F.SAMPLE'
+    matches the variable OPF opened."""
+    run = utf_build(compiler, 'matread.tut', 'SAMPLE.MATREAD.b', stub_missing=True)
+    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+
+
 def test_utf_cache_changes_and_file_pointers(compiler):
     """addStubCacheChange fills CACHE.READ's records, setFilePointer hands
     the target an open file, endsWith matches a suffix."""

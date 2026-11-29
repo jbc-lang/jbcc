@@ -1,0 +1,12 @@
+TESTCASE SAMPLE.MATREAD_1
+* F.MATREAD reads a record into a matrix, and a stub matches an opened
+* file's variable by the F. name the test gives.
+    UTF.setTarget("SAMPLE.MATREAD")
+    UTF.setRecord("F.SAMPLE", "7", "ADA" : @FM : "LOVELACE")
+    STUB = UTF.addStub("SAMPLE.USE.FILE")
+    UTF.addStubParam(STUB, "F.SAMPLE", UTF.same())
+    UTF.addParam(RESULT)
+    UTF.runTest()
+    UTF.assertEquals(RESULT, "LOVELACE/RECORD NOT FOUND")
+    UTF.assertEquals(UTF.getNbInvocation(STUB), 1)
+END
