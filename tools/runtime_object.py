@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_SOURCE = ROOT / "src/jbcc/jbc.c"
 HEADER = "jbcc-runtime.h"
 OBJECT = "jbcc-runtime.o"
+PCH = "jbcc-runtime.h.pch"
 STATIC = b"static "
 RUNTIME_MACROS = re.compile(
     rb"^#define (?:jbc_run_exit_callbacks|jbc_terminate|"
@@ -128,7 +129,10 @@ def runtime_interface(source, declarations, names, only_named=False):
         if private:
             exports.add(start)
     header.extend(RUNTIME_MACROS.findall(source))
-    return b"\n".join(dict.fromkeys(header)) + b"\n", exports, hooks
+    # Guarded, so that a program may include it after its precompiled form.
+    body = b"\n".join(dict.fromkeys(header))
+    guarded = b"#ifndef JBCC_RUNTIME_H\n#define JBCC_RUNTIME_H\n" + body + b"\n#endif\n"
+    return guarded, exports, hooks
 
 
 def prepare(directory, source, flags, names, only_named=False):
@@ -159,6 +163,7 @@ def prepare(directory, source, flags, names, only_named=False):
     implementation = directory / "jbcc-runtime.c"
     implementation.write_bytes(source)
     subprocess.run(["cc", *flags, "-c", str(implementation), "-o", str(directory / OBJECT)], check=True)
+
     (directory / "hooks").write_text("\n".join(sorted(hooks)))
     full.unlink()
     return hooks
@@ -173,6 +178,35 @@ def thin_program(program, hooks):
             rb"^static ([^\n;{]*\b(?:" + names + rb")\()", rb"\1", program, flags=re.MULTILINE
         )
     return b'#include "' + HEADER.encode() + b'"\n' + program
+
+
+def precompile(directory, flags):
+    """Precompile HEADER where it stays, as the precompiled file records
+    its path; this saves parsing it, and the system headers it includes,
+    in every program (include_flags). Several processes may run it."""
+    directory = Path(directory)
+    if (directory / PCH).exists() or (directory / "no-pch").exists():
+        return
+    temporary = directory / f"{PCH}.{os.getpid()}.tmp"
+    built = subprocess.run(
+        ["cc", *flags, "-x", "c-header", str(directory / HEADER), "-o", str(temporary)],
+        capture_output=True,
+    )
+    if built.returncode:
+        temporary.unlink(missing_ok=True)
+        (directory / "no-pch").write_text("")
+    else:
+        os.replace(temporary, directory / PCH)
+
+
+def include_flags(directory):
+    """cc flags that find HEADER in directory, through its precompiled form
+    when prepare made one."""
+    directory = Path(directory)
+    flags = ["-I", str(directory)]
+    if (directory / PCH).exists():
+        flags += ["-include-pch", str(directory / PCH)]
+    return flags
 
 
 class RuntimeObjects:
@@ -220,6 +254,7 @@ class RuntimeObjects:
         if (target / "unusable").exists():
             self.built[features] = None
             return None
+        precompile(target, self.flags)
         hooks = set(filter(None, (target / "hooks").read_text().splitlines()))
         self.built[features] = (target, hooks)
         return self.built[features]
