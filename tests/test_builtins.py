@@ -135,8 +135,6 @@ def test_invalid_precision(compiler, fixture_name):
     'fixture_name, message_fixture',
     [
         pytest.param('main_1.b', 'locate-diagnostics.stderr', id='main-1'),
-        pytest.param('main_2.b', 'locate-diagnostics_2.stderr', id='main-2'),
-        pytest.param('main_3.b', 'locate-diagnostics_3.stderr', id='main-3'),
     ],
 )
 def test_locate_diagnostics(compiler, fixture_name, message_fixture):
@@ -150,6 +148,15 @@ def test_locate_diagnostics(compiler, fixture_name, message_fixture):
         ).encode()
         in run.stderr
     )
+
+
+def test_locate_starts_from_one(compiler):
+    # TAFC searches from 1 when the start is 0, and truncates 1.5
+    # (tests/tafc/locate-starts.b).
+    for fixture_name in ('main_2.b', 'main_3.b'):
+        main = ROOT / 'tests/programs/locate-diagnostics' / fixture_name
+        run = compiler.run_native(main)
+        assert (run.returncode, run.stdout) == (0, b'1\n')
 
 
 def test_locate_subvalue_start_diagnostics(compiler):
@@ -816,7 +823,6 @@ def test_mod_takes_text_as_zero(compiler, fixture_name, output):
     'fixture_name, message_fixture',
     [
         pytest.param('trim_1.b', 'trim-diagnostics.stderr', id='trim-1'),
-        pytest.param('trim_2.b', 'trim-diagnostics_2.stderr', id='trim-2'),
     ],
 )
 def test_trim_diagnostics(compiler, fixture_name, message_fixture):
@@ -830,6 +836,14 @@ def test_trim_diagnostics(compiler, fixture_name, message_fixture):
         ).encode()
         in run.stderr
     )
+
+
+def test_trim_takes_the_first_character(compiler):
+    # TAFC trims the first character of a longer string
+    # (tests/tafc/trim-string.b).
+    source = ROOT / 'tests/programs/trim-diagnostics/trim_2.b'
+    run = compiler.run_native(source)
+    assert (run.returncode, run.stdout) == (0, b'[ab][ab]\n')
 
 
 def test_find_diagnostics(compiler):

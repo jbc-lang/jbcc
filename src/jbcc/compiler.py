@@ -4796,7 +4796,7 @@ class Compiler:
             f"size_t {index} = jbc_matrix_{'read_' if reading else ''}index({rank}, {matrix.limits}, {len(subscripts)}, "
             f"(const char *[]){{{', '.join(subscripts)}}}, {self.location(token)});"
         )
-        return f"({matrix.base})[{index}]"
+        return f"(*jbc_element({matrix.base}, {index}))"
 
     def prefix_step(self, statement=False):
         operator = self.current

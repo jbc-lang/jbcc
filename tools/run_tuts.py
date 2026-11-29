@@ -277,6 +277,8 @@ def real_callees(callers, stubbed, root, directories, exclude, leaves=False):
             or name.casefold() in stubbed
             or routine.casefold() in stubbed
             or routine.upper() in DATA_ROUTINES
+            # TF.List's routines are placeholders: the runtime implements it.
+            or routine.upper().startswith("TF.LIST.")
             or routine in exclude
             or routine not in targets_by_name
         ):
@@ -443,6 +445,8 @@ def run_test(relative, *, root, directories, targets, aliases, timeout, keep):
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=timeout,
+                # Printer output (PRINTER ON, PRINT) goes to the work directory.
+                env={**os.environ, "JBCC_PRINT_DIR": str(work)},
             )
         except subprocess.TimeoutExpired as expired:
             output = (expired.stdout or b"") + (expired.stderr or b"")

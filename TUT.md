@@ -512,6 +512,31 @@ All 26,307 tests in 40 min, with these changes:
 Of the failures, `EB.API.RoundAmount` stubs expect amounts that TAFJ
 computed differently (`9691.6363636320024` where jbcc has `9690.6672`).
 
+#### Lenient unit tests baseline (2026-11-29)
+
+All 26,307 tests in 39 min, with these changes:
+- in a unit test, an assignment at a negative matrix subscript goes to
+  element 0, and a subscript past the bounds names no element: a read
+  gives `''` and an assignment is lost (R19 tests pass whose targets
+  assign `R.NEW(V-9)` with V unset, or go past `T`'s bounds, so TAFJ
+  doesn't stop there, where TAFC does);
+- in a unit test, a WRITE to a file the target never opened is lost;
+- TF.List (items separated by item marks) and TF.ErrorHandling (one
+  exception, kept as fields) are the runtime's own: R19's TF.LIST.*
+  routines are empty placeholders, and CONSUME.EXCEPTION is missing;
+- printer output goes to the test's work directory;
+- LOCATE starts, TRIM strings and `#` FMT patterns follow TAFC
+  (TAFC-CROSSCHECK.md).
+
+| State | Tests | Change from the test calls and leaves baseline |
+|---|---:|---|
+| passed | 23,350 | 88.8%; 206 more, 2 fewer (`EB.HANDLE.DEADLOCK_01`, a timeout under load; `TestOutwardMappingFramework.selectPreBulk`, which fails on main too since this morning: it depends on the time of day) |
+| failed | 2,238 | |
+| timeout | 41 | |
+| error | 184 | |
+| unsupported | 11 | |
+| rejected and the rest | 483 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

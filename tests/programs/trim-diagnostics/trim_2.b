@@ -1,1 +1,1 @@
-PRINT TRIM('abc', 'xx', 'A')
+PRINT '[' : TRIM('ab}}}', '}}', 'T') : '][' : TRIM('}}ab}}', '}x', 'B') : ']'

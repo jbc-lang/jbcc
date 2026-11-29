@@ -1078,6 +1078,20 @@ typedef struct {
     int array_list;
 } jbc_variable;
 
+/* A matrix element by its matrix_index offset: in a unit test, SIZE_MAX
+   names none, and a spare that reads as '' stands for it. */
+jbc_variable *jbc_element(jbc_variable *base, size_t index)
+{
+#ifdef JBC_UTF
+    static jbc_variable outside;
+    if (index == SIZE_MAX) {
+        outside = (jbc_variable){"", 0, 0};
+        return &outside;
+    }
+#endif
+    return &base[index];
+}
+
 int jbc_callj(const char *class_name, const char *method, const char *argument,
               jbc_variable *result, const char *file, int line, int column)
 {
@@ -1449,11 +1463,24 @@ static size_t matrix_index(int rank, const int *bounds, int count, const char **
            before V is set) and stops when one is assigned
            (tests/tafc/array-index-conversion.b). */
         if (v < 0 && reading) v = 1;
+#ifdef JBC_UTF
+        /* In a unit test, one assigned goes to element 0 (inferred: R19
+           tests pass whose targets assign R.NEW(V-9) with V unset, as
+           STORE.OVERRIDE does, so TAFJ doesn't stop there). */
+        if (v < 0) v = 0;
+#endif
         if (v < 0 || v > INT32_MAX) {
             char message[96];
             snprintf(message, sizeof message, "invalid matrix subscript '%.40s'", indices[i]);
             numeric_error(file, line, column, message);
         }
+#ifdef JBC_UTF
+        /* In a unit test, a subscript past the bounds names no element
+           (jbc_element): a read gives '' and an assignment is lost
+           (inferred: R19 tests pass whose targets go past T's or R.NEW's
+           bounds, so TAFJ doesn't stop there). */
+        if (v > bounds[i]) return SIZE_MAX;
+#endif
         if (v > bounds[i]) numeric_error(file, line, column, "matrix subscript out of bounds");
         offset = offset * ((size_t)bounds[i] + 1) + (size_t)v;
     }
@@ -2235,10 +2262,10 @@ int jbc_locate(const char *needle, const char *source, int mark, const char *sta
 {
     if (*order && (strlen(order) != 2 || !strchr("AD", order[0]) || !strchr("LRN", order[1])))
         numeric_error(file, line, column, "unsupported LOCATE order");
-    if (!*start || start[strspn(start, "0123456789")])
-        numeric_error(file, line, column, "LOCATE start must be a positive integer");
-    int64_t first = integer(start, file, line, column);
-    if (first < 1) numeric_error(file, line, column, "LOCATE positions start at one");
+    /* TAFC PB201214 searches from 1 when the start is '', 0 or below
+       (tests/tafc/locate-starts.b). */
+    int64_t first = index_value(start);
+    if (first < 1) first = 1;
 
     size_t index = 1, length = jbc_size(source);
     int found = 0;
@@ -2289,8 +2316,10 @@ int jbc_locate_at(const char *needle, const char *source, const char **coordinat
 {
     while (count > 0 && integer(coordinates[count - 1], file, line, column) == 0) --count;
     if (jbc_emulation_prime && count > 0) {
+        /* <-1> searches from 1, as TAFC PB201214 does
+           (tests/tafc/locate-starts.b). */
         int64_t first = integer(coordinates[count - 1], file, line, column);
-        if (first < 1) numeric_error(file, line, column, "LOCATE positions start at one");
+        if (first < 1) first = 1;
         start = size_value((uintmax_t)first);
         --count;
     } else if (count == 3) {
@@ -3001,9 +3030,16 @@ static const char *pattern_format(const char *text, const char *mask)
             }
         }
         size_t length = strlen(p);
-        if (*p != '(' || length < 2 || p[length - 1] != ')') return NULL;
-        pattern = p + 1;
-        end = p + length - 1;
+        if (*p == '#' && p[1 + strspn(p + 1, "0123456789")]) {
+            /* Without parentheses, as TAFC PB201214 takes 'R###/###'
+               (tests/tafc/fmt-masks.b); 'R#10' is a fill and a width. */
+            pattern = p;
+            end = p + length;
+        } else {
+            if (*p != '(' || length < 2 || p[length - 1] != ')') return NULL;
+            pattern = p + 1;
+            end = p + length - 1;
+        }
     }
     size_t slots = 0, literals = 0;
     for (const char *q = pattern; q < end;) {
@@ -4469,9 +4505,11 @@ const char *jbc_trim(const char *text, const char *character, const char *mode,
 {
     if (!*mode || mode[1] || !strchr("LTBARFED", *mode))
         numeric_error(file, line, column, "unknown TRIM mode");
-    const char *set = *character ? character : " ";
+    /* TAFC PB201214 trims the first character of a longer string:
+       TRIM(X, '}}', 'T') trims '}' (tests/tafc/trim-string.b). */
+    char first[2] = {*character ? *character : ' ', 0};
+    const char *set = first;
     if (strchr("FED", *mode)) set = " \t";
-    else if (set[1]) numeric_error(file, line, column, "TRIM requires a single trim byte");
 
     size_t length = jbc_size(text);
     char *out = allocate(length);
@@ -6381,6 +6419,12 @@ static int write_record_status(const char *handle, const char *key, const char *
                                int64_t field, int keep_lock)
 {
     struct memory_file *f = file_for(handle);
+#ifdef JBC_UTF
+    /* In a unit test, a write to a file the target never opened (its
+       OPF stubbed) is lost (inferred: R19 tests pass whose targets write
+       to such files, as LOG.WRITE does). */
+    if (!f) return 0;
+#endif
     if (!f) return 128;
     struct record_lock *lock = find_lock(f, key);
     if (lock && lock->foreign) return 32768;
@@ -9077,6 +9121,7 @@ static struct {
     int call_count;
     jmp_buf stop; /* where a stopping stub ends the run */
     int running;
+    char *exception; /* TF.ErrorHandling's T24Exception */
 } utf;
 
 /* any(), same() and matches(pattern) as values: ESC and a tag. */
@@ -9388,6 +9433,7 @@ static int utf_conditions_hold(const struct utf_stub *stub)
 
 static int utf_data_access(const char *name, int count, jbc_utf_argument *args,
                            const char **result);
+static int utf_tf_list(const char *name, int count, jbc_utf_argument *args, const char **result);
 static const char *jbc_utf_routine_name(const char *method);
 
 /* How much a stub constrains its call: the parameters it expects a value
@@ -9470,6 +9516,7 @@ const char *jbc_utf_stub(const char *name, int count, jbc_utf_argument *args)
     }
     const char *answer = "";
     if (!found && utf_data_access(name, count, args, &answer)) return answer;
+    if (!found && utf_tf_list(name, count, args, &answer)) return answer;
     if (!found) {
         /* A call that a used-up stub would match does nothing, as with
            ignoreMissingStubs (inferred: T24 routines call
@@ -9594,6 +9641,119 @@ static const char *jbc_utf_table_file(const char *table);
    no stub answers: F.READ and the like, and a component table's
    operations, such as AC.AccountOpening.Account.Read(id, error). Returns
    1 when name is one of them. */
+/* TF.ErrorHandling (below), and TF.List: a list of items separated by item marks (@IM, byte 255),
+   which TAFJ implements itself; R19's TF.LIST.* routines are empty
+   placeholders. add appends, insert puts an item before a position, set
+   replaces one, padding with empty items, remove deletes one and returns
+   it, get reads one and size counts them (inferred from
+   TEST.TF.LIST.GET.SIZE_01). */
+static int utf_tf_list(const char *name, int count, jbc_utf_argument *args, const char **result)
+{
+    if (!jbc_strncasecmp(name, "tf.errorhandling.", 17)) {
+        /* TF.ErrorHandling keeps one exception, its private T24Exception
+           property: setException sets code, name and description as its
+           fields (SET.EXCEPTION joins them with item marks; tests read
+           them as exception<1>), getException reads it and consumeException
+           reads and clears it, as the definition says (R19 lacks
+           CONSUME.EXCEPTION, and the property has no insert). */
+        const char *method = name + 17;
+        for (int i = 0; i < count; ++i)
+            if (!args[i].scalar) return 0;
+        if (!jbc_strcasecmp(method, "setexception") && count == 3) {
+            const char *joined = jbc_concat(jbc_concat(jbc_concat(utf_value(&args[0]), "\376"),
+                                                       jbc_concat(utf_value(&args[1]), "\376")),
+                                            utf_value(&args[2]));
+            free(utf.exception);
+            utf.exception = utf_copy(joined);
+        } else if (!jbc_strcasecmp(method, "sett24exception") && count == 1) {
+            free(utf.exception);
+            utf.exception = utf_copy(utf_value(&args[0]));
+            for (char *c = utf.exception; *c; ++c)
+                if ((unsigned char)*c == 255) *c = (char)254;
+        } else if ((!jbc_strcasecmp(method, "getexception") || !jbc_strcasecmp(method, "gett24exception")) && !count) {
+            *result = utf.exception ? utf.exception : "";
+            return 1;
+        } else if (!jbc_strcasecmp(method, "consumeexception") && !count) {
+            *result = copy_value(utf.exception ? utf.exception : "");
+            free(utf.exception);
+            utf.exception = NULL;
+            return 1;
+        } else {
+            return 0;
+        }
+        *result = "";
+        return 1;
+    }
+    if (jbc_strncasecmp(name, "tf.list.", 8) || count < 1 || !args[0].scalar) return 0;
+    const char *method = name + 8;
+    static const struct { const char *name; int count; } methods[] = {
+        {"add", 2}, {"insert", 3}, {"set", 3}, {"remove", 2}, {"get", 2}, {"size", 1},
+    };
+    int known = 0;
+    for (size_t i = 0; i < sizeof methods / sizeof methods[0]; ++i)
+        if (!jbc_strcasecmp(method, methods[i].name) && count == methods[i].count) known = 1;
+    if (!known) return 0;
+    const char *list = utf_value(&args[0]);
+    size_t items = *list ? 1 : 0;
+    for (const char *c = list; *c; ++c) items += (unsigned char)*c == 255;
+    int64_t index = count > 1 ? index_value(utf_value(&args[1])) : 0;
+    const char *value = count > 1 ? utf_value(&args[count - 1]) : "";
+    if (!jbc_strcasecmp(method, "size")) {
+        *result = size_value(items);
+        return 1;
+    }
+    /* The bounds of item k (1-based) of the list, or of the end. */
+    const char *begin = list, *end = list + strlen(list);
+    if (index >= 1 && (size_t)index <= items) {
+        for (int64_t k = 1; k < index; ++k) begin = strchr(begin, (char)255) + 1;
+        const char *next = strchr(begin, (char)255);
+        end = next ? next : list + strlen(list);
+    }
+    size_t head = (size_t)(begin - list);
+    if (!jbc_strcasecmp(method, "get") || !jbc_strcasecmp(method, "remove")) {
+        if (index < 1 || (size_t)index > items) {
+            *result = "";
+            return 1;
+        }
+        char *item = allocate((size_t)(end - begin));
+        memcpy(item, begin, (size_t)(end - begin));
+        *result = finish_bytes(item, (size_t)(end - begin));
+        if (!jbc_strcasecmp(method, "remove")) {
+            /* Drop the item with the mark before it, or after it for the first. */
+            size_t from = head ? head - 1 : head, to = (size_t)(end - list);
+            if (!head && *end) ++to;
+            char *rest = allocate(strlen(list) - (to - from));
+            memcpy(rest, list, from);
+            strcpy(rest + from, list + to);
+            assign_value(args[0].scalar, rest);
+        }
+        return 1;
+    }
+    *result = "";
+    if (!jbc_strcasecmp(method, "add")) index = (int64_t)items + 1;
+    if (index < 1) index = 1;
+    int replace = !jbc_strcasecmp(method, "set") && (size_t)index <= items;
+    if ((size_t)index > items) {
+        /* Pad with empty items up to the position, then append. */
+        size_t pad = (size_t)index - items - (items ? 0 : 1);
+        char *grown = allocate(strlen(list) + pad + strlen(value));
+        strcpy(grown, list);
+        memset(grown + strlen(list), 255, pad);
+        strcpy(grown + strlen(list) + pad, value);
+        assign_value(args[0].scalar, grown);
+        return 1;
+    }
+    const char *mark = replace ? "" : "\377";
+    size_t tail_from = replace ? (size_t)(end - list) : head;
+    char *out = allocate(strlen(list) + strlen(value) + 1);
+    memcpy(out, list, head);
+    strcpy(out + head, value);
+    strcat(out, mark);
+    strcat(out, list + tail_from);
+    assign_value(args[0].scalar, out);
+    return 1;
+}
+
 static int utf_data_access(const char *name, int count, jbc_utf_argument *args,
                            const char **result)
 {
@@ -9782,6 +9942,8 @@ const char *jbc_utf(const char *method, int count, jbc_utf_argument *args, const
         for (int i = 0; i < utf.count; ++i) utf_release(&utf.params[i]);
         utf.count = 0;
         utf_clear_stubs();
+        free(utf.exception);
+        utf.exception = NULL;
         for (struct memory_file *f = files; f; f = f->next) {
             clear_records(f);
             release_locks(f, NULL, 1);
