@@ -10019,7 +10019,9 @@ static int utf_data_access(const char *name, int count, jbc_utf_argument *args,
     size_t length = strlen(operation);
     if (length > 3 && !jbc_strcasecmp(operation + length - 3, "nau")) suffix = "$NAU";
     if (length > 3 && !jbc_strcasecmp(operation + length - 3, "his")) suffix = "$HIS";
-    snprintf(file, sizeof file, "%s%s", bound, suffix);
+    /* As F.<file>, so that utf_file drops only the F. and not a part of
+       the name that looks like a company prefix, as FILE. of FILE.CONTROL. */
+    snprintf(file, sizeof file, "F.%s%s", bound, suffix);
     for (int j = 0; j < count; ++j)
         if (!args[j].scalar) return 0;
     if (!jbc_strcasecmp(operation, "read") || !jbc_strcasecmp(operation, "cacheread") ||

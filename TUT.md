@@ -643,6 +643,24 @@ and STATUS of a file never opened doing nothing or taking ELSE.
 | unsupported | 11 | |
 | rejected and the rest | 477 | |
 
+#### Undeclared tables baseline (2026-11-29)
+
+All 26,307 tests in 31 min (unit cache cold after a runner change). A
+component table that the definitions don't declare, as
+EB.SystemTables's FileControl, now reads and writes the T24 file whose
+I_F insert its name spells (FILE.CONTROL); before, such a read found no
+record and targets stopped in FATAL.ERROR or took their error paths. A
+table file whose name starts like a company prefix (FILE.) keeps it.
+
+| State | Tests | Change from the SHA-256 and file leniency baseline |
+|---|---:|---|
+| passed | 23,665 | 90.0%; 213 more, 1 fewer (`EB.HANDLE.DEADLOCK_01`, a timeout under load) |
+| failed | 2,068 | |
+| timeout | 29 | |
+| error | 57 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table

@@ -42,7 +42,7 @@
   negative or out-of-bounds matrix subscript names no stored element, a
   WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
   are the runtime's own, and a matrix used before its DIM runs is
-  allocated, and a stub's condition takes a matcher. 23,453 of the 26,307
+  allocated, and a stub's condition takes a matcher. 23,665 of the 26,307
   tests pass.
 
 ### Changed
@@ -52,6 +52,10 @@
   TAFC PB201214 does, where jbcc stopped (TAFC-CROSSCHECK.md), and so do
   LOCALTIME of `''` and FMT masks of width 0. In a unit test, a DELETE,
   CLOSE or STATUS of a file never opened does nothing or takes ELSE.
+- A component table that the definitions don't declare, as
+  EB.SystemTables's FileControl, reads and writes the T24 file its name
+  spells (FILE.CONTROL, from the I_F.FILE.CONTROL insert), and a table
+  file whose name starts like a company prefix (FILE.) keeps it.
 
 - The runtime's collector waits for a buffer per eight matrix elements and
   then checks pending values against a hash of the values matrices and

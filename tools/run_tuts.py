@@ -144,6 +144,7 @@ unit_cache = OrderedDict()
 CACHE_SIZE = 3000
 synthesized = None
 disk_cache = None  # (directory, version) of the translated units on disk
+insert_files = {}  # FILE.CONTROL by filecontrol, from the I_F inserts
 runtime_objects = None  # runtime_object.RuntimeObjects, when cc is Clang
 C_FLAGS = ["-std=c99", "-w"]
 # A test's body is one C function, with a slot for each temporary, and
@@ -163,9 +164,11 @@ def larger_stack():
 
 def initialize_worker(
     include_index, members, accessors, table_files, method_routines, routine_paths, unit_cache_setting,
-    runtime_directory,
+    runtime_directory, files_by_name,
 ):
     global properties, tables, methods, synthesized, targets_by_name, disk_cache, runtime_objects
+    global insert_files
+    insert_files = files_by_name
     check_corpus.initialize_worker(include_index, members)
     properties, tables, methods = accessors, table_files, method_routines
     targets_by_name = routine_paths
@@ -331,6 +334,9 @@ PROPERTY_CHANGE = re.compile(
 )
 
 
+# Component table operations the UTF runtime answers from the records.
+TABLE_OPERATIONS = {"read", "cacheread", "readnau", "readhis", "readu", "write", "delete"}
+
 # Routines the UTF runtime answers from the test's records (utf_data_access).
 DATA_ROUTINES = {"F.READ", "F.READU", "CACHE.READ", "F.WRITE", "F.DELETE", "OPF", "F.RELEASE"}
 STUB_NAME = re.compile(rb"""UTF\.add(?:EasyQA)?Stub\(\s*(["'])([^"']+)\1""", re.I)
@@ -477,11 +483,21 @@ def build(path, target_path, root, directories, aliases, real):
         for component, member in (name.rsplit(".", 1) for name in called if "." in name)
         if member.startswith("table") and len(member) > 5
     )
+    bound = {table: tables[table] for table in used if table in tables}
+    # A table the definitions don't declare, as EB.SystemTables's
+    # FileControl, is the T24 file whose I_F insert its name spells:
+    # FILE.CONTROL (I_F.FILE.CONTROL).
+    for name in called:
+        parts = name.casefold().split(".")
+        if len(parts) >= 4 and parts[-1] in TABLE_OPERATIONS:
+            table = ".".join(parts[:-1])
+            if table not in tables and parts[-2] in insert_files:
+                bound.setdefault(table, insert_files[parts[-2]])
     source, libraries = COMPILER.link_units(
         units,
         utf_aliases=aliases,
         stub_missing=True,
-        utf_tables={table: tables[table] for table in used if table in tables},
+        utf_tables=bound,
         utf_routines={name: methods[name] for name in called if name in methods},
     )
     return source, libraries, real_count > 0
@@ -672,6 +688,12 @@ def main():
             options.t24_catalog.stat().st_mtime_ns,
         )
         unit_cache_setting = (options.unit_cache.resolve(), cache_version(settings))
+    # T24 files by their names without dots, from the I_F.<file> inserts.
+    files_by_name = {
+        path.name[4:].replace(".", "").casefold(): path.name[4:]
+        for path in root.rglob("I_F.*")
+        if path.is_file()
+    }
     runtime_directory = None
     if not options.no_runtime_object and runtime_object.clang_available():
         runtime_directory = Path(__file__).resolve().parents[1] / ".cache/tut-runtime"
@@ -693,7 +715,7 @@ def main():
         initializer=initialize_worker,
         initargs=(
             include_index, members, accessors, table_files, method_routines, targets, unit_cache_setting,
-            runtime_directory,
+            runtime_directory, files_by_name,
         ),
     ) as pool:
         for batch in pool.map(partial(run_batch, run), batches(tests)):
