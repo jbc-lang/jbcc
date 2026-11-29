@@ -22,7 +22,9 @@ class NativeCompiler:
         self.runtime = runtime
         self.c = work / 'generated.c'
 
-    def run_native(self, *sources, options=(), env=None, cwd=None, stdin=None):
+    def run_native(
+        self, *sources, options=(), env=None, cwd=None, stdin=None, args=()
+    ):
         subprocess.run([CLI, *options, *sources, '-o', self.c], check=True)
         binary = self.work / 'program'
         inputs = (
@@ -32,7 +34,7 @@ class NativeCompiler:
             ['cc', *C_FLAGS, *inputs, '-lm', '-o', binary], check=True
         )
         return subprocess.run(
-            [binary],
+            [binary, *args],
             input=stdin,
             capture_output=True,
             timeout=5,
