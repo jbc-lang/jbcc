@@ -4290,7 +4290,7 @@ class Compiler:
                 f"(jbc_utf_argument[]){{{', '.join(stub_args)}}}" if stub_args else "NULL"
             )
             return self.temporary(
-                f"jbc_utf_stub({c_string(target.word)}, {len(stub_args)}, {vector})"
+                f"jbc_utf_c_function({c_string(target.word)}, {len(stub_args)}, {vector})"
             )
         reason = c_string(
             f"C function '{target.word}' requires the jBASE C runtime"
@@ -4780,10 +4780,15 @@ class Compiler:
         self.expect(')')
         if matrix.shape is None:
             self.emit(
-                f'if ({rank} != {len(subscripts)}) numeric_error({self.location(token)}, '
+                f'if ({rank} < {len(subscripts)}) numeric_error({self.location(token)}, '
                 '"wrong number of MAT parameter subscripts");'
             )
-        elif len(subscripts) != rank and matrix.common_block is None:
+        elif matrix.common_block is not None:
+            self.emit(
+                f'if ({rank} != {len(subscripts)}) numeric_error({self.location(token)}, '
+                '"COMMON matrix subscript count is unsupported");'
+            )
+        elif len(subscripts) != rank:
             self.error(f"expected {rank} subscripts for '{token.word}'", token)
         index = f"index_{self.temporaries}"
         self.temporaries += 1
@@ -6216,19 +6221,21 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
         if not unit.routine:
             continue
         kinds = tuple(unit.formals.values())
+        # A scalar parameter for a MAT formal gives the routine a matrix of
+        # its fields (jbc_utf_scalar_matrix).
         fits = " && ".join(
             [f"count <= {len(kinds)}"]
             + [
-                f"(count <= {i} || {'!' if matrix else ''}params[{i}].scalar)"
+                f"(count <= {i} || params[{i}].scalar)"
                 for i, matrix in enumerate(kinds)
+                if not matrix
             ]
         )
         args = [
-            f"(count > {i} ? params[{i}].matrix : (jbc_matrix){{0}})"
-            if matrix
-            else f"(count > {i} ? params[{i}].scalar : &spare[{i}])"
+            f"matrices[{i}]" if matrix else f"(count > {i} ? params[{i}].scalar : &spare[{i}])"
             for i, matrix in enumerate(kinds)
         ]
+        loose = [i for i, matrix in enumerate(kinds) if matrix]
         if unit.is_function:
             args.insert(0, "result")
         names = [unit.routine.word] + sorted(
@@ -6251,7 +6258,21 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
                     if any(not matrix for matrix in kinds)
                     else []
                 ),
+                *(
+                    [f"        jbc_matrix matrices[{len(kinds)}] = {{{{0}}}};"]
+                    + [
+                        f"        if (count > {i}) matrices[{i}] = params[{i}].scalar"
+                        f" ? jbc_utf_scalar_matrix(params[{i}].scalar) : params[{i}].matrix;"
+                        for i in loose
+                    ]
+                    if loose
+                    else []
+                ),
                 f"        {routine_symbol(unit.routine.word)}({', '.join(args)});",
+                *(
+                    f"        if (count > {i} && params[{i}].scalar) jbc_utf_scalar_back(params[{i}].scalar, matrices[{i}]);"
+                    for i in loose
+                ),
                 "        return 1;",
                 "    }",
             ]

@@ -72,7 +72,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 76 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 85 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -398,6 +398,15 @@ Done for section 3 (2026-11-27):
   (`tests/tafc/matrix-text-subscript.b`). TAFC warns, and from the second
   such subscript in a program reports ARRAY_SUBS, on a read too; jbcc
   takes each as 0. jbcc stopped with "invalid matrix subscript".
+- A dynamic-array position below -1 appends, as -1 does: `Y<-2> = 'c'`,
+  `Y<1,-3> = 'd'` and `INS 'g' BEFORE Y<-2>` add a field or value at the
+  end, and `DEL Y<-2>` does nothing (`tests/tafc/negative-array-index.b`);
+  jbcc stopped with "expected an integer dynamic-array index".
+- A MAT parameter read or assigned with fewer subscripts than the
+  caller's matrix has takes the missing ones as 1: `X(2)` of a caller's
+  `A(3,2)` is `A(2,1)` (`tests/tafc/mat-param-rank.b`); jbcc stopped with
+  "wrong number of MAT parameter subscripts". A local matrix read that way
+  fails to compile in TAFC, as in jbcc.
 - FMT masks from T24 code (`tests/tafc/fmt-masks.b`): a width before the
   justification of a numeric mask (`'16R2,'` pads as `'R2,#16'`), the
   precision after the separator (`'25R,2'`), text justified in the width,

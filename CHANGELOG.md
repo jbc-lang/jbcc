@@ -28,10 +28,18 @@
   whole. `addStubCacheChange`, `setFilePointer`, `lockRecord`, `endsWith`
   and `addStubCommonChange` with a quoted name are supported. A routine
   the test does not stub runs as itself, three calls deep, unless the test
-  calls `ignoreMissingStubs`. 22,895 of the
-  26,307 tests pass.
+  calls `ignoreMissingStubs`, and so do the routines the test itself
+  calls and, past that depth, routines that call nothing. A scalar for
+  the target's MAT parameter is a matrix of its fields, a call that a
+  used-up stub would match does nothing, and a DEFC function the test
+  doesn't stub, such as `Logger`, does nothing. 23,146 of the 26,307
+  tests pass.
 
 ### Changed
+
+- A dynamic-array position below -1 appends, and a MAT parameter read
+  with fewer subscripts than its matrix has takes the missing ones as 1,
+  as in TAFC PB201214.
 
 - R19 component constants take bare text values (`= ALL.IDS`) and dotted
   names (`FileDataObject.messageFormat`), and a domain class's fields are
