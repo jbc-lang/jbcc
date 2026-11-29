@@ -1290,6 +1290,7 @@ class Compiler:
         self.uses_execute = False
         self.uses_putenv = False
         self.uses_regexp = False
+        self.uses_xml = False
         self.uses_host_info = False
         self.uses_cache = False
         self.uses_chdir = False
@@ -4329,6 +4330,8 @@ class Compiler:
         self.expect(')')
         self.record_api_call(opening, 2 if status == 'NULL' else 3)
         reason = c_string(f"{opening.word} requires an XML backend")
+        if opening.word != 'DYNTOXMLEXT':
+            self.uses_xml = True
         return self.temporary(
             f"jbc_xml_transform({value}, {stylesheet}, {status}, {reason}, {self.location(opening)})"
         )
@@ -6640,6 +6643,8 @@ def runtime_features(units):
         flags.append("#define JBC_PUTENV 1")
     if any(unit.uses_regexp for unit in units):
         flags.append("#define JBC_REGEXP 1")
+    if any(getattr(unit, "uses_xml", False) for unit in units):
+        flags.append("#define JBC_XML 1")
     if any(unit.uses_cache for unit in units):
         flags.append("#define JBC_CACHE 1")
     if any(unit.uses_host_info for unit in units):

@@ -4,6 +4,10 @@
 
 ### Added
 
+- DYNTOXML, XMLTODYN and XMLTOXML, with or without an XSLT stylesheet,
+  as TAFC PB201214 gives them. jbcc loads libxml2 and libxslt when a
+  program first transforms; DYNTOXMLEXT still requires a backend.
+
 - T24 unit tests (`*.tut`) translate: `TESTCASE name` heads a program, and
   `UTF.method(...)` calls take scalars by reference and whole matrices.
   `tools/check_corpus.py --t24-tests` scans them (TUT.md).
@@ -36,7 +40,7 @@
   negative or out-of-bounds matrix subscript names no stored element, a
   WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
   are the runtime's own, and a matrix used before its DIM runs is
-  allocated, and a stub's condition takes a matcher. 23,419 of the 26,307
+  allocated, and a stub's condition takes a matcher. 23,429 of the 26,307
   tests pass.
 
 ### Changed
