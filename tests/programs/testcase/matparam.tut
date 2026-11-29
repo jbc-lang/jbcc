@@ -1,0 +1,14 @@
+TESTCASE SAMPLE.MATPARAM_1
+* A scalar for the target's MAT parameter is a matrix of its fields,
+* which the scalar takes back after the run. A call that a used-up stub
+* would match does nothing.
+    UTF.setTarget("SAMPLE.MATPARAM")
+    STUB = UTF.addStub("SAMPLE.STORE.ERROR")
+    RECORD = "one" : @FM : "two"
+    UTF.addParam(RECORD)
+    UTF.addParam(RESULT)
+    UTF.runTest()
+    UTF.assertEquals(RESULT, "two")
+    UTF.assertEquals(RECORD, "one" : @FM : "TWO" : @FM : "x")
+    UTF.assertEquals(UTF.getNbInvocation(STUB), 1)
+END

@@ -11,6 +11,116 @@ test shows a construct jbcc gets wrong, write a small independent snippet
 for jbcc's own tests and note which corpus file showed it (the corpus's
 AGENTS.md).
 
+## Status: parked (2026-11-29)
+
+The R19 unit tests are parked. The work met its purpose, finding where
+jbcc departs from TAFC in real T24 code, and further pass-rate gains would
+rest on guesses about TAFJ, which has no sources here, rather than on TAFC.
+jbcc's priority is a solid pre-component jBC compiler whose reference is
+the binary TAFC PB201214 in the jbc-internals Docker image; the corpus is
+used for best effort only.
+
+### Baseline
+
+`just tut` on 2026-11-29 (#98), 8 workers, 18 min with warm caches:
+
+| State | Tests |
+|---|---:|
+| passed | 23,901 (90.9%) |
+| failed | 1,849 |
+| rejected | 449 |
+| error | 57 |
+| timeout | 27 |
+| unsupported | 11 |
+| target missing, no target, unlinked | 13 |
+
+The report is kept outside the repository, as it names corpus files:
+`.cache/tut-reports/2026-11-29-baseline.json`.
+
+### As a regression check
+
+Run the tests after runtime or compiler changes, or before a release, and
+compare with the baseline; the comparison fails when a test that passed no
+longer does:
+
+```sh
+just tut /tmp/tut.json
+just tut-compare .cache/tut-reports/2026-11-29-baseline.json /tmp/tut.json
+```
+
+Known to vary: `EB.HANDLE.DEADLOCK_01` times out under load and passes
+alone; `TestRScheckCutOffTime` and `TestOutwardMappingFramework.selectPreBulk`
+depend on the date or the time of day.
+
+### What the work changed, and where it lives
+
+- jbcc's compiler and runtime follow TAFC wherever the tests showed a gap,
+  each with a probe recorded against the Docker TAFC: TAFC-CROSSCHECK.md
+  section 3 lists them, and CHANGELOG.md's "Behaviour changes" names the
+  five that change the output of programs that ran before.
+- The UTF runtime (`#ifdef JBC_UTF` in `src/jbcc/jbc.c`) and the runner
+  (`tools/run_tuts.py`) hold everything inferred from how the tests use
+  TAFJ's UTF framework. Ordinary programs never see it. Inferred, not
+  verified:
+  - stub choice (most specific, then newest; used once unless
+    repeatable), a call that a used-up stub would match doing nothing,
+    conditions that take matchers, a stub's `''` taking a record when no
+    stub matches exactly, and a stubbed read with no value of its own
+    answering from the records;
+  - data-access routines (F.READ, F.MATREAD, CACHE.READ, F.WRITE, OPF,
+    component table reads, including tables the definitions leave out,
+    through their I_F inserts) answering from the test's records; a stub
+    matching an opened file by its F. name;
+  - the routines a test doesn't stub running as themselves, three calls
+    deep, plus routines that call nothing, unless the test calls
+    ignoreMissingStubs; component methods through generated wrappers;
+  - TF.List and TF.ErrorHandling run by the runtime; a DEFC function
+    without a stub doing nothing; a scalar for a MAT parameter becoming a
+    matrix of its fields;
+  - leniency TAFC lacks: a negative or out-of-bounds matrix subscript, a
+    WRITE, DELETE, CLOSE or STATUS of a file never opened, and a matrix
+    used before its DIM run on without stopping.
+
+### What is left, and why it is out of scope
+
+- Failed assertions (1,849): mostly logic that diverges inside a target,
+  one test at a time. Clusters seen: TAFJ's arithmetic precision (about
+  31 tests expect 10 to 14 decimals where TAFC's PRECISION 4 gives 4; no
+  single rule fits), and about 170 assertions on error messages that
+  diverge both ways.
+- Calls no stub answers (about 445): 242 where the stub's parameters
+  differ from what the target passes; 119 to methods with no jBC routine,
+  Java services under TAFJ; 26 to routines deeper than three calls, where
+  a deeper search adds timeouts.
+- Errors (57): CALLJ, transactions, calendar conversions, FMT masks whose
+  TAFC results follow no rule found (`'R2,2'`, `'1-2'`), IOCTL commands.
+- Timeouts (27): T24's interactive template loops waiting for input.
+- Rejected (449): mostly syntax TAFC rejects too (a string followed by
+  `@VM` or `FM` without `:`, text after the final END), inserts the
+  extract lacks, and component names the definitions don't declare.
+
+### Picking it up again
+
+- Inputs: the extract and catalog at `../t24-extract`
+  (`201809-R19`, `catalog.sqlite`); `.cache/PB201214/include` (`just
+  tafc-headers`); `.cache/domain-inserts/201809-R19` (the corpus
+  checker). TAFC's XML library needs `libcurl.so.4`, which the probe image
+  lacks; add Debian's `libcurl4` to probe DYNTOXML and its kin.
+- Caches under `.cache/`: `tut-units` (translated units), `tut-runtime`
+  (runtime objects and PCHs), `tut-objects` (routine objects). A compiler
+  change empties `tut-units`; the others survive when the C they hold is
+  unchanged.
+- Debugging: `JBCC_UTF_TRACE=1` traces every stub call and why the other
+  stubs don't answer; `--keep-logs DIR` keeps each test's output;
+  `JBCC_TUT_REAL_DEPTH` and `JBCC_TUT_REAL_LIMIT` bound the real routines.
+  For a hang, build the test's C and sample the running program with
+  macOS `sample`, killing that program itself, not its shell.
+- The method that worked: cluster the failures by the expected and
+  actual values that differ (from the report and the traces), try a fix
+  on the failing tests and on every 8th test for losses, batch a few
+  fixes, and gate them with one full run and `just tut-compare`. Prefer a
+  TAFC probe to an inference, and keep inferences behind `JBC_UTF`.
+
 ## What the corpus holds (2026-11-27)
 
 - **26,307 tests**, all in R19. 25,877 are under `<Module>/<Component>/Test/UnitTests/`, and 430 are in flat folders. R07, R10 and R13 have none.
@@ -57,7 +167,7 @@ AGENTS.md).
 | `setTarget(name)` | 26,313 | the routine under test |
 | `getNbInvocation(stub)` | 21,142 | how often a stub was called |
 | `setParam` | 15,052 | replaces a parameter (inferred) |
-| `ignoreMissingStubs` | 8,635 | lets the target call routines that are not stubbed. So without it, an unstubbed call is a failure (inferred). |
+| `ignoreMissingStubs` | 8,635 | makes a call to a routine that is not stubbed do nothing; without it the routine runs (inferred, step 4). |
 | `getRecord(file, key)` | 4,484 | reads a record back after the run |
 | `addStubPropertyChange`, `addStubCommonChange`, `addStubCacheChange` | 6,448 | a stub that also changes a property, a COMMON variable or the cache |
 | `assertContains`, `assertTrue`, `assertFalse`, `assertNotEquals`, `matches`, `contains` | about 9,000 | further checks |
@@ -146,6 +256,35 @@ statement forms are the only ones to look at later.
     missing, rejected, unlinked (with the first routine missing),
     not built, passed, failed (with the check), unsupported, not run,
     error (a runtime stop), crashed or timeout.
+  - keeps work between tests and runs, under `.cache/`:
+    - `tut-units/`: each translated unit (or the diagnostic rejecting
+      it), keyed on its source, the run's settings and the sources of
+      jbcc's compiler and these tools; `--no-unit-cache` turns it off;
+    - `tut-runtime/`: the runtime compiled once for each set of feature
+      macros, with a header (`tools/runtime_object.py`, as the native
+      tests do), so that cc compiles only each program's own part; a
+      program that fails to build that way is built whole, so the
+      runtime object never decides a result; `--no-runtime-object` turns
+      it off;
+    - `tut-objects/`: each linked routine compiled once into an object,
+      keyed on its C and the runtime header, and shared by every test that
+      links it; a test compiles only its own part (prototypes, the test and
+      its stubs). A routine that can't be compiled apart, or a program that
+      fails to link that way, is built whole, so objects never decide a
+      result; `--no-unit-objects` turns it off. The full corpus fills it
+      with about 1.5 GB. All 26,307 tests then run in 23 min with empty
+      caches and 18 min with them filled, down from 29, every test in the
+      same state;
+    - each worker takes batches of up to 48 tests from one module
+      directory, so the routines they link stay in its memory;
+    - a program with the routines the test doesn't stub is built once,
+      and built again with them stubbed only when that fails (there is no
+      separate syntax check).
+
+    On every 8th test (3,289), 8 workers: 305 s before, 265 s with
+    empty caches, 191 s with them filled, with the same results. All
+    26,307 tests with mostly empty caches: 29 min, down from 39, with the
+    same results (`EB.HANDLE.DEADLOCK_01`, a timeout under load, passed).
 
 Inferred behaviour, to revisit as more tests run:
 
@@ -201,9 +340,20 @@ and its own helpers.
       COMMON variable or matrix element. They include `I_COMMON` and
       `I_EQUATE` first, as T24 routines do; other inserts size their
       matrices with `I_COMMON`'s `EQU C$SYSDIM TO 500`.
-- [ ] Settle how `ignoreMissingStubs` behaves. Now an unstubbed call does
-      nothing; the other reading, running the real routine, needs
-      transitive linking for those calls only.
+- [x] A routine the test does not stub runs as itself, unless the test
+      calls `ignoreMissingStubs`, under which an unstubbed call does
+      nothing (inferred: 789 tests failed at a call to a routine they
+      never stub, which TAFJ must have run). `tools/run_tuts.py` links the
+      routines the target calls that the test doesn't stub, and theirs,
+      three levels deep; a component method runs its routine through a
+      generated wrapper, and a stub named after either stands for both.
+      The calls below that level, and data-access routines such as
+      `F.READ`, still go to the stubs and records. A test that names a
+      stub with a variable, or whose routines don't link together (a
+      COMMON layout, a name clash), is built without them. Of the 1,077
+      tests failing at an unstubbed call, 1 level passes 300, 2 pass 364,
+      3 pass 382, 4 pass 379, and no limit passes 276: deeper code needs
+      more of T24's environment.
 
 ### 5. Stubs
 
@@ -218,7 +368,8 @@ and its own helpers.
       the one with the most expected values and conditions that aren't
       `any()`; of equally specific ones, the newest. A call no stub
       matches fails the test with the call and its arguments, unless
-      `ignoreMissingStubs`. Evidence: `AA.ACCOUNT.SETTLE.SUSP_2` defines
+      `ignoreMissingStubs` (a call to a routine the test never stubs runs
+      the routine instead, step 4). Evidence: `AA.ACCOUNT.SETTLE.SUSP_2` defines
       two equally specific stubs and expects the second to answer;
       `EB.USER.ROLES.VALIDATE_005` defines a stub with two conditions and
       then a general one, and expects the first. Taking the first match
@@ -256,10 +407,39 @@ and its own helpers.
 - [x] A stub may name the routine that implements a component method:
       `addStub("OPF")` answers the target's `EB.DataAccess.Opf(...)`, through
       the catalog's method table.
+- [x] The method table also takes the 4,693 `module method` definitions
+      that the catalog leaves out, read from the `.component` files, so
+      `addStub("TPSGUIFrameworkService.validate")` answers
+      `PP.TPSGUIFramework.validate(...)`.
+- [x] A MAT argument reads as its elements joined with field marks, so
+      `addStubParam(STUB, '', ...)` matches an empty matrix, as tests give
+      for `EB.READ.PARAMETER`'s `MAT DIM.PARAM.REC` (65 tests); a stub's
+      value fills the matrix.
+- [x] `CALL @methodName` to a routine the program lacks answers from the
+      stubs, as tests stub the API names they put in records (`ack.api`).
+- [x] `addStubPropertyChange` and `addStubPropertyCondition` on a
+      matrix-backed property such as `RNew` set or read it whole, through
+      `setDynArrayToRNew` and `getDynArrayFromRNew`.
+- [x] Component constants with bare text values (`DasAllIds = ALL.IDS`,
+      which tests expect as `"ALL.IDS"`) and dotted names
+      (`FileDataObject.messageFormat = 10`, also without the bound EQU:
+      `PaymentResponse.returnCode = 1`), and the fields of domain
+      classes as their positions: `PP.LocalClearingService.ClrRequest.companyID`
+      is 1, the first field of `LocalClearingDomain`'s `ClrRequest`. Tests
+      expect the records built from them (`BNK^USACH^USD`).
 - [x] A DEFC function the runtime lacks, such as T24's `Logger`, answers
       from the stubs in a unit test build (`stub_c_functions`).
-- [ ] `addStubCacheChange` (50 tests), `setFilePointer` (25),
-      `lockRecord`, and `addStubCommonChange` given a name in quotes.
+- [x] `addStubCacheChange(stub, "StaticCache_F.NAME", id, record)` stores
+      the record that `CACHE.READ` returns once the stub answers; the
+      `FileOpen` and `FileType` caches hold handles and are ignored.
+      `setFilePointer(F.NAME, "F.NAME")` gives the variable a handle to that
+      file's records. `lockRecord` does nothing. `endsWith` matches a
+      suffix. `addStubCommonChange(stub, "Etext", value)` changes the
+      EB.SystemTables property the name gives, its words joined (`R.NEW`
+      is `RNew`); a value that names no variable (a setter's result,
+      `UTF.any()`) changes nothing (all inferred). Of the 203 tests that
+      used them, 164 pass; 9 still call misspelt methods
+      (`assertEqauls`, `addStubParma`), `mockSYSTEM` or `removeStub`.
 - [x] `JBCC_UTF_TRACE=1` prints each stubbed call, its arguments and
       whether a stub answered it, and for the other stubs of the name why
       not: the parameter and value each expects, used up, or a condition.
@@ -353,6 +533,333 @@ the target wrote survived `reset`, fixed above) and
 `LC.PROCESS.CHARGES_9`, which now reads the account records it sets and
 calls the exchange-rate stub on another branch (open).
 
+#### TAFC rules baseline (2026-11-28)
+
+With `reset` clearing the records and the DIM, INT, FIELD and empty
+position rules above, all 26,307 tests in 55 min:
+
+| State | Tests | Change from the records baseline |
+|---|---:|---|
+| passed | 18,466 | 70.2%; 268 more, 2 fewer |
+| failed | 3,335 | |
+| timeout | 2,851 | |
+| error | 1,008 | 193 fewer |
+| unsupported | 144 | |
+| rejected and the rest | 503 | |
+
+The 2 that stopped passing read in a later run a record set before an
+earlier `reset` (step 6): `RC.GET.BLOCK.CHARS_01` and
+`GST.RETRIEVE.ENTITLEMENT.DETAILS_1`.
+
+#### Stub matching and constants baseline (2026-11-28)
+
+With stubs for `module method` routines, MAT arguments and `CALL @name`,
+whole-matrix property changes, the component constants and domain fields
+above, and REMOVE following TAFC past the end of its list, all 26,307
+tests:
+
+| State | Tests | Change from the TAFC rules baseline |
+|---|---:|---|
+| passed | 22,067 | 83.9%; 3,603 more, 2 fewer |
+| failed | 2,795 | |
+| timeout | 43 | 2,808 fewer: REMOVE kept the last element, so `WHILE X:POS` loops never ended |
+| error | 718 | |
+| unsupported | 200 | |
+| rejected and the rest | 484 | |
+
+The 2 that stopped passing: `TestRScheckCutOffTime` now passes today's
+date to a stub that expects a fixed one, and `LIMIT.HISTORY.MOVE_1`
+compares the whole `ROld` matrix, whose COMMON elements start at `0`
+under prime (as in TAFC), with a record that leaves them empty. Whether
+TAFJ, which the tests were written against, starts COMMON at `''` is
+open.
+
+#### Errors that continue baseline (2026-11-28)
+
+With FMT masks, text matrix subscripts, unassigned matrix elements, MOD of
+text, READNEXT from a variable and negative cursor coordinates following
+TAFC (TAFC-CROSSCHECK.md, section 3), all 26,307 tests:
+
+| State | Tests | Change from the stub matching baseline |
+|---|---:|---|
+| passed | 22,335 | 84.9%; 268 more, none fewer |
+| failed | 2,843 | |
+| timeout | 42 | |
+| error | 400 | 318 fewer |
+| unsupported | 203 | |
+| rejected and the rest | 484 | |
+
+Starting COMMON at `''` instead of `0` in unit test builds, to check
+whether TAFJ's initial value explains the remaining failures, passed 19
+more of the 3,513 failing tests and stopped 303 more on unassigned reads;
+COMMON keeps TAFC's `0`.
+
+#### UTF methods baseline (2026-11-28)
+
+With `addStubCacheChange`, `setFilePointer`, `lockRecord`, `endsWith` and
+quoted `addStubCommonChange` names, all 26,307 tests:
+
+| State | Tests | Change from the errors that continue baseline |
+|---|---:|---|
+| passed | 22,511 | 85.6%; 177 more, 1 fewer (`EB.HANDLE.DEADLOCK_01`, a timeout under load before) |
+| failed | 2,874 | |
+| timeout | 42 | |
+| error | 386 | |
+| unsupported | 10 | misspelt methods, `mockSYSTEM`, `removeStub` |
+| rejected and the rest | 484 | |
+
+#### Real routines baseline (2026-11-28)
+
+With the routines a test does not stub running as themselves, three calls
+deep (step 4), all 26,307 tests in 38 min:
+
+| State | Tests | Change from the UTF methods baseline |
+|---|---:|---|
+| passed | 22,895 | 87.0%; 385 more, 1 fewer (`ND.DEAL_03`, a timeout under load that passes alone) |
+| failed | 2,473 | |
+| timeout | 44 | |
+| error | 402 | |
+| unsupported | 10 | |
+| rejected and the rest | 483 | |
+
+#### Test calls and leaves baseline (2026-11-29)
+
+All 26,307 tests in 40 min, with these changes:
+- a dynamic-array position below -1 appends, as in TAFC;
+- a scalar the test passes for the target's MAT parameter is a matrix of
+  its fields (`EOD.ACCOUNTING`'s `MAT YR.LOCKED.ACCOUNT`), which the
+  scalar takes back after the run; such a matrix read with fewer
+  subscripts takes the missing ones as 1, as in TAFC;
+- a call that a used-up stub would match does nothing (routines call
+  `EB.ErrorProcessing.StoreEndError` again after its one stub answered),
+  after the test's records have had their turn;
+- a DEFC function the test doesn't stub, such as `Logger`, does nothing;
+- the routines the test itself calls run as themselves (`CHARX(30)`), and
+  past the depth, so do routines that call nothing
+  (`AA.Framework.OptionSelected`). A method whose routine only calls the
+  method, as `TF.List.insert`, is the runtime's own and stays a stub.
+
+| State | Tests | Change from the real routines baseline |
+|---|---:|---|
+| passed | 23,146 | 88.0%; 251 more, none fewer |
+| failed | 2,242 | |
+| timeout | 39 | |
+| error | 387 | |
+| unsupported | 10 | |
+| rejected and the rest | 483 | |
+
+Of the failures, `EB.API.RoundAmount` stubs expect amounts that TAFJ
+computed differently (`9691.6363636320024` where jbcc has `9690.6672`).
+
+#### Lenient unit tests baseline (2026-11-29)
+
+All 26,307 tests in 39 min, with these changes:
+- in a unit test, an assignment at a negative matrix subscript goes to
+  element 0, and a subscript past the bounds names no element: a read
+  gives `''` and an assignment is lost (R19 tests pass whose targets
+  assign `R.NEW(V-9)` with V unset, or go past `T`'s bounds, so TAFJ
+  doesn't stop there, where TAFC does);
+- in a unit test, a WRITE to a file the target never opened is lost;
+- TF.List (items separated by item marks) and TF.ErrorHandling (one
+  exception, kept as fields) are the runtime's own: R19's TF.LIST.*
+  routines are empty placeholders, and CONSUME.EXCEPTION is missing;
+- printer output goes to the test's work directory;
+- LOCATE starts, TRIM strings and `#` FMT patterns follow TAFC
+  (TAFC-CROSSCHECK.md).
+
+| State | Tests | Change from the test calls and leaves baseline |
+|---|---:|---|
+| passed | 23,350 | 88.8%; 206 more, 2 fewer (`EB.HANDLE.DEADLOCK_01`, a timeout under load; `TestOutwardMappingFramework.selectPreBulk`, which fails on main too since this morning: it depends on the time of day) |
+| failed | 2,238 | |
+| timeout | 41 | |
+| error | 184 | |
+| unsupported | 11 | |
+| rejected and the rest | 483 | |
+
+#### Typo masks and early matrices baseline (2026-11-29)
+
+All 26,307 tests in 28 min (unit cache cold after a compiler change),
+with these changes:
+- FMT masks from T24's typos follow TAFC (TAFC-CROSSCHECK.md);
+- in a unit test, a matrix used before its DIM runs is allocated, 1,000
+  elements for one dimension (R19 tests write `MAT R = ''` before
+  `DIM R(...)`, where TAFC stops), and the DIM resizes it;
+- test programs get a 512 MB stack: a test's body is one C function and
+  each GOSUB enters it again, so the largest tests crashed.
+
+| State | Tests | Change from the lenient unit tests baseline |
+|---|---:|---|
+| passed | 23,397 | 88.9%; 47 more, none fewer |
+| failed | 2,252 | |
+| timeout | 40 | |
+| error | 130 | |
+| crashed | 0 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
+#### Collector and conditions baseline (2026-11-29)
+
+All 26,307 tests, with these changes:
+- the runtime's collector no longer scans every matrix element and live
+  variable for each pending value, which made T24 programs with large
+  COMMON blocks run for minutes (`ND.DEAL` passes in 0.3 s);
+- a stub's condition takes a matcher, as
+  `addStubCommonCondition(STUB, COMI, UTF.matches(...))` does: `CFQ`
+  stubs never answered, and loops waiting on COMI ran until the timeout;
+- every feature set gets a precompiled runtime.
+
+| State | Tests | Change from the typo masks and early matrices baseline |
+|---|---:|---|
+| passed | 23,419 | 89.0%; 22 more, none fewer |
+| failed | 2,239 | |
+| timeout | 31 | 9 fewer; the rest loop in the targets, as nested FORs over the test's data or more CFQ loops |
+| error | 130 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
+#### XML transforms baseline (2026-11-29)
+
+All 26,307 tests in 27 min (unit cache cold after a compiler change),
+with DYNTOXML, XMLTODYN and XMLTOXML through libxml2 and libxslt
+(TAFC-CROSSCHECK.md): 11 of the 36 tests that stopped at them pass; most
+of the rest transform with stylesheets their records hold.
+
+| State | Tests | Change from the collector and conditions baseline |
+|---|---:|---|
+| passed | 23,429 | 89.1%; 11 more, 1 fewer (`EB.HANDLE.DEADLOCK_01`, a timeout under load) |
+| failed | 2,264 | |
+| timeout | 32 | |
+| error | 94 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
+#### Text operands baseline (2026-11-29)
+
+All 26,307 tests in 28 min (unit cache cold after a compiler change),
+with FOR, ON, DEL, DELETE, FIND, FINDSTR, DROUND, CHANGE, LOCALDATE,
+LOCATE and date OCONV taking empty and text operands as TAFC does
+(TAFC-CROSSCHECK.md), and, in a unit test, a DELETE from a file never
+opened doing nothing.
+
+| State | Tests | Change from the XML transforms baseline |
+|---|---:|---|
+| passed | 23,442 | 89.1%; 13 more, none fewer |
+| failed | 2,272 | |
+| timeout | 32 | |
+| error | 73 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
+#### SHA-256 and file leniency baseline (2026-11-29)
+
+All 26,307 tests in 29 min, with ENCRYPT's SHA-256, FMT masks of width
+0 and LOCALTIME of `''` as TAFC gives them, and, in a unit test, CLOSE
+and STATUS of a file never opened doing nothing or taking ELSE.
+
+| State | Tests | Change from the text operands baseline |
+|---|---:|---|
+| passed | 23,453 | 89.2%; 11 more, none fewer |
+| failed | 2,274 | |
+| timeout | 31 | |
+| error | 61 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
+#### Undeclared tables baseline (2026-11-29)
+
+All 26,307 tests in 31 min (unit cache cold after a runner change). A
+component table that the definitions don't declare, as
+EB.SystemTables's FileControl, now reads and writes the T24 file whose
+I_F insert its name spells (FILE.CONTROL); before, such a read found no
+record and targets stopped in FATAL.ERROR or took their error paths. A
+table file whose name starts like a company prefix (FILE.) keeps it.
+
+| State | Tests | Change from the SHA-256 and file leniency baseline |
+|---|---:|---|
+| passed | 23,665 | 90.0%; 213 more, 1 fewer (`EB.HANDLE.DEADLOCK_01`, a timeout under load) |
+| failed | 2,068 | |
+| timeout | 29 | |
+| error | 57 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
+#### F.MATREAD and file variables baseline (2026-11-29)
+
+All 26,307 tests in 29 min, with F.MATREAD answering from the test's
+records and a stub expecting a file by its F. name (`'F.ACCOUNT$HIS'`)
+matching the variable OPF opened, which holds the in-memory file's name.
+
+| State | Tests | Change from the undeclared tables baseline |
+|---|---:|---|
+| passed | 23,705 | 90.1%; 41 more, 1 fewer (`FUNDS.TRANSFER_10`: its FRead stub, which expects the file by its F. name and returns no record, now answers where the records did; with TAFJ's file variable unknown, the 11 that the matching gains outweigh it) |
+| failed | 2,028 | |
+| timeout | 29 | |
+| error | 57 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
+#### Function method wrappers baseline (2026-11-29)
+
+All 26,307 tests in 30 min. A component method implemented by a
+FUNCTION of two or more arguments, as AA.Framework.OptionSelected, now
+runs its routine: the generated wrapper declared `DEFFUN NAME(, )`,
+which did not compile, so the method had stayed a stub. Routines that
+call nothing are linked past the routine limit too, and the cache's
+generated sources follow the tools.
+
+| State | Tests | Change from the F.MATREAD and file variables baseline |
+|---|---:|---|
+| passed | 23,725 | 90.2%; 20 more, none fewer |
+| failed | 2,009 | |
+| timeout | 28 | |
+| error | 57 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
+#### Stubbed reads baseline (2026-11-29)
+
+All 26,307 tests in 27 min, with three changes found by clustering the
+expected and actual values of the failing stubs and assertions:
+- a stub of a data-access read with no return value of its own answers
+  from the test's records when they hold the record, and what the stub
+  sets explicitly overrides them (inferred);
+- when no stub matches a call exactly, a parameter a stub expects as ''
+  takes a record (inferred; taking '' as any() outright loses more than
+  it gains);
+- under prime, numbers with blanks around them compare as numbers, as in
+  TAFC (`tests/tafc/compare-blanks.b`).
+
+Left alone: TAFJ's arithmetic precision (about 31 tests expect 10 to 14
+decimals where jbcc divides to PRECISION 4; no single rule fits them),
+and about 170 assertions on error messages that diverge both ways.
+
+| State | Tests | Change from the function method wrappers baseline |
+|---|---:|---|
+| passed | 23,890 | 90.8%; 168 more, 3 fewer (`TestRScheckCutOffTime`, which depends on the date; `EOD.ACCOUNTING_22` and `ACH.PROCESS.CORP.FILES.SELECT_3`, which the stub rules change) |
+| failed | 1,845 | |
+| timeout | 27 | |
+| error | 57 | |
+| unsupported | 11 | |
+| rejected and the rest | 477 | |
+
+#### COMMON members baseline (2026-11-29)
+
+All 26,307 tests in 29 min. Of the 464 tests jbcc rejected, 11 now build:
+units that declare a named COMMON block with fewer or more members share
+it by position, as in TAFC (`tests/tafc/common-members.b`). The other 449
+are mostly constructs TAFC rejects too (`""@VM`, text after the final
+END), inserts the extract lacks, and undeclared component names. The
+runtime header is also precompiled.
+
+| State | Tests | Change from the stubbed reads baseline |
+|---|---:|---|
+| passed | 23,901 | 90.9%; 11 more, none fewer |
+| failed | 1,849 | |
+| timeout | 27 | |
+| error | 57 | |
+| rejected | 449 | 15 fewer |
+| unsupported and the rest | 24 | |
+
 ### 7. The rest
 
 - [x] The component-method targets, through the catalog's method table
@@ -367,13 +874,16 @@ calls the exchange-rate stub on another branch (open).
   - jbcc errors on values T24 code passes before its environment is set,
     now following TAFC (TAFC-CROSSCHECK.md, section 3): a DIM of 0 or
     `''` (`DIM LOCALI(V)`) gives 10 elements, and FOR takes an empty bound
-    as 0;
+    as 0; a DIM run again resizes a local matrix and keeps a COMMON or
+    MAT parameter's dimensions; INT of text keeps its leading digits; a
+    FIELD position below 1 means 1; and an empty substring start, length
+    or INS position is 0 (see the TAFC rules baseline below);
   - TAFJ arithmetic: `FRA.VALUATION_0` expects `-5792.70`, where TAFC
     PB201214 and jbcc give `-5792.69` from the same inputs at PRECISION 4.
     Tests written against TAFJ's Java decimals can fail under TAFC's
     rules; jbcc keeps TAFC's.
-- [ ] Track the pass rate over all 26,307 tests in this file, in the
-      same way R19-CORPUS.md tracks translation.
+- [x] Track the pass rate over all 26,307 tests in this file, in the
+      same way R19-CORPUS.md tracks translation (the baselines above).
 
 ## Open questions
 

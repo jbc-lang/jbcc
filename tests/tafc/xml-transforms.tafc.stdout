@@ -1,0 +1,12 @@
+1 [<?xml version="1.0" encoding ="ASCII"?><array><data attribute="1" value="1" subvalue="1">one</data><data attribute="2" value="1" subvalue="1">two</data><data attribute="2" value="2" subvalue="1">three</data><data attribute="4" value="1" subvalue="1">x&amp;y</data></array>] 0
+2 [<?xml version="1.0" encoding="UTF-8"?><out><v n="1">one</v><v n="2">two</v><v n="2">three</v><v n="4">x&amp;y</v></out>] 0
+3 [one|two|three|x&y|] 0
+4 [one^two^three^x&y] 0
+5 [one^two]three^^x&y] 0
+6 [Invalid XML document] -1
+7 [Invalid XML StyleSheet] -1
+8 <?xml version="1.0" encoding ="ASCII"?><array><data attribute="1" value="1" subvalue="1">a&gt;b&quot;c&apos;d</data><data attribute="2" value="1" subvalue="1">p</data><data attribute="2" value="3" subvalue="1">q</data><data attribute="2" value="3" subvalue="2"></data><data attribute="4" value="1" subvalue="1"></data></array>
+9 <?xml version="1.0" encoding ="ASCII"?><array><data attribute="1" value="1" subvalue="1"></data></array> 0
+10 [a & <b>^^]z] 0
+11 [Invalid XML document] -1
+12 [^b] 0

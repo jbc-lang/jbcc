@@ -1,7 +1,7 @@
 TESTCASE SAMPLE.RECORDED_1
 * setDate and setTime fix DATE() and TIME(); addEasyQAStub builds a repeatable stub from
 * matrices, where '*' is any() and same(); addStubCommonCondition answers
-* only while a COMMON variable has a value, and a COMMON change fills a
+* only while a COMMON variable has a value or matches a pattern, and a COMMON change fills a
 * matrix from a value's fields; setStopping ends the run.
     COMMON /SAMPLE.FLAGS/ FLAG
     FLAG = 'ON'
@@ -16,7 +16,7 @@ TESTCASE SAMPLE.RECORDED_1
     ERR = 'unset'
     FETCH = UTF.addEasyQAStub('SAMPLE.FETCH', 2, MAT IN, MAT OUT, ERR)
     CHECK = UTF.addStub('SAMPLE.CHECK')
-    UTF.addStubCommonCondition(CHECK, FLAG, 'ON')
+    UTF.addStubCommonCondition(CHECK, FLAG, UTF.matches('2A'))
     COMMON /SAMPLE.ROWS/ ROWS(3)
     UTF.addStubCommonChange(CHECK, ROWS, 'r1' : @FM : 'r2')
     HALT = UTF.addStub('SAMPLE.HALT')

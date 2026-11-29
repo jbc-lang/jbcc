@@ -1,2 +1,2 @@
-M = "Q4"
+M = "L4Q"
 PRINT FMT(42,M)

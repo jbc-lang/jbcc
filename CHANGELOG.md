@@ -2,7 +2,34 @@
 
 ## Unreleased
 
+### Behaviour changes
+
+Programs that ran before and now give other results, each to match TAFC
+PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
+
+- REMOVE past the end of its list sets the variable to `''`; it was left
+  unchanged (`tests/tafc/remove-end.b`).
+- MATBUILD leaves out trailing empty elements; they were kept
+  (`tests/tafc/matbuild-trailing.b`).
+- Under prime, numbers with blanks around them compare as numbers:
+  `" 1" = "01"` holds; the bytes were compared (`tests/tafc/compare-blanks.b`).
+- FOR from `''` or text starts its variable at `0`; it held `''` on the
+  first pass (`tests/tafc/text-operands.b`).
+- LOCATE holds its start in 32 bits: a start of 99999999999 is 1215752191
+  (`tests/tafc/locate-starts.b`).
+- A spaced `A < B > C` is the extraction `A<B>` with `C` as an implicit
+  format, and `A < B >= C` is `A<B> = C`; both compared as a chain
+  (`tests/tafc/comparison-chains.b`).
+- `@TTY` without a terminal is `''`; it was `phantom`, which a T24 unit
+  test still gets (`tests/tafc/at-tty.b`).
+
 ### Added
+
+- ENCRYPT with JBASE_SECUREHASH_SHA256 and its Base64 form.
+
+- DYNTOXML, XMLTODYN and XMLTOXML, with or without an XSLT stylesheet,
+  as TAFC PB201214 gives them. jbcc loads libxml2 and libxslt when a
+  program first transforms; DYNTOXMLEXT still requires a backend.
 
 - T24 unit tests (`*.tut`) translate: `TESTCASE name` heads a program, and
   `UTF.method(...)` calls take scalars by reference and whole matrices.
@@ -22,13 +49,100 @@
   newest; `reset` clears the stubs and the records. The records are
   in-memory files, so a target's own `OPEN`, `READ` and `WRITE` statements
   see them, and a DEFC function the runtime lacks answers from the stubs.
-  18,199 of the 26,307 tests pass.
+  Stubs match component methods declared `module method`, compare a
+  MAT argument by its elements and answer `CALL @name` to a routine the
+  program lacks; a property change on a matrix such as `RNew` sets it
+  whole. `addStubCacheChange`, `setFilePointer`, `lockRecord`, `endsWith`
+  and `addStubCommonChange` with a quoted name are supported. A routine
+  the test does not stub runs as itself, three calls deep, unless the test
+  calls `ignoreMissingStubs`, and so do the routines the test itself
+  calls and, past that depth, routines that call nothing. A scalar for
+  the target's MAT parameter is a matrix of its fields, a call that a
+  used-up stub would match does nothing, and a DEFC function the test
+  doesn't stub, such as `Logger`, does nothing. In a unit test, a
+  negative or out-of-bounds matrix subscript names no stored element, a
+  WRITE to a file never opened is lost, and TF.List and TF.ErrorHandling
+  are the runtime's own, and a matrix used before its DIM runs is
+  allocated, and a stub's condition takes a matcher. 23,901 of the 26,307
+  tests pass.
 - `jbcc --run main.b -- ARGUMENT ...` passes the arguments after `--` to the
   program, which reads them with `SENTENCE`. Without `--run`, arguments
   after `--` are an error.
 
 ### Changed
 
+- A read that jbcc cannot prove is assigned compiles with a warning and is
+  checked at runtime by default, as TAFC PB201214 compiles it; the runtime
+  warns and uses `''`. `--reject-unassigned-reads` keeps the compile-time
+  error; `--defer-unassigned-reads` is still accepted.
+
+- `tools/run_tuts.py` compiles each linked routine once into a cached
+  object (`.cache/tut-objects`) and builds each test from its own part
+  and those objects; `compiler.link_parts` gives a linked program in
+  parts. The unit cache's key covers only what translation uses, and a
+  program is built once instead of syntax-checked first. A full run takes
+  23 min with empty caches and 18 min with them filled, down from 29,
+  with the same results.
+  `tools/compare_tut_reports.py` (`just tut-compare`) compares two runs.
+
+- Units may declare a named COMMON block with fewer or more members, and
+  share the ones they have by position, as in TAFC PB201214; each block
+  is sized for its largest declaration.
+- `tools/runtime_object.py` also precompiles the runtime header (a clang
+  PCH), which `tools/run_tuts.py` uses for each program.
+
+- Under prime, numbers with blanks around them compare as numbers, as
+  in TAFC PB201214.
+- A UTF stub of a data-access read with no return value of its own
+  answers from the test's records when they hold the record, and when no
+  stub matches a call exactly, a parameter a stub expects as '' takes a
+  record.
+
+- FOR, ON, DEL, DELETE, FIND, FINDSTR, DROUND, CHANGE, LOCALDATE, LOCATE
+  and date OCONV take empty and text operands, and dates past 9999, as
+  TAFC PB201214 does, where jbcc stopped (TAFC-CROSSCHECK.md), and so do
+  LOCALTIME of `''` and FMT masks of width 0. In a unit test, a DELETE,
+  CLOSE or STATUS of a file never opened does nothing or takes ELSE.
+- A component table that the definitions don't declare, as
+  EB.SystemTables's FileControl, reads and writes the T24 file its name
+  spells (FILE.CONTROL, from the I_F.FILE.CONTROL insert), and a table
+  file whose name starts like a company prefix (FILE.) keeps it.
+  F.MATREAD answers from the test's records, and a stub expecting a file
+  by its F. name matches the variable OPF opened.
+- `tools/run_tuts.py` links a component method implemented by a FUNCTION
+  of two or more arguments: its wrapper declared `DEFFUN NAME(, )`, which
+  did not compile, so the method stayed a stub. Routines past the
+  reference limit that call nothing run as themselves too, and generated
+  sources in the cache are rewritten when the tools change them.
+
+- The runtime's collector waits for a buffer per eight matrix elements and
+  then checks pending values against a hash of the values matrices and
+  live variables hold, instead of scanning them all for each value: T24
+  programs with thousands of COMMON elements spent most of their time
+  there. Programs with sequential files still collect at once.
+- `tools/runtime_object.py` puts in the header the structs that generated
+  code names and those they hold by value, so every feature set gets a
+  precompiled runtime.
+
+- `tools/run_tuts.py` keeps translated units on disk between tests and
+  runs, compiles the runtime once per set of feature macros
+  (`tools/runtime_object.py`, shared with the native tests), runs each
+  worker's tests by module, and links each test once: a run with its
+  caches filled takes about 60% of the time it took.
+
+- A dynamic-array position below -1 appends, and a MAT parameter read
+  with fewer subscripts than its matrix has takes the missing ones as 1,
+  as in TAFC PB201214.
+- LOCATE searches from 1 when its start is '', 0 or negative, TRIM with a
+  longer trim string trims its first character, and an FMT `#` pattern
+  needs no parentheses (`'R###/###'`), as in TAFC PB201214.
+- FMT with a mask of digits leaves text as it is and rounds a number to
+  the first digit's places (two digits), and L, R or T before text that is
+  no FMT code gives that text, as TAFC PB201214 does with T24's typos.
+
+- R19 component constants take bare text values (`= ALL.IDS`) and dotted
+  names (`FileDataObject.messageFormat`), and a domain class's fields are
+  constants of the components that use it, valued by position.
 - Dynamic-array indices and matrix subscripts follow TAFC PB201214: text
   that is not a number is 0 in an index, a fraction truncates, `X<0>`
   reads `''` and assigned prepends, a later 0 means the whole element,
@@ -36,6 +150,19 @@
 - `ABS('')` is 0, and `ABS` of text that is not a number returns it
   unchanged, as in TAFC.
 - MATBUILD without an end leaves out trailing empty elements, as in TAFC.
+- A local DIM run again resizes the matrix, a COMMON matrix keeps the
+  dimensions it was first given, and DIM of a MAT parameter keeps the
+  caller's matrix, as in TAFC; jbcc stopped at such a DIM.
+- `INT` of text that is not a number keeps its leading sign and digits,
+  a FIELD position or count that is not a positive number means 1, and an
+  empty substring start, length or INS position is 0, as in TAFC.
+- Following TAFC where jbcc stopped: FMT masks with a width before the
+  justification, a fill character or one digit, and masks with no FMT
+  code (`''`); text matrix subscripts as 0; unassigned elements in
+  MATBUILD and MAT copies as `''`; MOD of text as 0; READNEXT from a
+  dynamic array variable; and negative `@(x,y)` coordinates.
+- REMOVE past the end of its list sets the variable to `''`, as in TAFC;
+  jbcc left it unchanged.
 - `DIM X(0)` and `DIM X('')` give 10 elements, and FOR takes an empty bound
   as 0 and an empty step as no iteration, as in TAFC.
 

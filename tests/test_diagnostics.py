@@ -550,7 +550,7 @@ def test_diagnostics_preserve_existing_output(
     )
     compiler.c.write_text('previous output')
     run = subprocess.run(
-        [CLI, source, '-o', compiler.c], capture_output=True, text=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], capture_output=True, text=True
     )
     assert run.returncode != 0
     assert str(source) + location in run.stderr
@@ -701,7 +701,7 @@ def test_lit_equate_diagnostic_points_inside_definition(compiler):
         / 'tests/programs/lit-equate-diagnostic-points-inside-definition/main.b'
     )
     result = subprocess.run(
-        [str(ROOT / 'jbcc'), str(source), '-o', str(compiler.work / 'main.c')],
+        [str(ROOT / 'jbcc'), '--reject-unassigned-reads', str(source), '-o', str(compiler.work / 'main.c')],
         capture_output=True,
     )
     assert result.returncode != 0

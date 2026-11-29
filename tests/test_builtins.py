@@ -55,16 +55,12 @@ def test_insert_diagnostics(compiler, subtests):
     )
 
 
-def test_delete_function_rejects_nonnumeric_index(compiler):
+def test_delete_function_takes_text_index_as_zero(compiler):
+    # Text that is not a number is position 0, as in TAFC
+    # (tests/tafc/text-operands.b).
     source = ROOT / 'tests/programs/array-diagnostics/delete-nonnumeric-index.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'delete-function-rejects-nonnumeric-index.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, b'a\n')
 
 
 def test_extract_rejects_nonnumeric_index(compiler):
@@ -94,13 +90,10 @@ def test_del_diagnostics(compiler, subtests):
             )
             assert run.returncode != 0
             assert str(source) + diagnostic in run.stderr
+    # A text position deletes nothing (tests/tafc/text-operands.b).
     source = ROOT / 'tests/programs/array-diagnostics/del-nonnumeric-index.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text('del-diagnostics_4.stderr', source=source).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, b'1\n')
 
 
 def test_precision_call_scope(compiler):
@@ -135,8 +128,6 @@ def test_invalid_precision(compiler, fixture_name):
     'fixture_name, message_fixture',
     [
         pytest.param('main_1.b', 'locate-diagnostics.stderr', id='main-1'),
-        pytest.param('main_2.b', 'locate-diagnostics_2.stderr', id='main-2'),
-        pytest.param('main_3.b', 'locate-diagnostics_3.stderr', id='main-3'),
     ],
 )
 def test_locate_diagnostics(compiler, fixture_name, message_fixture):
@@ -150,6 +141,15 @@ def test_locate_diagnostics(compiler, fixture_name, message_fixture):
         ).encode()
         in run.stderr
     )
+
+
+def test_locate_starts_from_one(compiler):
+    # TAFC searches from 1 when the start is 0, and truncates 1.5
+    # (tests/tafc/locate-starts.b).
+    for fixture_name in ('main_2.b', 'main_3.b'):
+        main = ROOT / 'tests/programs/locate-diagnostics' / fixture_name
+        run = compiler.run_native(main)
+        assert (run.returncode, run.stdout) == (0, b'1\n')
 
 
 def test_locate_subvalue_start_diagnostics(compiler):
@@ -210,23 +210,11 @@ def test_oconvs_empty_mask_diagnostic(compiler):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param('date_7.b', 'oconv-diagnostics_5.stderr', id='date-7'),
-    ],
-)
-def test_oconv_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
-    source = ROOT / 'tests/programs/oconv-diagnostics' / fixture_name
+def test_oconv_date_past_9999_keeps_four_year_digits(compiler):
+    # TAFC writes the year's last four digits (tests/tafc/text-operands.b).
+    source = ROOT / 'tests/programs/oconv-diagnostics/date_7.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'oconv-diagnostics_6.stderr', source=source, message=message
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout.splitlines()[-1]) == (0, b'01 JAN 0000')
 
 
 @pytest.mark.parametrize(
@@ -367,11 +355,6 @@ def test_col_positions_require_no_arguments(compiler, case_number, name):
 @pytest.mark.parametrize(
     'fixture_name, message_fixture',
     [
-        pytest.param(
-            'fields_2.b',
-            'delimited-bracket-assignment-diagnostics_2.stderr',
-            id='fields-2',
-        ),
         pytest.param(
             'fields_3.b',
             'delimited-bracket-assignment-diagnostics_3.stderr',
@@ -536,10 +519,16 @@ def test_fmts_invalid_mask(compiler, fixture_name, mask):
     )
 
 
+def test_dround_returns_text_as_it_is(compiler):
+    # tests/tafc/text-operands.b
+    source = ROOT / 'tests/programs/dround-diagnostics/dround_1.b'
+    run = compiler.run_native(source)
+    assert (run.returncode, run.stdout) == (0, b'text\n')
+
+
 @pytest.mark.parametrize(
     'fixture_name, diagnostic_fixture',
     [
-        pytest.param('dround_1.b', 'dround-diagnostics.stderr', id='dround-1'),
         pytest.param(
             'dround_2.b', 'dround-diagnostics_2.stderr', id='dround-2'
         ),
@@ -800,32 +789,27 @@ def test_bitxor_diagnostics(compiler):
 
 
 @pytest.mark.parametrize(
-    'fixture_name, name',
+    'fixture_name, output',
     [
-        pytest.param('mod_1.b', 'MOD', id='mod-1'),
-        pytest.param('mod_2.b', 'MOD', id='mod-2'),
-        pytest.param('mod_3.b', 'REM', id='mod-3'),
+        pytest.param('mod_1.b', b'0\n', id='mod-1'),
+        pytest.param('mod_2.b', b'1\n', id='mod-2'),
+        pytest.param('mod_3.b', b'1\n', id='mod-3'),
     ],
 )
-def test_mod_requires_numeric_operands(compiler, fixture_name, name):
+def test_mod_takes_text_as_zero(compiler, fixture_name, output):
+    # TAFC takes text that is not a number as 0 (tests/tafc/mod-text.b);
+    # a zero divisor returns the dividend.
     source = (
         ROOT / 'tests/programs/mod-requires-numeric-operands' / fixture_name
     )
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'mod-requires-numeric-operands.stderr', source=source, value_2=name
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, output)
 
 
 @pytest.mark.parametrize(
     'fixture_name, message_fixture',
     [
         pytest.param('trim_1.b', 'trim-diagnostics.stderr', id='trim-1'),
-        pytest.param('trim_2.b', 'trim-diagnostics_2.stderr', id='trim-2'),
     ],
 )
 def test_trim_diagnostics(compiler, fixture_name, message_fixture):
@@ -839,6 +823,14 @@ def test_trim_diagnostics(compiler, fixture_name, message_fixture):
         ).encode()
         in run.stderr
     )
+
+
+def test_trim_takes_the_first_character(compiler):
+    # TAFC trims the first character of a longer string
+    # (tests/tafc/trim-string.b).
+    source = ROOT / 'tests/programs/trim-diagnostics/trim_2.b'
+    run = compiler.run_native(source)
+    assert (run.returncode, run.stdout) == (0, b'[ab][ab]\n')
 
 
 def test_find_diagnostics(compiler):
@@ -864,14 +856,9 @@ def test_find_diagnostics(compiler):
             / 'tests/programs/find-diagnostics'
             / f'find-variant-2_{case_number}.b'
         )
+        # Occurrence 0 finds nothing, as in TAFC (tests/tafc/text-operands.b).
         run = compiler.run_native(source)
-        assert run.returncode != 0
-        assert (
-            expected_text(
-                'find-diagnostics_5.stderr', source=source, keyword=keyword
-            ).encode()
-            in run.stderr
-        )
+        assert (run.returncode, run.stdout, keyword) == (0, b'', keyword)
 
 
 def test_swap_diagnostics(compiler):
@@ -919,7 +906,7 @@ def test_change_diagnostics(compiler):
     ):
         source = ROOT / 'tests/programs/change-diagnostics' / fixture_name
         run = subprocess.run(
-            [CLI, source, '-o', compiler.c], capture_output=True, text=True
+            [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], capture_output=True, text=True
         )
         assert run.returncode != 0
         assert (
@@ -1051,7 +1038,7 @@ def test_implicit_format_reports_uninitialized_mask_at_read(compiler):
 @pytest.mark.parametrize(
     'case_number, mask',
     [
-        pytest.param(1, 'Q4', id='q4'),
+        pytest.param(1, 'L4Q', id='l4q'),
         pytest.param(2, 'R2Q', id='r2q'),
         pytest.param(3, 'R%', id='r'),
         pytest.param(4, "3'xx'R", id='3-xx-r'),

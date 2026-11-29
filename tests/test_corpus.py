@@ -82,43 +82,58 @@ def test_itype_requires_backend_only_when_evaluation_is_reached(compiler):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name, call',
-    [
-        pytest.param('xml_1.b', "XMLTOXML('<doc/>', '', Code)", id='xml-1'),
-        pytest.param(
-            'xml_2.b', "XMLTODYN('<array/>', '', Codes(1))", id='xml-2'
-        ),
-        pytest.param('xml_3.b', "XMLTODYN('<array/>', '')", id='xml-3'),
-        pytest.param('xml_4.b', "DYNTOXML('a':@FM:'b', '', Code)", id='xml-4'),
-        pytest.param(
-            'xml_5.b', "DYNTOXML('a':@FM:'b', '', Codes(1))", id='xml-5'
-        ),
-        pytest.param('xml_6.b', "DYNTOXML('a':@FM:'b', '')", id='xml-6'),
-        pytest.param(
-            'xml_7.b', "DYNTOXMLEXT('a':@FM:'b', '', Code)", id='xml-7'
-        ),
-    ],
-)
-def test_xml_transforms_require_a_backend_when_reached(
-    compiler, fixture_name, call
-):
+def test_dyntoxmlext_requires_a_backend_when_reached(compiler):
     source = (
-        ROOT
-        / 'tests/programs/xml-transforms-require-a-backend-when-reached'
-        / fixture_name
+        ROOT / 'tests/programs/xml-transforms-require-a-backend-when-reached/xml_7.b'
     )
     result = compiler.run_native(source)
-    name = call.split('(', 1)[0]
     assert (result.returncode, result.stdout, result.stderr) == (
         1,
         expected_bytes('xml-transforms-require-a-backend-when-reached.stdout'),
         expected_text(
             'xml-transforms-require-a-backend-when-reached.stderr',
             source=source,
-            value_2=name,
+            value_2='DYNTOXMLEXT',
         ).encode(),
     )
+
+
+def _xml_libraries():
+    import ctypes.util
+
+    return ctypes.util.find_library('xml2') and ctypes.util.find_library('xslt')
+
+
+@pytest.mark.skipif(not _xml_libraries(), reason='libxml2 and libxslt are not installed')
+@pytest.mark.parametrize(
+    'fixture_name, output',
+    [
+        # XMLTOXML needs a stylesheet, and XMLTODYN an XML declaration
+        # (tests/tafc/xml-transforms.b).
+        pytest.param('xml_1.b', b'-1', id='xml-1'),
+        pytest.param('xml_2.b', b'-1', id='xml-2'),
+        pytest.param('xml_3.b', b'Invalid XML document', id='xml-3'),
+        pytest.param('xml_4.b', b'0', id='xml-4'),
+        pytest.param('xml_5.b', b'0', id='xml-5'),
+        pytest.param(
+            'xml_6.b',
+            b'<?xml version="1.0" encoding ="ASCII"?><array>'
+            b'<data attribute="1" value="1" subvalue="1">a</data>'
+            b'<data attribute="2" value="1" subvalue="1">b</data></array>',
+            id='xml-6',
+        ),
+    ],
+)
+def test_xml_transforms_without_a_stylesheet(compiler, fixture_name, output):
+    """libxml2 and libxslt load when a transform is reached; a skipped one
+    leaves its status unassigned."""
+    source = (
+        ROOT
+        / 'tests/programs/xml-transforms-require-a-backend-when-reached'
+        / fixture_name
+    )
+    result = compiler.run_native(source)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b'0\n' + output + b'\n', b'')
 
 
 @pytest.mark.parametrize(
@@ -1341,6 +1356,62 @@ def test_utf_stubs_c_functions(compiler):
     assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
 
 
+def test_utf_stubs_take_matrix_arguments(compiler):
+    """A stub compares a MAT argument by its elements joined with field
+    marks and fills the matrix from its value."""
+    run = utf_build(compiler, 'matstub.tut', 'SAMPLE.PARAMS.b', stub_missing=True)
+    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+
+
+def test_utf_scalar_for_matrix_parameter(compiler):
+    """A scalar for the target's MAT parameter is a matrix of its fields
+    and takes the matrix back; a used-up stub's call does nothing."""
+    run = utf_build(compiler, 'matparam.tut', 'SAMPLE.MATPARAM.b', stub_missing=True)
+    assert (run.returncode, run.stderr) == (0, b'UTF: passed 3 checks in 1 runs\n')
+
+
+def test_utf_native_components(compiler):
+    """TF.List and TF.ErrorHandling answer from the runtime when the test
+    doesn't stub them."""
+    members = {
+        f'tf.list.{name}': ['public', kind, None, 'tf.list']
+        for name, kind in (('add', 'subroutine'), ('insert', 'subroutine'), ('set', 'subroutine'),
+                           ('remove', 'function'), ('get', 'function'), ('size', 'function'))
+    } | {
+        f'tf.errorhandling.{name}': ['public', kind, None, 'tf.errorhandling']
+        for name, kind in (('setexception', 'subroutine'), ('consumeexception', 'function'))
+    }
+    run = utf_build(
+        compiler,
+        'native.tut',
+        'SAMPLE.NATIVE.b',
+        stub_missing=True,
+        unit_options={'component_members': members, 'stub_c_functions': True},
+    )
+    assert (run.returncode, run.stderr) == (0, b'UTF: passed 5 checks in 1 runs\n')
+
+
+def test_utf_matread_and_opened_file_stubs(compiler):
+    """F.MATREAD answers from the records, and a stub expecting 'F.SAMPLE'
+    matches the variable OPF opened."""
+    run = utf_build(compiler, 'matread.tut', 'SAMPLE.MATREAD.b', stub_missing=True)
+    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+
+
+def test_utf_stubbed_reads_and_empty_record_parameters(compiler):
+    """A stubbed read without a value of its own answers from the records;
+    a stub's '' takes a record when no stub matches exactly."""
+    run = utf_build(compiler, 'stubread.tut', 'SAMPLE.STUBREAD.b', stub_missing=True)
+    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+
+
+def test_utf_cache_changes_and_file_pointers(compiler):
+    """addStubCacheChange fills CACHE.READ's records, setFilePointer hands
+    the target an open file, endsWith matches a suffix."""
+    run = utf_build(compiler, 'cached.tut', 'SAMPLE.CACHED.b', stub_missing=True)
+    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+
+
 def test_utf_records_answer_data_access(compiler):
     """setRecord seeds records that unstubbed F.READ, CACHE.READ and
     component table reads return; F.WRITE stores one that getRecord reads
@@ -1410,3 +1481,109 @@ def test_long_string_literals_split_for_c99(compiler):
     source.write_text("X = '" + 'ab' * 3000 + "'\nCRT LEN(X), X[5999, 2]\n")
     run = compiler.run_native(source)
     assert (run.returncode, run.stdout) == (0, b'6000\tab\n'), run.stderr
+
+
+def test_component_readers_take_domains_module_methods_and_text_constants(
+    tmp_path, monkeypatch
+):
+    """Domain class fields are their positions, `module method` routines
+    come from the definitions, and a bare constant value is text."""
+    monkeypatch.syspath_prepend(str(ROOT / 'tools'))
+    from t24_components import read_component_members, read_component_methods
+
+    root = tmp_path / 'sample-r19'
+    (root / 'Shop').mkdir(parents=True)
+    (root / 'Shop/Shop.Orders.component').write_text(
+        "component Shop.Orders\n"
+        "public constant AllIds(ORD$ALL.IDS) = ALL.IDS\n"
+        "module constant Line.total(Line.total) = 3\n"
+        "module constant Line.count = 4\n"
+        "public method place(IN iRequest OrderDomain:Request [0..1])\n"
+        "{\n    jBC: ORDER.PLACE\n}\n"
+        "module method check (\n    INOUT iOrder string\n)\n \n{\n"
+        "          jBC: OrdersService.check\n}\n"
+        "public method hook(IN iOrder string)\n{\n    jBC: variable\n}\n"
+    )
+    (root / 'Shop/OrderDomain.domain').write_text(
+        "Domain OrderDomain\nClasses {\n"
+        "    Request\n    {\n        customer : mml:string\n\n"
+        "        currency : mml:string\n"
+        "        lines -> byValue OrderDomain:Line *\n    }\n}\n"
+    )
+    catalog = tmp_path / 'catalog.sqlite'
+    with sqlite3.connect(catalog) as db:
+        db.executescript(
+            "CREATE TABLE file_path (extract TEXT, rel TEXT, kind TEXT, component_name TEXT);"
+            "INSERT INTO file_path VALUES"
+            " ('sample-r19', 'Shop/Shop.Orders.component', 'component', 'Shop.Orders'),"
+            " ('sample-r19', 'Shop/OrderDomain.domain', 'domain', NULL);"
+        )
+    members = read_component_members(catalog, root)
+    assert members['shop.orders.allids'] == ('public', 'constant', 'ALL.IDS', 'shop.orders')
+    assert members['shop.orders.line.total'] == ('module', 'constant', '3', 'shop.orders')
+    assert members['shop.orders.line.count'] == ('module', 'constant', '4', 'shop.orders')
+    assert [members[f'shop.orders.request.{field}'][2] for field in ('customer', 'currency', 'lines')] == ['1', '2', '3']
+    assert read_component_methods(catalog, root) == {
+        'Shop.Orders.place': 'ORDER.PLACE',
+        'Shop.Orders.check': 'OrdersService.check',
+    }
+
+
+def test_run_tuts_wraps_component_methods_around_their_routines(
+    compiler, monkeypatch
+):
+    """A component method the test does not stub runs the routine its
+    definition names, through a generated wrapper."""
+    monkeypatch.syspath_prepend(str(ROOT / 'tools'))
+    import run_tuts
+
+    work = compiler.work
+    (work / 'Shop.Orders.place.b').write_text(
+        run_tuts.method_wrapper('Shop.Orders.place', 'ORDER.PLACE', (False, True), False)
+    )
+    (work / 'Shop.Orders.total.b').write_text(
+        run_tuts.method_wrapper('Shop.Orders.total', 'ORDER.TOTAL', (False, False), True)
+    )
+    (work / 'ORDER.PLACE.b').write_text(
+        'SUBROUTINE ORDER.PLACE(ID, MAT LINES)\nLINES(1) = ID\nRETURN\nEND\n'
+    )
+    (work / 'ORDER.TOTAL.b').write_text('FUNCTION ORDER.TOTAL(N, M)\nRETURN N * M\nEND\n')
+    (work / 'main.b').write_text(
+        'DIM L(2)\nCALL Shop.Orders.place("A1", MAT L)\n'
+        'DEFFUN Shop.Orders.total()\nCRT L(1) : " " : Shop.Orders.total(21, 2)\n'
+    )
+    run = compiler.run_native(
+        work / 'main.b',
+        work / 'Shop.Orders.place.b',
+        work / 'Shop.Orders.total.b',
+        work / 'ORDER.PLACE.b',
+        work / 'ORDER.TOTAL.b',
+    )
+    assert (run.returncode, run.stdout) == (0, b'A1 42\n')
+
+
+def test_run_tuts_batches_tests_by_module(monkeypatch):
+    """A worker gets tests of one module directory at a time, the largest
+    batches first, so that the routines they link stay in its cache."""
+    monkeypatch.syspath_prepend(str(ROOT / 'tools'))
+    import run_tuts
+
+    tests = [f'AA/AA_X/Test/t{i}.tut' for i in range(5)] + ['EB/EB_Y/Test/u.tut']
+    assert run_tuts.batches(tests, size=2) == [
+        tests[0:2],
+        tests[2:4],
+        [tests[4]],
+        [tests[5]],
+    ]
+
+
+def test_runtime_object_makes_program_hooks_public(monkeypatch):
+    """With the runtime precompiled, a hook it declares and the program
+    defines, such as jbc_utf_call_target, loses its static."""
+    monkeypatch.syspath_prepend(str(ROOT / 'tools'))
+    import runtime_object
+
+    program = b'static int jbc_utf_call_target(int n)\n{\n}\nstatic int other(void);\n'
+    assert runtime_object.thin_program(program, {'jbc_utf_call_target'}) == (
+        b'#include "jbcc-runtime.h"\nint jbc_utf_call_target(int n)\n{\n}\nstatic int other(void);\n'
+    )

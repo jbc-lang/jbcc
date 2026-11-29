@@ -72,7 +72,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 34 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 93 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -82,8 +82,11 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       emulation, `* jbcc-options: ...` passes jbcc options, and each
       `* tafc-program: NAME` line starts another program, written to
       `NAME.b` and built before the main one, for probes that EXECUTE
-      jBC programs. `* tafc-stdin-hex: 610A` gives the probe those bytes
-      on standard input instead of `/dev/null`.
+      jBC programs. Each `* tafc-subroutine: NAME` line starts a
+      subroutine the probe CALLs: TAFC builds them into one shared
+      library on `JBCOBJECTLIST` (`jcompile -s`), and jbcc links them
+      into the probe. `* tafc-stdin-hex: 610A` gives the probe those
+      bytes on standard input instead of `/dev/null`.
 
 ## Emulation
 
@@ -305,10 +308,10 @@ Done for section 3 (2026-11-27):
   wording (`Non-numeric value -- ZERO USED`, `unassigned variable 'X' --
   NULL USED`, `division by zero`). The harness drops TAFC's stdout
   warning lines before comparing.
-- jbcc keeps rejecting a read it can prove unassigned at compile time; it
-  catches typos, and T24 scans already pass `--defer-unassigned-reads`.
-  A read that reaches run time follows TAFC: warn, assign `''`, continue,
-  so `ASSIGNED` is then 1.
+- A read jbcc can prove unassigned compiles with a warning, as in TAFC
+  (`tests/tafc/unassigned-continues.b`); `--reject-unassigned-reads`
+  rejects it at compile time, which catches typos. A read that reaches run
+  time follows TAFC: warn, assign `''`, continue, so `ASSIGNED` is then 1.
 - Numeric text: `''`, `'-'`, `'+'`, `'.'` are 0 without a warning;
   `'+5'`, `'5.'`, `'.5'` are numbers; `'1E3'` and `'1]2'` warn
   (`tests/tafc/nonnumeric-operands.b`).
@@ -357,6 +360,139 @@ Done for section 3 (2026-11-27):
   restarts after each append in TAFC too: the assignment resets the
   REMOVE pointer. Checked because a T24 unit test's target looped that
   way.
+- A local DIM that runs again with other dimensions resizes the matrix
+  and keeps the elements in their linear order; elements past the old
+  size start empty (`tests/tafc/dim-again.b`). A COMMON matrix keeps the
+  dimensions it was first given when another unit or DIM gives it others,
+  and the members after it still line up (`tests/tafc/common-dims.b`).
+  DIM of a MAT parameter keeps the caller's matrix and its dimensions
+  (`tests/tafc/mat-param-dim.b`). Each reads past those dimensions as
+  ARRAY_SUBS. jbcc stopped at the DIM with "incompatible ... dimensions"
+  or "matrix resize is unsupported"; T24 code dimensions R.NEW-sized
+  matrices with sizes that differ between units. The rank still has to
+  agree in jbcc.
+- INT of text that is not a number keeps its leading sign and digits:
+  `INT('12abc')` is 12, `INT('-3.7q')` is -3 and `INT('abc')` is `''`;
+  `INT('')` is 0 (`tests/tafc/int-text.b`). Not followed: `INT('+4')` is
+  `+4` in TAFC and 4 in jbcc.
+- A FIELD position or count that is empty or below 1 means 1, and a
+  fraction truncates (`tests/tafc/field-positions.b`). A text position
+  gave `a` and then `''` in two TAFC runs; jbcc takes it as 1.
+- MATBUILD and `MAT A = MAT B` take an unassigned element as `''`
+  (`tests/tafc/unassigned-matrix.b`), and MATBUILD leaves out trailing
+  unassigned elements as it does empty ones; jbcc stopped with
+  "unassigned element in matrix".
+- MOD and REM take text that is not a number as 0
+  (`tests/tafc/mod-text.b`), as T24 takes `MOD(DATE[1,4], 4)` of unset
+  dates. Not followed: a zero divisor gives `0.0nan` in TAFC; jbcc returns
+  the dividend.
+- READNEXT from a variable that holds a dynamic array, not a select list,
+  reads its fields and leaves it unchanged
+  (`tests/tafc/readnext-variable.b`); jbcc stopped with "READNEXT requires
+  a select list".
+- `@(x,y)` with a negative coordinate is the one-argument code: `@(0,-3)`
+  is `@(0)` and `@(-2,1)` is `@(-2)` (`tests/tafc/cursor-negative.b`);
+  jbcc stopped with "negative cursor coordinate".
+- A matrix subscript that is text and not a number is 0: `A('US0010001')`
+  is `A(0)`, as T24 unit tests call `setRCompany('US0010001', R)`
+  (`tests/tafc/matrix-text-subscript.b`). TAFC warns, and from the second
+  such subscript in a program reports ARRAY_SUBS, on a read too; jbcc
+  takes each as 0. jbcc stopped with "invalid matrix subscript".
+- A dynamic-array position below -1 appends, as -1 does: `Y<-2> = 'c'`,
+  `Y<1,-3> = 'd'` and `INS 'g' BEFORE Y<-2>` add a field or value at the
+  end, and `DEL Y<-2>` does nothing (`tests/tafc/negative-array-index.b`);
+  jbcc stopped with "expected an integer dynamic-array index".
+- A MAT parameter read or assigned with fewer subscripts than the
+  caller's matrix has takes the missing ones as 1: `X(2)` of a caller's
+  `A(3,2)` is `A(2,1)` (`tests/tafc/mat-param-rank.b`); jbcc stopped with
+  "wrong number of MAT parameter subscripts". A local matrix read that way
+  fails to compile in TAFC, as in jbcc.
+- LOCATE searches from 1 when its start is `''`, 0 or a negative
+  coordinate, and truncates a fraction: `LOCATE X IN A,''`, `IN A,0` and
+  `IN B<-1>` search all of A or B, and `IN C,1.5` from 1
+  (`tests/tafc/locate-starts.b`). jbcc stopped with "LOCATE start must be
+  a positive integer" or "LOCATE positions start at one".
+- TRIM with a trim string longer than one character trims its first
+  character: `TRIM(X, '}}', 'T')` trims `}` (`tests/tafc/trim-string.b`);
+  jbcc stopped with "TRIM requires a single trim byte".
+- An FMT pattern after L or R needs no parentheses: `FMT('123456',
+  'R###/###')` is `123/456` and `FMT('12', 'R###/###')` is `   / 12`
+  (`tests/tafc/fmt-masks.b`). `R#10` stays a fill and a width.
+- More masks from T24's `X 'text'` typos (`tests/tafc/fmt-typos.b`): a
+  mask of digits leaves text and `''` as they are, and two digits round a
+  number to the first one's places (`FMT(1.5, '24')` is `1.50`); L, R or T
+  before text that is no FMT code gives that text (`'LIMIT'` is `IMIT`,
+  `'RT.SC.DOC.STATUS'` is `.SC.DOC.STATUS`). Not followed: longer digit
+  masks scale the number (`FMT(7, '100200')` is `70000.0`); jbcc still
+  reports them.
+- Empty and text operands where T24 code passes them
+  (`tests/tafc/text-operands.b`), each of which jbcc stopped at: FOR
+  starts at 0 from `''` or text, and a text bound is 0; ON truncates a
+  fraction (`ON 2.7` is `ON 2`) and takes text as 0, out of range; DEL at
+  a `''` or text position deletes nothing; FINDSTR with occurrence `''` or
+  0 finds nothing; DROUND gives text, and `''`, back as it is; CHANGE with
+  an empty occurrence count changes every occurrence; LOCALDATE of `''` is
+  that of 0; OCONV of a date past 9999 writes the year's last four digits
+  (`OCONV("20091224", 'D-')` is `11-25-6975`, of year 56975). LOCATE holds
+  its start in 32 bits: `X<1, 99999999999>` starts at 1215752191
+  (`tests/tafc/locate-starts.b`). ON out of range branches to the first
+  or last label in TAFC too, which traps (COMPUTED_LESS, COMPUTED_MORE);
+  jbcc warns and continues, as before.
+- ENCRYPT with JBASE_SECUREHASH_SHA256 (32) gives the SHA-256 digest of
+  the value, ignoring the key, and its Base64 form with the BASE64 mask
+  (`tests/tafc/encrypt-sha256.b`); jbcc required a backend.
+- An FMT fill mask of width 0 (`'L%0'`, as T24 builds `'L%' :
+  decimals`) gives the value as it is (`tests/tafc/fmt-masks.b`).
+- Units that declare a named COMMON block with fewer or more members
+  share the members they have, by position; a member only a larger
+  declaration has starts as `0` (`tests/tafc/common-members.b`). jbcc
+  rejected the program ("incompatible COMMON layout"); it now sizes each
+  block for its largest declaration. Ranks must still agree.
+- What jbcc still rejects in R19's unit tests is mostly what TAFC rejects
+  too: a string followed by `@VM` or `FM` without `:` (`""@VM`), and
+  text after the final `END`, are syntax errors in TAFC.
+- Under prime, numbers with blanks around them compare as numbers:
+  `" 10100002401" = "10100002401"` and `"20160113    " = "20160113"`
+  hold, `" " = ""` does not (`tests/tafc/compare-blanks.b`); jbcc
+  compared their bytes.
+- DYNTOXML, XMLTODYN and XMLTOXML (`tests/tafc/xml-transforms.b`). TAFC
+  transforms with Xalan, whose library `libTAFCxml.so` needs
+  `libcurl.so.4`: the image lacks it, so the probe was recorded with a
+  local image that adds Debian's `libcurl4`. DYNTOXML writes
+  `<?xml version="1.0" encoding ="ASCII"?><array>` and a
+  `<data attribute="f" value="v" subvalue="s">` element for each subvalue,
+  escaping `& < > " '`, and leaves out an empty one unless it ends the
+  array or follows another subvalue. XMLTODYN reads that form back, and
+  needs the XML declaration (else `Invalid XML document`, status -1);
+  a missing value or subvalue is 1. A stylesheet's result starts
+  `<?xml version="1.0" encoding="UTF-8"?>` with no line break, or is plain
+  text for `method="text"`; XMLTOXML without one gives
+  `Invalid XML StyleSheet`. jbcc loads libxml2 and libxslt when a program
+  first transforms (`dlopen`), so programs link without them; without
+  them it stops as before. Not followed: Xalan's own error messages (a
+  malformed stylesheet gives `Xalan fatal error: ...`; jbcc gives
+  `Invalid XML StyleSheet`), and XMLTODYN with data elements out of order
+  (TAFC loses some).
+- FMT masks from T24 code (`tests/tafc/fmt-masks.b`): a width before the
+  justification of a numeric mask (`'16R2,'` pads as `'R2,#16'`), the
+  precision after the separator (`'25R,2'`), text justified in the width,
+  `''` as 0 under R and `''` under L, a fill character before the
+  justification (`'40=L'`, `'18.L'`; `''` fills the width), a one-digit
+  mask rounding to that many places, and a mask that starts with no FMT
+  code (`'|'`, `'@ID'`, `INTEREST`, `Q4`) giving `''`: T24 writes
+  `X '|'` for `X : '|'`. Not followed: `'R2,2'` gives `2`, `'200'` and
+  `'1-2'` other text, `'R2Q'` `Q` and `'R%'` the last character; jbcc
+  still reports these masks.
+- Past the end of its list, REMOVE sets the variable to `''` and the
+  mark to 0, under prime and jbase (`tests/tafc/remove-end.b`). jbcc left
+  the variable unchanged, so a T24 loop `WHILE X:POS` never ended once a
+  list's last element was taken.
+- An empty substring start or length, or INS position, is 0
+  (`tests/tafc/empty-positions.b`): `S['',3]` is `S[1,3]`, `S[2,'']` is
+  `''`, and `INS X BEFORE R<''>` inserts a first field. Text that is not
+  a number there varies in TAFC (`S['x',3]` is `S[1,3]`, `S['3x',2]` is
+  `''`, and INS before `R<'x'>` wrote thousands of field marks); jbcc
+  still stops.
 
 ## 4. Fixes in implemented functions
 
@@ -425,11 +561,13 @@ Done for section 4 (2026-11-27):
   (TAFC gives `-1^-30` one way and `1^29` the other).
 - CacheStats CACHE_SIZE counts items, the purge limit counts items, and
   CacheClear drops the bucket (`tests/snippets/cache.b` now matches TAFC).
-- Not copied, listed in LANGUAGE-GAPS: spaced comparison chains (TAFC
-  reads `2 < 3 > 0` as an extraction plus implicit format), pre-1970
-  timestamp truncation, and the 2038 overflow.
-- Still open: `@(-1)` and the `@(-n)` table (with section 6), `@TTY`
-  (`''` in TAFC without a terminal, `phantom` in jbcc), and the
+- Not copied, listed in LANGUAGE-GAPS: pre-1970 timestamp truncation, and
+  the 2038 overflow. Spaced comparison chains now follow TAFC: `2 < 3 > 0`
+  is the extraction `2<3>` with an implicit format, and `2 < 3 >= 0` is
+  `2<3> = 0` (`tests/tafc/comparison-chains.b`); jbcc compared before.
+- `@TTY` without a terminal is `''`, as in TAFC (`tests/tafc/at-tty.b`);
+  a unit test (`JBC_UTF`) still gives `phantom`, which T24 tests for.
+- Still open: `@(-1)` and the `@(-n)` table (with section 6), and the
   `fmt-numeric-g` lines where TAFC prints `345,600.00` for a scaled mask
   and `Error in Range Test.` for range masks.
 

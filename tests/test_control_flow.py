@@ -23,7 +23,6 @@ def test_matbuild_diagnostics(compiler, subtests):
         in build.stderr
     )
     for fixture_name, message in (
-        ('matbuild_1.b', expected_text('matbuild-diagnostics_2.stderr')),
         ('matbuild_2.b', expected_text('matbuild-diagnostics_3.stderr')),
         ('matbuild_3.b', expected_text('matbuild-diagnostics_4.stderr')),
     ):
@@ -471,7 +470,7 @@ def test_clear_resets_local_storage_and_preserves_shared_slots(compiler):
 def test_clear_requires_a_path_that_initializes_the_local(compiler):
     source = ROOT / 'tests/programs/clear-unassigned-local.b'
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode == 1
     assert result.stderr == expected_text(
@@ -548,7 +547,7 @@ def test_spaced_concatenating_assignment_requires_initial_value(compiler):
         / 'tests/programs/spaced-concatenating-assignment-requires-initial-value.b'
     )
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert (
@@ -613,19 +612,16 @@ def test_indexed_jump_selector(compiler):
     run = compiler.run_native(source, function)
     assert run.returncode == 0, run.stderr
     assert run.stdout == expected_bytes('indexed-jump-selector.stdout')
-    for fixture_name in (
-        'dispatch-variant-2_1.b',
-        'dispatch-variant-2_2.b',
+    # TAFC takes text as 0, out of range, and truncates a fraction
+    # (tests/tafc/text-operands.b).
+    for fixture_name, stderr in (
+        ('dispatch-variant-2_1.b', 'warning: ON selector out of range, using label 1'),
+        ('dispatch-variant-2_2.b', ''),
     ):
         source = ROOT / 'tests/programs/indexed-jump-selector' / fixture_name
         run = compiler.run_native(source)
-        assert run.returncode != 0
-        assert (
-            expected_text(
-                'indexed-jump-selector.stderr', source=source
-            ).encode()
-            in run.stderr
-        )
+        assert run.returncode == 0
+        assert stderr.encode() in run.stderr and (stderr or not run.stderr)
 
 
 def test_indexed_jump_range(compiler):
@@ -719,7 +715,7 @@ def test_deferred_convert_target_fails_only_when_reached(compiler):
     source = ROOT / 'tests/programs/deferred-convert-target.b'
     binary = compiler.work / 'program'
     command = [CLI, '--exe', source, '-o', binary]
-    strict = subprocess.run(command, capture_output=True, text=True)
+    strict = subprocess.run([*command, '--reject-unassigned-reads'], capture_output=True, text=True)
     assert strict.returncode == 1
     assert f"{source}:3:28: unassigned variable 'Display'" in strict.stderr
     deferred = subprocess.run(
@@ -755,7 +751,7 @@ def test_deferred_scalar_read_warns_and_fails_only_when_reached(
     )
     binary = compiler.work / 'program'
     command = [CLI, '--exe', source, '-o', binary]
-    strict = subprocess.run(command, capture_output=True, text=True)
+    strict = subprocess.run([*command, '--reject-unassigned-reads'], capture_output=True, text=True)
     assert strict.returncode == 1
     assert strict.stderr == expected_text(
         'deferred-scalar-read-warns-and-fails-only-when-reached.stderr',
@@ -810,7 +806,7 @@ def test_deferred_compound_assignment_checks_previous_value_when_reached(
     source = ROOT / 'tests/programs/deferred-compound-assignment.b'
     binary = compiler.work / 'program'
     command = [CLI, '--exe', source, '-o', binary]
-    strict = subprocess.run(command, capture_output=True, text=True)
+    strict = subprocess.run([*command, '--reject-unassigned-reads'], capture_output=True, text=True)
     assert (strict.returncode, strict.stderr) == (
         1,
         expected_text(
@@ -894,12 +890,13 @@ def test_common_storage(compiler):
     run = compiler.run_native(caller, sub)
     assert run.returncode == 0, run.stderr
     assert run.stdout == expected_bytes('common-storage.stdout')
+    # A unit may give a COMMON matrix other dimensions; the first stay
+    # (TAFC, tests/tafc/common-dims.b).
     sub = ROOT / 'tests/routines/common-storage/sub-variant-2.b'
-    result = subprocess.run(
-        [CLI, caller, sub, '-o', compiler.c], text=True, capture_output=True
+    run = compiler.run_native(caller, sub)
+    assert (run.returncode, run.stdout, run.stderr) == (
+        0, b'caller\tmatrix\t0\t0\n', b''
     )
-    assert result.returncode != 0
-    assert expected_text('common-storage.stderr') in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -961,44 +958,18 @@ def test_repeated_include_reuses_common_matrix_slots(compiler):
     assert result.stderr == b''
 
 
-def test_repeated_common_matrix_rejects_incompatible_dimensions(
-    compiler, subtests
-):
+@pytest.mark.parametrize(
+    'fixture_name', ['bad.b', 'bad-variant-2_1.b', 'bad-variant-2_2.b']
+)
+def test_repeated_common_matrix_keeps_first_dimensions(compiler, fixture_name):
+    # TAFC keeps the dimensions a COMMON matrix was first given
+    # (tests/tafc/common-dims.b).
     source = (
-        ROOT
-        / 'tests/routines/repeated-common-matrix-rejects-incompatible-dimensions/bad.b'
+        ROOT / 'tests/routines/repeated-common-matrix-keeps-first-dimensions'
+        / fixture_name
     )
-    result = subprocess.run(
-        [CLI, source, '-o', compiler.c], capture_output=True
-    )
-    assert result.returncode != 0
-    assert (
-        expected_text(
-            'repeated-common-matrix-rejects-incompatible-dimensions.stderr',
-            source=source,
-        ).encode()
-        in result.stderr
-    )
-
-    for fixture_name in (
-        'bad-variant-2_1.b',
-        'bad-variant-2_2.b',
-    ):
-        with subtests.test(source=fixture_name):
-            source = (
-                ROOT
-                / 'tests/routines/repeated-common-matrix-rejects-incompatible-dimensions'
-                / fixture_name
-            )
-            result = compiler.run_native(source)
-            assert result.returncode != 0
-            assert (
-                expected_text(
-                    'repeated-common-matrix-rejects-incompatible-dimensions_2.stderr',
-                    source=source,
-                ).encode()
-                in result.stderr
-            )
+    result = compiler.run_native(source)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b'', b'')
 
 
 def test_dim_reuses_named_and_unnamed_common_matrix_slots(compiler):
@@ -1070,21 +1041,12 @@ def test_common_matrix_subscript_mismatches_report_when_reached(
         pytest.param('shape_5.b', id='shape-5'),
     ],
 )
-def test_dim_reports_a_reached_common_matrix_resize(compiler, fixture_name):
+def test_dim_keeps_common_matrix_dimensions(compiler, fixture_name):
     source = (
-        ROOT
-        / 'tests/routines/dim-reports-a-reached-common-matrix-resize'
-        / fixture_name
+        ROOT / 'tests/routines/dim-keeps-common-matrix-dimensions' / fixture_name
     )
     result = compiler.run_native(source)
-    assert result.returncode == 1, result.stderr
-    assert result.stdout == b''
-    assert (
-        result.stderr
-        == expected_text(
-            'dim-reports-a-reached-common-matrix-resize.stderr', source=source
-        ).encode()
-    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, b'', b'')
 
 
 def test_runtime_common_dimensions(compiler):
@@ -1220,22 +1182,14 @@ def test_repeated_local_dim_rejects_changed_rank(compiler):
         pytest.param('shape_3.b', id='shape-3'),
     ],
 )
-def test_repeated_local_dim_reports_reached_resize(compiler, fixture_name):
-    source = (
-        ROOT
-        / 'tests/routines/repeated-local-dim-reports-reached-resize'
-        / fixture_name
-    )
+def test_repeated_local_dim_resizes(compiler, fixture_name):
+    # TAFC resizes a local matrix whose DIM runs again (tests/tafc/dim-again.b).
+    source = ROOT / 'tests/routines/repeated-local-dim-resizes' / fixture_name
     result = compiler.run_native(source)
-    assert (result.returncode, result.stdout) == (
-        1,
-        expected_bytes('repeated-local-dim-reports-reached-resize.stdout'),
-    )
-    assert (
-        result.stderr
-        == expected_text(
-            'repeated-local-dim-reports-reached-resize.stderr', source=source
-        ).encode()
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        expected_bytes('repeated-local-dim-resizes.stdout'),
+        b'',
     )
 
 
@@ -1250,9 +1204,6 @@ def test_repeated_local_dim_reports_reached_resize(compiler, fixture_name):
             3,
             'local-dimension-errors_3.stderr',
             id='n-2-if-0-then-dim-a-n-mat-a-0',
-        ),
-        pytest.param(
-            4, 'local-dimension-errors_4.stderr', id='for-n-1-to-2-dim-a-n-next'
         ),
         pytest.param(
             5, 'local-dimension-errors_5.stderr', id='n-2-dim-a-n-n-3-a-n-1'
@@ -1285,11 +1236,6 @@ def test_local_dimension_errors(compiler, case_number, location_fixture):
             'runtime-common-dimension-errors_3.stderr',
             id='n-2-if-0-then-common-a-n-mat-a-0',
         ),
-        pytest.param(
-            4,
-            'runtime-common-dimension-errors_4.stderr',
-            id='for-n-1-to-2-common-a-n-next',
-        ),
     ],
 )
 def test_runtime_common_dimension_errors(
@@ -1310,13 +1256,17 @@ def test_common_runtime_shape_across_routines(compiler):
     main = ROOT / 'tests/routines/common-runtime-shape-across-routines/main.b'
     sub = ROOT / 'tests/routines/common-runtime-shape-across-routines/sub.b'
     run = compiler.run_native(main, sub)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'common-runtime-shape-across-routines.stderr', sub=sub
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout, run.stderr) == (0, b'', b'')
+
+
+@pytest.mark.parametrize(
+    'directory', ['local-dimension-errors', 'runtime-common-dimension-errors']
+)
+def test_dimension_run_again_in_a_loop(compiler, directory):
+    # A local DIM resizes and a COMMON matrix keeps its first dimensions.
+    source = ROOT / 'tests/routines' / directory / 'bad_4.b'
+    run = compiler.run_native(source)
+    assert (run.returncode, run.stdout, run.stderr) == (0, b'', b'')
 
 
 def test_assignment_predicates_on_arguments(compiler):
@@ -1462,7 +1412,7 @@ def test_case_assignment_diagnostics_exclude_unreachable_and_sibling_arms(
         / fixture_name
     )
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert (
@@ -1601,7 +1551,7 @@ def test_for_reads_without_an_initializer_are_compile_errors(
         / fixture_name
     )
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert (
@@ -1650,33 +1600,23 @@ def test_assignment_probe_does_not_initialize(
         / fixture_name
     )
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert str(source) + location in result.stderr
 
 
 def test_matrix_assignment_diagnostics(compiler):
+    # An unassigned element copies as unassigned, as in TAFC
+    # (tests/tafc/unassigned-matrix.b).
     source = ROOT / 'tests/routines/matrix-assignment-diagnostics/main.b'
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'matrix-assignment-diagnostics.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, b'')
     source = (
         ROOT / 'tests/routines/matrix-assignment-diagnostics/main-variant-2.b'
     )
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'matrix-assignment-diagnostics_2.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, b'')
 
 
 def test_matrix_fill_evaluates_expression_once(compiler):

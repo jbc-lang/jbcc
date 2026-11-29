@@ -24,9 +24,6 @@ PROBES = sorted((ROOT / 'tests/tafc').glob('*.b'))
 
 # Differences kept on purpose; LANGUAGE-GAPS.md gives the reasons.
 KNOWN_DIFFERENCES = {
-    'at-tty.b': "jbcc keeps 'phantom', which T24 tests for",
-    'comparison-chains.b': 'jbcc keeps spaced comparison chains',
-    'unassigned-continues.b': 'jbcc rejects provably unassigned reads',
 }
 
 
@@ -57,6 +54,10 @@ def test_probe_matches_tafc(compiler, probe):
         )
     source = compiler.work / probe.name
     source.write_bytes(main)
+    subroutines = []
+    for name, sub_source in crosscheck.subroutines_of(data):
+        subroutines.append(compiler.work / (name + '.b'))
+        subroutines[-1].write_bytes(sub_source)
     binary = compiler.work / 'probe'
     subprocess.run(
         [
@@ -66,6 +67,7 @@ def test_probe_matches_tafc(compiler, probe):
             *extra,
             '--exe',
             source,
+            *subroutines,
             '-o',
             binary,
         ],

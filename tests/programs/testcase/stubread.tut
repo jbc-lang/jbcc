@@ -1,0 +1,17 @@
+TESTCASE SAMPLE.STUBREAD_1
+* A stub of a data-access read with no return value of its own answers
+* from the records, and, when no stub matches exactly, a parameter a stub
+* expects as '' takes a record.
+    UTF.setTarget("SAMPLE.STUBREAD")
+    UTF.setRecord("F.SAMPLE", "7", "ADA" : @FM : "LOVELACE")
+    READ.STUB = UTF.addStub("F.READ")
+    UTF.addStubParam(READ.STUB, "F.SAMPLE", UTF.same())
+    UTF.addStubParam(READ.STUB, "7", UTF.same())
+    CHECK = UTF.addStub("SAMPLE.CHECK.RECORD")
+    UTF.addStubParam(CHECK, "", UTF.same())
+    UTF.addStubParam(CHECK, UTF.any(), "checked")
+    UTF.addParam(RESULT)
+    UTF.runTest()
+    UTF.assertEquals(RESULT, "LOVELACE/checked")
+    UTF.assertEquals(UTF.getNbInvocation(READ.STUB), 1)
+END

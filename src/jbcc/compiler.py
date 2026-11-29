@@ -420,22 +420,10 @@ def angle_tokens(words):
                     scopes[-1].append((i, tight))
         elif word == '>' and scopes[-1] and prev.word != '<':
             j, tight = scopes[-1].pop()
-            if not tight and following:
-                # Preserve spaced comparison chains such as A < B > C and
-                # A < B >= C. A selector can end before a binary operator.
-                if adjacent and following.word == '=':
-                    continue
-                clause = following.word in ('THEN', 'ELSE') or (
-                    in_locate and following.word in ('IN', 'BY', 'SETTING')
-                )
-                operand = following.kind in (
-                    'name',
-                    'system_name',
-                    'string',
-                    'number',
-                ) or following.word in ('(', '@')
-                if operand and following.word not in PRECEDENCE and not clause:
-                    continue
+            # TAFC PB201214 reads a spaced A < B > C as the extraction A<B>
+            # with C an implicit format, and A < B >= C as A<B> = C
+            # (tests/tafc/comparison-chains.b); a logical operator, THEN,
+            # ELSE or a bracket between them ends the pairing.
             words[j] = words[j]._replace(kind='array_open')
             words[i] = token._replace(kind='array_close')
     i = 0
@@ -1055,21 +1043,19 @@ class Matrix(NamedTuple):
             return f"frame->{self.field}.values"
         return f"frame->{self.field}->values"
 
+    # The storage holds the dimensions: a local DIM run again resizes it,
+    # and a COMMON matrix keeps the dimensions it was first given.
     @property
     def limits(self):
         if self.shape is None:
             return f"frame->{self.field}.bounds"
-        if None in self.shape:
-            return f"frame->{self.field}->bounds"
-        return "(const int[]){" + ", ".join(map(str, self.shape)) + "}"
+        return f"frame->{self.field}->bounds"
 
     @property
     def count(self):
         if self.shape is None:
             return f"frame->{self.field}.count"
-        if None in self.shape:
-            return f"frame->{self.field}->count"
-        return math.prod(n + 1 for n in self.shape)
+        return f"frame->{self.field}->count"
 
     @property
     def rank(self):
@@ -1292,6 +1278,7 @@ class Compiler:
         self.uses_execute = False
         self.uses_putenv = False
         self.uses_regexp = False
+        self.uses_xml = False
         self.uses_host_info = False
         self.uses_cache = False
         self.uses_chdir = False
@@ -3850,7 +3837,7 @@ class Compiler:
         self.expect('=')
         initial = self.expression()
         symbol = self.variable(counter.word)
-        self.emit(f"assign_value(&{symbol}, {initial});")
+        self.emit(f"assign_value(&{symbol}, jbc_for_start({initial}));")
         self.assigned.add(counter.word)
         self.expect('TO')
         self.begin_loop()
@@ -4292,7 +4279,7 @@ class Compiler:
                 f"(jbc_utf_argument[]){{{', '.join(stub_args)}}}" if stub_args else "NULL"
             )
             return self.temporary(
-                f"jbc_utf_stub({c_string(target.word)}, {len(stub_args)}, {vector})"
+                f"jbc_utf_c_function({c_string(target.word)}, {len(stub_args)}, {vector})"
             )
         reason = c_string(
             f"C function '{target.word}' requires the jBASE C runtime"
@@ -4331,6 +4318,8 @@ class Compiler:
         self.expect(')')
         self.record_api_call(opening, 2 if status == 'NULL' else 3)
         reason = c_string(f"{opening.word} requires an XML backend")
+        if opening.word != 'DYNTOXMLEXT':
+            self.uses_xml = True
         return self.temporary(
             f"jbc_xml_transform({value}, {stylesheet}, {status}, {reason}, {self.location(opening)})"
         )
@@ -4605,7 +4594,7 @@ class Compiler:
                 matrix.field if pending else f"matrix{len(self.local_arrays)}"
             )
             self.local_arrays[field] = (
-                None if None in shape else math.prod(n + 1 for n in bounds)
+                None if None in shape else (bounds, self.location(token))
             )
 
         if common or None in shape:
@@ -4659,22 +4648,14 @@ class Compiler:
         block_name = matrix.common_block
         kind = "local" if block_name is None else "COMMON"
         message = f"incompatible {kind} matrix dimensions"
-        if len(matrix.shape) != len(shape) or (
-            not resize and not compatible_dimensions(matrix.shape, shape)
-        ):
+        # Only the rank must agree: the storage resizes a local matrix and
+        # keeps a COMMON matrix's first dimensions (jbc_matrix_storage).
+        if len(matrix.shape) != len(shape):
             self.error(message, token)
         if None not in shape and matrix.shape == shape:
             return
 
         mismatch = 'NULL'
-        if resize:
-            message = f"{kind} matrix resize is unsupported"
-            mismatch = c_string(message)
-        for expected, bound in zip(matrix.shape, bounds):
-            if expected is not None and expected != bound:
-                self.emit(
-                    f'if ({bound} != {expected}) numeric_error({self.location(token)}, {c_string(message)});'
-                )
         slot = f"frame->{matrix.field}"
         key = "NULL"
         if block_name is not None:
@@ -4698,6 +4679,17 @@ class Compiler:
             )
         elif None in matrix.shape:
             kind = "COMMON" if matrix.common_block is not None else "local"
+            if kind == "local":
+                # In a unit test, a matrix used before its DIM runs is
+                # allocated (inferred: R19 tests write MAT R = '' before
+                # DIM R(...), which TAFC stops at but TAFJ runs); the DIM
+                # then resizes it.
+                rank = len(matrix.shape)
+                bound = {1: 1000, 2: 200}.get(rank, 20)
+                call = self.matrix_storage_call("NULL", "NULL", [bound] * rank, token)
+                self.emit("#ifdef JBC_UTF")
+                self.emit(f"if (!frame->{matrix.field}) frame->{matrix.field} = {call};")
+                self.emit("#endif")
             self.emit(
                 f'if (!frame->{matrix.field}) numeric_error({self.location(token)}, '
                 f'"{kind} matrix declaration has not executed");'
@@ -4790,10 +4782,15 @@ class Compiler:
         self.expect(')')
         if matrix.shape is None:
             self.emit(
-                f'if ({rank} != {len(subscripts)}) numeric_error({self.location(token)}, '
+                f'if ({rank} < {len(subscripts)}) numeric_error({self.location(token)}, '
                 '"wrong number of MAT parameter subscripts");'
             )
-        elif len(subscripts) != rank and matrix.common_block is None:
+        elif matrix.common_block is not None:
+            self.emit(
+                f'if ({rank} != {len(subscripts)}) numeric_error({self.location(token)}, '
+                '"COMMON matrix subscript count is unsupported");'
+            )
+        elif len(subscripts) != rank:
             self.error(f"expected {rank} subscripts for '{token.word}'", token)
         index = f"index_{self.temporaries}"
         self.temporaries += 1
@@ -4801,7 +4798,7 @@ class Compiler:
             f"size_t {index} = jbc_matrix_{'read_' if reading else ''}index({rank}, {matrix.limits}, {len(subscripts)}, "
             f"(const char *[]){{{', '.join(subscripts)}}}, {self.location(token)});"
         )
-        return f"({matrix.base})[{index}]"
+        return f"(*jbc_element({matrix.base}, {index}))"
 
     def prefix_step(self, statement=False):
         operator = self.current
@@ -5968,9 +5965,13 @@ class Compiler:
                 f"    frame.{block.field} = jbc_storage({len(block.shapes)}, {c_string(name)});"
             )
             lines.extend("    " + init for init in block.initializers)
-        for field, size in self.local_arrays.items():
-            if size is not None:
-                lines.append(f"    frame.{field} = storage({size}, NULL);")
+        for field, static in self.local_arrays.items():
+            if static is not None:
+                bounds, location = static
+                lines.append(
+                    f"    frame.{field} = jbc_matrix_storage(NULL, NULL, {len(bounds)}, "
+                    f"(const int[]){{{', '.join(map(str, bounds))}}}, NULL, {location});"
+                )
         if not self.routine:
             # The default select list an EXECUTE caller passed.
             lines.append("    jbc_init_lists();")
@@ -6150,6 +6151,25 @@ def render_indirect_calls(units):
                 "    }",
             ]
         )
+    # In a unit test build, a routine the program lacks answers from the
+    # test's stubs, as T24 code CALLs @methodName with a name the test
+    # stubs (PP InwardMappingFramework.executeBulkLevel, 'ack.api').
+    lines.extend(
+        [
+            "#ifdef JBC_UTF",
+            "    if (!strcmp(message, \"unknown subroutine\")) {",
+            "        int count = (int)strlen(kinds);",
+            "        jbc_utf_argument utf_args[count ? count : 1];",
+            "        for (int i = 0; i < count; ++i)",
+            "            utf_args[i] = kinds[i] == 'M' ? (jbc_utf_argument){NULL, args[i].matrix, 0}",
+            "                          : kinds[i] == 'S' ? (jbc_utf_argument){args[i].scalar, {0}, 0}",
+            "                                            : (jbc_utf_argument){NULL, {0}, 0};",
+            "        jbc_utf_stub(name, count, utf_args);",
+            "        return;",
+            "    }",
+            "#endif",
+        ]
+    )
     lines.extend(
         [
             """    fprintf(stderr, "%s:%d:%d: %s '%s'\\n", file, line, column, message, name);""",
@@ -6199,30 +6219,31 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
         "    (void)params;",
         "    (void)result;",
     ]
+    aliases_of = {}
+    for alias, routine in (aliases or {}).items():
+        aliases_of.setdefault(routine, []).append(alias)
     for unit in units:
         if not unit.routine:
             continue
         kinds = tuple(unit.formals.values())
+        # A scalar parameter for a MAT formal gives the routine a matrix of
+        # its fields (jbc_utf_scalar_matrix).
         fits = " && ".join(
             [f"count <= {len(kinds)}"]
             + [
-                f"(count <= {i} || {'!' if matrix else ''}params[{i}].scalar)"
+                f"(count <= {i} || params[{i}].scalar)"
                 for i, matrix in enumerate(kinds)
+                if not matrix
             ]
         )
         args = [
-            f"(count > {i} ? params[{i}].matrix : (jbc_matrix){{0}})"
-            if matrix
-            else f"(count > {i} ? params[{i}].scalar : &spare[{i}])"
+            f"matrices[{i}]" if matrix else f"(count > {i} ? params[{i}].scalar : &spare[{i}])"
             for i, matrix in enumerate(kinds)
         ]
+        loose = [i for i, matrix in enumerate(kinds) if matrix]
         if unit.is_function:
             args.insert(0, "result")
-        names = [unit.routine.word] + sorted(
-            alias
-            for alias, routine in (aliases or {}).items()
-            if routine == unit.routine.word
-        )
+        names = [unit.routine.word] + sorted(aliases_of.get(unit.routine.word, ()))
         matches = " || ".join(
             f"strcmp(name, {c_string(n, unit.encoding)}) == 0" for n in names
         )
@@ -6238,12 +6259,39 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
                     if any(not matrix for matrix in kinds)
                     else []
                 ),
+                *(
+                    [f"        jbc_matrix matrices[{len(kinds)}] = {{{{0}}}};"]
+                    + [
+                        f"        if (count > {i}) matrices[{i}] = params[{i}].scalar"
+                        f" ? jbc_utf_scalar_matrix(params[{i}].scalar) : params[{i}].matrix;"
+                        for i in loose
+                    ]
+                    if loose
+                    else []
+                ),
                 f"        {routine_symbol(unit.routine.word)}({', '.join(args)});",
+                *(
+                    f"        if (count > {i} && params[{i}].scalar) jbc_utf_scalar_back(params[{i}].scalar, matrices[{i}]);"
+                    for i in loose
+                ),
                 "        return 1;",
                 "    }",
             ]
         )
     lines.extend(["    return 0;", "}"])
+    return "\n".join(lines)
+
+
+def render_common_sizes(layouts):
+    """jbc_common_size: the most members any unit declares for each named
+    COMMON block, so that its storage holds them all whichever unit runs
+    first (tests/tafc/common-members.b)."""
+    if not layouts:
+        return ""
+    lines = ["static size_t jbc_common_size(const char *name)", "{", "    (void)name;"]
+    for name, shapes in sorted(layouts.items()):
+        lines.append(f"    if (!strcmp(name, {c_string(name)})) return {len(shapes)};")
+    lines += ["    return 0;", "}"]
     return "\n".join(lines)
 
 
@@ -6447,7 +6495,30 @@ def compile_program(
     )
 
 
-def link_units(
+def link_units(units, *args, **kwargs):
+    """Check the linkage of compiled units, one main program and its
+    routines, and return the program's C source and libraries (link_parts
+    takes the same arguments)."""
+    parts = link_parts(units, *args, **kwargs)
+    source = "\n".join(
+        [parts.features, parts.runtime]
+        + parts.prototypes
+        + [text for _, text in parts.rendered]
+        + parts.stubs
+    )
+    return source, parts.libraries
+
+
+class LinkedParts:
+    """A linked program in parts, so that a caller can compile each
+    routine apart from the program (unit_declarations) and reuse its
+    object; link_units joins them into one C source."""
+
+    def __init__(self, **fields):
+        self.__dict__.update(fields)
+
+
+def link_parts(
     units,
     memory_files=(),
     memory_dicts=(),
@@ -6459,9 +6530,8 @@ def link_units(
     utf_tables=None,
     utf_routines=None,
 ):
-    """Check the linkage of compiled units, one main program and its
-    routines, and return the program's C source and libraries. utf_tables
-    and utf_routines are render_utf_targets' tables and routines. Each unit
+    """link_units' checks and C, in parts (LinkedParts). utf_tables and
+    utf_routines are render_utf_targets' tables and routines. Each unit
     needs a distinct index (compile_unit's index). With stub_missing, a
     routine no unit defines gets a body that answers from the UTF stubs
     of a unit test (TUT.md)."""
@@ -6492,16 +6562,21 @@ def link_units(
     for unit in units:
         for name, block in unit.commons.items():
             known = layouts.setdefault(name, list(block.shapes))
-            if len(known) != len(block.shapes) or not all(
-                compatible_dimensions(a, b) for a, b in zip(known, block.shapes)
-            ):
+            # A COMMON matrix keeps the dimensions it is first given, as in
+            # TAFC (tests/tafc/common-dims.b), and units that declare fewer
+            # or more members share the ones they have by position
+            # (tests/tafc/common-members.b); the ranks agree.
+            if not all(len(a) == len(b) for a, b in zip(known, block.shapes)):
                 unit.error(
                     f"incompatible COMMON layout for /{name}/", block.token
                 )
             for i, shape in enumerate(block.shapes):
-                known[i] = tuple(
-                    x if x is not None else y for x, y in zip(known[i], shape)
-                )
+                if i < len(known):
+                    known[i] = tuple(
+                        x if x is not None else y for x, y in zip(known[i], shape)
+                    )
+                else:
+                    known.append(shape)
         for target, kinds, is_function in unit.calls:
             if target.word in stubs:
                 formals, stub_is_function = stubs[target.word]
@@ -6533,36 +6608,87 @@ def link_units(
     prototypes.append(render_indirect_calls(units))
     prototypes.append(render_utf_targets(units, utf_aliases, utf_tables, utf_routines))
     prototypes.append(render_exit_callbacks(units))
+    prototypes.append(render_common_sizes(layouts))
     prototypes.append(render_subroutine_exists(units))
-    prototypes.append(
-        render_empty_arguments(
-            units,
-            {
-                **{
-                    routine_symbol(name): tuple(u.formals.values())
-                    for name, u in routines.items()
-                },
-                **{
-                    routine_symbol(name): kinds
-                    for name, (kinds, _) in stubs.items()
-                },
-            },
-        )
-    )
+    signatures = {
+        **{
+            routine_symbol(name): tuple(u.formals.values())
+            for name, u in routines.items()
+        },
+        **{routine_symbol(name): kinds for name, (kinds, _) in stubs.items()},
+    }
+    prototypes.append(render_empty_arguments(units, signatures))
     features = runtime_features(units)
     for unit in units:
         for warning in unit.warnings:
             print(warning, file=sys.stderr)
     if builtin_used:
         print(builtin_include_note(builtin_used), end='', file=sys.stderr)
-    source = "\n".join(
-        [features, runtime]
-        + prototypes
-        + [u.render(memory_files, memory_dicts, memory_locks) for u in units]
-        + [render_utf_stub(name, *stub) for name, stub in stubs.items()]
-    )
     libraries = ['-lm'] if any(unit.uses_math for unit in units) else []
-    return source, libraries
+    return LinkedParts(
+        features=features,
+        runtime=runtime,
+        prototypes=prototypes,
+        rendered=[
+            (u, u.render(memory_files, memory_dicts, memory_locks))
+            for u in units
+        ],
+        stubs=[render_utf_stub(name, *stub) for name, stub in stubs.items()],
+        libraries=libraries,
+        signatures=signatures,
+        is_function={
+            **{routine_symbol(n): u.is_function for n, u in routines.items()},
+            **{routine_symbol(n): f for n, (_, f) in stubs.items()},
+        },
+    )
+
+
+# What a routine compiled apart from its program declares of the program's
+# own definitions (render_indirect_calls, render_subroutine_exists), which
+# the program then defines without static (SEPARATE_HOOKS).
+INDIRECT_CALL_DECLARATIONS = (
+    "typedef union { jbc_variable *scalar; jbc_matrix matrix; } jbc_argument;\n"
+    "int jbc_match_call_kinds(const char *actual, const char *expected);\n"
+    "void jbc_call_indirect(const char *name, const char *kinds, const jbc_argument *args,\n"
+    "                       const char *file, int line, int column);"
+)
+SUBROUTINE_EXISTS_DECLARATION = (
+    "const char *jbc_subroutine_exists(const char *name, jbc_variable *info);"
+)
+SEPARATE_HOOKS = ("jbc_call_indirect", "jbc_subroutine_exists")
+
+
+def unit_declarations(unit, parts):
+    """What a routine's C needs before it when compiled apart from the
+    rest of its program, after the runtime's header: the routines it calls
+    and its empty arguments. None when it can't be compiled apart."""
+    if not unit.routine:
+        return None
+    lines = []
+    if unit.has_indirect_call:
+        lines.append(INDIRECT_CALL_DECLARATIONS)
+    if unit.uses_subroutine_exists:
+        lines.append(SUBROUTINE_EXISTS_DECLARATION)
+    empty = {}
+    declared = set()
+    for target, kinds, is_function in unit.calls:
+        symbol = unit.call_symbol(target.word, kinds)
+        if symbol not in parts.signatures:
+            return None
+        formals = parts.signatures[symbol]
+        if symbol not in declared:
+            declared.add(symbol)
+            lines.append(
+                routine_signature(symbol, formals, parts.is_function[symbol])
+                + ";"
+            )
+        for i, kind in enumerate(kinds):
+            if kind is None:
+                empty[empty_argument_name(symbol, i)] = (
+                    '((jbc_matrix){0})' if formals[i] else EMPTY_SCALAR_ARGUMENT
+                )
+    lines += [f"#define {name} {value}" for name, value in empty.items()]
+    return "\n".join(lines)
 
 
 def render_utf_stub(name, kinds, is_function):
@@ -6584,6 +6710,8 @@ def render_utf_stub(name, kinds, is_function):
 
 def runtime_features(units):
     flags = []
+    if any(unit.commons for unit in units):
+        flags.append("#define JBC_COMMON_SIZES 1")
     if any(unit.uses_callonexit for unit in units):
         flags.append("#define JBC_CALLONEXIT 1")
     if any(unit.uses_math for unit in units):
@@ -6594,6 +6722,8 @@ def runtime_features(units):
         flags.append("#define JBC_PUTENV 1")
     if any(unit.uses_regexp for unit in units):
         flags.append("#define JBC_REGEXP 1")
+    if any(getattr(unit, "uses_xml", False) for unit in units):
+        flags.append("#define JBC_XML 1")
     if any(unit.uses_cache for unit in units):
         flags.append("#define JBC_CACHE 1")
     if any(unit.uses_host_info for unit in units):
@@ -6815,10 +6945,19 @@ def main(argv=None):
         action='store_true',
         help=option_help(
             """
-            When jbcc cannot prove that a variable is assigned before it is
-            read, warn and check it at runtime instead of rejecting the
-            program. Useful for code that relies on COMMON or on assignments
-            made in other routines.
+            The default: when jbcc cannot prove that a variable is assigned
+            before it is read, it warns and checks the read at runtime,
+            which warns and uses '', as TAFC does.
+            """
+        ),
+    )
+    diagnostics.add_argument(
+        '--reject-unassigned-reads',
+        action='store_true',
+        help=option_help(
+            """
+            Reject a program that reads a variable jbcc cannot prove is
+            assigned, instead of checking the read at runtime.
             """
         ),
     )
@@ -6881,7 +7020,7 @@ def main(argv=None):
             args.memory_dicts,
             args.memory_locks,
             source_encoding=args.source_encoding,
-            defer_unassigned_reads=args.defer_unassigned_reads,
+            defer_unassigned_reads=not args.reject_unassigned_reads,
             builtin_includes=args.builtin_includes,
             emulation=args.emulation,
         )

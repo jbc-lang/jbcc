@@ -1,5 +1,6 @@
 TESTCASE SAMPLE.LOG_1
-* In a unit test build, a DEFC function answers from the stubs.
+* In a unit test build, a DEFC function answers from the stubs, and one
+* the test doesn't stub does nothing.
     UTF.setTarget("SAMPLE.LOG")
     STUB = UTF.addStub("SampleLog")
     UTF.addStubParam(STUB, "hello", UTF.same())
