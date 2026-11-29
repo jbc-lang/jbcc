@@ -6821,7 +6821,15 @@ HELP_EPILOG = option_help(
 )
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    # Everything after the first -- belongs to the program that --run
+    # starts, so split it off before argparse, which would take it as more
+    # source files.
+    program_arguments = []
+    if '--' in argv:
+        split = argv.index('--')
+        argv, program_arguments = argv[:split], argv[split + 1 :]
     cli = argparse.ArgumentParser(
         description=__doc__,
         epilog=HELP_EPILOG,
@@ -6920,6 +6928,8 @@ def main():
             """
             Build a native executable and run it, passing on its exit status.
             Without -o the executable lives in a temporary directory.
+            Arguments after -- go to the program, as SENTENCE() sees them:
+            jbcc --run calc.b -- 3 4 +
             """
         ),
     )
@@ -6991,9 +7001,13 @@ def main():
             """
         ),
     )
-    args = cli.parse_args()
+    usage = cli.format_usage()
+    cli.usage = usage[len('usage: ') :].rstrip() + ' [-- ARGUMENT ...]'
+    args = cli.parse_args(argv)
     if args.o is None and not args.run:
         cli.error('the following arguments are required: -o')
+    if program_arguments and not args.run:
+        cli.error('arguments after -- need --run')
     try:
         if args.o is not None and any(
             args.o.resolve() == p.resolve() for p in args.source
@@ -7023,7 +7037,8 @@ def main():
                 )
                 if args.run:
                     completed = run_driver_command(
-                        [str(binary.absolute())], verbose=args.verbose
+                        [str(binary.absolute()), *program_arguments],
+                        verbose=args.verbose,
                     )
                     status = completed.returncode
                     return status if status >= 0 else 128 - status

@@ -163,6 +163,12 @@ temporary executable after the program exits. Use `-o` to keep it.
 ./jbcc --run -o banner tests/programs/banner.b
 ```
 
+Arguments after `--` go to the program, which reads them with `SENTENCE`:
+
+```sh
+./jbcc --run tests/programs/polish-calc.b -- 3 4 + 2 x
+```
+
 To inspect the generated C, try the coercion example.
 
 ```sh
@@ -3511,6 +3517,28 @@ These snippets have yet to be run on a reference jBC implementation.
 - `hanoi.b` solves the Towers of Hanoi for four disks. `GOSUB` has no local
   variables, so the recursion saves its arguments in dimensioned arrays
   indexed by depth.
+- `polish-calc.b` is a Reverse Polish calculator. It takes the expression
+  from the command line with `SENTENCE`, either as separate arguments or as
+  one quoted argument, and evaluates `1 2 +` when there is none. The stack
+  is a dynamic array, and `x` multiplies as well as `*`, which a shell would
+  expand. Errors such as a short stack exit with status 1. Run it with
+  `./jbcc --run tests/programs/polish-calc.b -- 3 4 + 2 x`.
+- `maze.b` generates a maze with a recursive backtracker, keeping the path
+  back to the start as a dynamic array. It takes the width, height and seed
+  from the command line, 12 by 8 with seed 1 by default. `RND` cannot be
+  seeded, so the program uses its own Park-Miller generator, and a seed
+  always gives the same maze. Run it with
+  `./jbcc --run tests/programs/maze.b -- 30 15 7`.
+- `map-coloring/map-coloring.b` reads a map of the 48 contiguous US states
+  and Washington, DC from standard input, prints its adjacency matrix and
+  colors it greedily with four colors. It splits input lines into tokens
+  with `TRIM` and `FIELD` and sizes its arrays with `DIM` at run time. It is
+  a port of the map coloring test of the
+  [Easy language compiler](https://github.com/begoon/easy), and
+  `map-coloring.input` and `map-coloring.output` are that test's input and
+  expected output, unchanged; the output keeps the carriage return the Easy
+  program writes after reading each state. Run it with
+  `./jbcc --run tests/programs/map-coloring/map-coloring.b < tests/programs/map-coloring/map-coloring.input`.
 
 SIN and COS take degrees. INT truncates toward zero. Explicit two-argument
 substring selection and replacement use one-based byte positions (negative

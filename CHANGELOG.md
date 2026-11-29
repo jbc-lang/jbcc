@@ -65,6 +65,9 @@ PB201214 as its recorded probe shows (TAFC-CROSSCHECK.md):
   are the runtime's own, and a matrix used before its DIM runs is
   allocated, and a stub's condition takes a matcher. 23,901 of the 26,307
   tests pass.
+- `jbcc --run main.b -- ARGUMENT ...` passes the arguments after `--` to the
+  program, which reads them with `SENTENCE`. Without `--run`, arguments
+  after `--` are an error.
 
 ### Changed
 
