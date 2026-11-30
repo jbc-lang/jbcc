@@ -1,0 +1,7 @@
+AA|A~B|B
+|a|b|c []
+first
+0 0
+copy first
+default second
+copy second

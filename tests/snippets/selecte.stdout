@@ -1,9 +1,8 @@
 first
 0	0
-copy second
+copy first
 default second
-numbered third
-copy third
-copy exhausted
+numbered first
+copy second
 empty 0
 unchanged
