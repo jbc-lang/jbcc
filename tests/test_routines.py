@@ -64,16 +64,6 @@ def test_callonexit_dispatches_linked_callbacks(
     save = ROOT / 'tests/routines/exit-callbacks/save.b'
     show = ROOT / 'tests/routines/exit-callbacks/show.b'
     wrong = ROOT / 'tests/routines/exit-callbacks/wrong.b'
-    program = """Name = 'SAVE.ARG'
-FOR I = 1 TO 2
-    CRT CALLONEXIT(Name:@VM:'payload':@VM:I)
-NEXT I
-CRT CALLONEXIT('SHOW.ARG')
-CRT CALLONEXIT('MISSING') > 0
-CRT CALLONEXIT('WRONG') > 0
-CRT CALLONEXIT('') > 0
-CRT 'main'
-"""
     source = (
         ROOT
         / 'tests/routines/callonexit-dispatches-linked-callbacks'

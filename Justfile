@@ -4,14 +4,14 @@ set positional-arguments
 default:
     @just --list
 
-# Sort imports and format the Python sources.
+# Sort imports, drop unused imports and format the Python sources.
 format:
-    uvx ruff check --select I --fix jbcc .
+    uvx ruff check --select I,F401,F811,F821,F841 --fix jbcc .
     uvx ruff format jbcc .
 
-# Check import order and Python formatting.
+# Check import order, unused and undefined names, and Python formatting.
 check:
-    uvx ruff check --select I jbcc .
+    uvx ruff check --select I,F401,F811,F821,F841 jbcc .
     uvx ruff format --check jbcc .
 
 # Run the compiler and native execution tests with pytest.

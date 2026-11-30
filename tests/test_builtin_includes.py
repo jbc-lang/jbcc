@@ -1,6 +1,5 @@
 import subprocess
 import sys
-from pathlib import Path
 
 from compiler_support import CLI, ROOT
 
