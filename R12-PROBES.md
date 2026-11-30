@@ -376,6 +376,23 @@ order of T24 use.
       with a text width, which gave other values in another TAFC run, and
       `PRINT ON 128`, which needs TAFC's spooler. 53 of the programs are now
       in `TAFC_OBSERVED` with TAFC's output; their error tests are gone.
+- [x] 19. Programs jbcc refused to compile that TAFC compiles.
+      `tafc-compiles.b`, `reuse-scalars.b`, `array-operators.b`.
+  - Fixed: ASSIGNED and UNASSIGNED of any expression (`ASSIGNED(2)` is
+    1); REUSE of a value outside a REUSE operation (`REUSE(2) + 3` is 5);
+    `Text[1] += 1` and the other compound assignments to a substring,
+    text in it being 0; MATREAD with a LOCKED clause, which never runs;
+    a second `$PACKAGE`; `EQU X TO` with nothing after it and `EQU X TO
+    2,` at the end of the source; `INPUT X _`; a list number past 10
+    (TAFC warns AMEND_CONSTANT at runtime). DEL, `++`, `--` and REMOVE of
+    an unassigned variable warn at runtime unless
+    `--reject-unassigned-reads` is given.
+  - Found: `+ - * /`, unary minus, MOD and REM work element by element
+    on a dynamic array, as ADDS does under prime, and REUSE works with
+    `+` and `-` too; jbcc took the array as text and warned. Fixed.
+  - Kept: `CLEARSELECT 12`, where TAFC crashes. `2 ^ A` gave 4 for
+    A = `1]2` after A took part in other operators but 1 for a literal
+    array; jbcc gives 1.
 
 ## Next
 

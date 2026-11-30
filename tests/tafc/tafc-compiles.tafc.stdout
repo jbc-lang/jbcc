@@ -1,0 +1,30 @@
+101
+10
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line     6 , Source tafc-compiles.b
+[ab1]
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line     7 , Source tafc-compiles.b
+[5b1]
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line     8 , Source tafc-compiles.b
+[5-1c]
+[x!yz]
+Invalid or uninitialised variable -- NULL USED ,
+Var R , Line    11 , Source tafc-compiles.b
+[]
+Invalid or uninitialised variable -- NULL USED ,
+Var Count , Line    12 , Source tafc-compiles.b
+1
+Invalid or uninitialised variable -- NULL USED ,
+Var Other , Line    13 , Source tafc-compiles.b
+-1
+-1
+Invalid or uninitialised variable -- NULL USED ,
+Var Missing , Line    14 , Source tafc-compiles.b
+[]0
+Invalid or uninitialised variable -- NULL USED ,
+Var Gone , Line    15 , Source tafc-compiles.b
+[]0
+no file
+done

@@ -432,9 +432,17 @@ Comparisons and truth tests round numeric operands the same way, so
 
 As in TAFC, arithmetic does not stop on bad operands. An empty string, a
 lone sign or a lone point is 0. Any other operand that is not a decimal
-number, such as `'abc'`, `'1E3'` or a dynamic array under prime, warns
-`Non-numeric value -- ZERO USED` at the operator and counts as 0. Division
-by zero, including `DIV` and `/=`, warns at the operator and gives 0.
+number, such as `'abc'` or `'1E3'`, warns `Non-numeric value -- ZERO
+USED` at the operator and counts as 0. Division by zero, including `DIV`
+and `/=`, warns at the operator and gives 0.
+
+`+`, `-`, `*`, `/`, their assignment forms, `++`, `--`, unary minus, MOD
+and REM work element by element on a dynamic array, as ADDS does under
+prime, under both emulations (TAFC PB201214,
+`tests/tafc/array-operators.b`): a missing, empty or text element is 0
+without a warning and a zero divisor gives 0, so `(1:@VM:2) + 10` is
+`11]2`, `(1:@VM:2) * 3` is `3]0` and `-(5:@VM:6)` is `-5]0` (TAFC
+multiplies by -1). `^` and comparisons take the whole value.
 jbcc writes these warnings to stderr; TAFC writes them to stdout. TAFC keeps a numeric literal at the unit's first
 PRECISION when a later PRECISION statement lowers it; jbcc rounds it at
 the PRECISION in force (`tests/snippets/precision.b`).
@@ -2080,15 +2088,16 @@ A direct `REUSE(scalar)` in either argument repeats that scalar at every
 position and evaluates it once. `REUSE` of a dynamic array has no effect,
 so its elements pair as usual, as in TAFC (`ADDS(REUSE(1:@VM:2), 3)` is
 `4]2`). `array * REUSE(scalar)`, `REUSE(scalar) * array` and the matching
-`/` forms use the same element-wise rules; this follows the infix form
-seen in T24's LI.SECURED.ONLINE.
+`/` forms, and `+` and `-` with REUSE on either side, use the
+element-wise rules of the operators above; this follows the infix form
+seen in T24's LI.SECURED.ONLINE. Elsewhere REUSE of a value is the value:
+`REUSE(2) + 3` is 5 (`tests/tafc/reuse-scalars.b`).
 [ADDS](https://jbc-lang.org/pages/adds.html), [SUBS](https://jbc-lang.org/pages/subs.html),
 [MULS](https://jbc-lang.org/pages/muls.html), [DIVS](https://jbc-lang.org/pages/divs.html).
 
 `array / REUSE(scalar)` and `REUSE(scalar) / array` divide element by
 element, preserving the dynamic-array marks. jbcc evaluates each REUSE
-operand once. A numeric zero divisor reports a runtime error at the
-division operator, following jbcc's scalar `/` rule.
+operand once. A zero divisor gives 0 for that position.
 
 CATS concatenates corresponding fields, values and subvalues. An unmatched
 element is copied through, and a wholly empty operand returns the other

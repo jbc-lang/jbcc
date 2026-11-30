@@ -1524,12 +1524,10 @@ def test_matread(compiler):
     )
     assert run.returncode != 0
     assert expected_text('matread.stderr', source=source) in run.stderr
+    # MATREAD takes no lock, so its LOCKED clause never runs (TAFC PB201214).
     source = ROOT / 'tests/io/matread/matread-variant-2.b'
-    run = subprocess.run(
-        [CLI, source, '-o', compiler.c], capture_output=True, text=True
-    )
-    assert run.returncode != 0
-    assert expected_text('matread_2.stderr', source=source) in run.stderr
+    run = compiler.run_native(source)
+    assert (run.returncode, run.stdout) == (0, b'')
 
 
 def test_matreadu(compiler):
@@ -1556,18 +1554,11 @@ def test_matwrite(compiler):
     assert (run.returncode, run.stderr) == (0, b'')
 
 
-def test_formlist_rejects_out_of_range_quoted_list_number(compiler):
+def test_formlist_takes_a_list_number_past_10(compiler):
+    # TAFC PB201214 compiles it and warns AMEND_CONSTANT at runtime.
     source = ROOT / 'tests/programs/formlist-invalid-number.b'
-    result = subprocess.run(
-        [CLI, source, '-o', compiler.c], capture_output=True, text=True
-    )
-    assert (result.returncode, result.stderr) == (
-        1,
-        expected_text(
-            'formlist-rejects-out-of-range-quoted-list-number.stderr',
-            source=source,
-        ),
-    )
+    run = compiler.run_native(source)
+    assert (run.returncode, run.stdout) == (0, b'')
 
 
 def test_file_select(compiler):
@@ -1577,12 +1568,10 @@ def test_file_select(compiler):
     assert run.returncode == 0, run.stderr
     assert run.stdout == expected_bytes('file-select.stdout')
     assert run.stderr == b''
+    # A list number past 10 compiles; TAFC PB201214 warns AMEND_CONSTANT.
     source = ROOT / 'tests/io/file-select.b'
-    run = subprocess.run(
-        [CLI, source, '-o', compiler.c], capture_output=True, text=True
-    )
-    assert run.returncode != 0
-    assert expected_text('file-select.stderr', source=source) in run.stderr
+    run = compiler.run_native(source)
+    assert run.stdout == b''
 
 
 def test_sselect_file(compiler):
@@ -1596,14 +1585,8 @@ def test_sselect_file(compiler):
 
 def test_sselect_diagnostics(compiler):
     source = ROOT / 'tests/io/sselect-diagnostics/sselect.b'
-    result = subprocess.run(
-        [CLI, source, '-o', compiler.c], capture_output=True, text=True
-    )
-    assert result.returncode != 0
-    assert (
-        expected_text('sselect-diagnostics.stderr', source=source)
-        in result.stderr
-    )
+    run = compiler.run_native(source)
+    assert run.stdout == b''
     source = ROOT / 'tests/io/sselect-diagnostics/sselect-variant-2.b'
     run = compiler.run_native(source)
     assert run.returncode != 0

@@ -85,8 +85,10 @@ PRECEDENCE.update(
 )
 FORMAT_PRECEDENCE = 6  # Identifier precedence in the reference grammar.
 REUSE_OPERATORS = {
-    '*': ('multiplication', 'jbc_muls'),
-    '/': ('division', 'jbc_divide_reuse'),
+    '+': ('addition', "jbc_reuse_operator('+', "),
+    '-': ('subtraction', "jbc_reuse_operator('-', "),
+    '*': ('multiplication', "jbc_reuse_operator('*', "),
+    '/': ('division', "jbc_reuse_operator('/', "),
 }
 
 
@@ -810,6 +812,13 @@ class Preprocessor:
         while i < len(words):
             name = words[i]
             if (
+                name.kind == 'name'
+                and i + 1 < len(words)
+                and words[i + 1].word in EQUATE_OPERATORS
+                and i + 2 >= len(words)
+            ):
+                break  # jpp takes EQU X TO with nothing after it, and defines nothing
+            if (
                 name.kind != 'name'
                 or i + 2 >= len(words)
                 or words[i + 1].word not in EQUATE_OPERATORS
@@ -971,10 +980,9 @@ class Preprocessor:
             directive_error(
                 opening, f"expected a package name after {opening.word}"
             )
-        if kind == 'package' and self.package is not None:
-            directive_error(opening, "duplicate $PACKAGE declaration")
+        # jpp takes a second $PACKAGE too; the first one names the unit.
         token = Token(name[1], kind, number, name.start(1) + 1, path)
-        if kind == 'package':
+        if kind == 'package' and self.package is None:
             self.package = token
         self.package_directives.append(token)
 
@@ -1072,11 +1080,10 @@ class Preprocessor:
             directive_error(conditions[-1].opening, "missing #ENDIF")
         if words:
             last = list(split_statements(words))[-1][1]
-            if is_equate(last):
-                directive_error(words[-1], "unfinished EQUATE list")
+            # jpp ends an EQUATE list at a trailing comma (EQU X TO 2,).
             if parentheses or not any(
                 token.kind == 'name'
-                and token.word in ('CRT', 'DISPLAY', 'PRINT')
+                and token.word in ('CRT', 'DISPLAY', 'PRINT', 'EQU', 'EQUATE')
                 for token in last
             ):
                 directive_error(words[-1], "unfinished comma continuation")
@@ -1822,12 +1829,14 @@ class Compiler:
             opening = self.current
             self.advance()
             self.expect('(')
-            if self.current.kind == 'name' and (
+            if self.current.kind != 'name' or self.following.word not in (')', '(', '<') or (
                 self.following.word == '<'
                 and self.word not in self.matrices
                 or self.following.word == '('
                 and self.component_call_member(self.word)
             ):
+                # An expression that is not a variable is assigned, as TAFC
+                # PB201214 gives ASSIGNED(2) as 1 and UNASSIGNED(X + 1) as 0.
                 # The reference applies ASSIGNED_IB to the extracted value,
                 # which is always assigned. jbcc accepts only extractions,
                 # as in T24 R13 RAISE.PENDING.ENTRIES, and component calls
@@ -2293,10 +2302,9 @@ class Compiler:
                 self.word not in REUSE_OPERATORS
                 or minimum > PRECEDENCE[self.word]
             ):
-                self.error(
-                    "REUSE requires a direct multiplication or division operand",
-                    wrapper,
-                )
+                # Elsewhere REUSE of a value is the value, as TAFC PB201214
+                # gives REUSE(2) + 3 as 5 (tests/tafc/reuse-scalars.b).
+                reuse_left = False
         else:
             left = self.primary(locate_source)
         return self.expression_tail(
@@ -2395,9 +2403,12 @@ class Compiler:
                 context, _ = reuse_operator
                 right = self.reuse_scalar(context)
                 if PRECEDENCE.get(self.word, 0) > precedence:
-                    self.error(
-                        f"REUSE requires a direct {context} operand", wrapper
+                    # A tighter operator after it takes the value: TAFC
+                    # gives 2 * REUSE(3) ^ 4 as 162.
+                    right = self.expression_tail(
+                        right, precedence + 1, colon_stops, locate_source, False, format_stops
                     )
+                    reuse_right = False
             else:
                 right = self.expression(
                     precedence + 1, colon_stops, locate_source, format_stops
@@ -2405,7 +2416,7 @@ class Compiler:
             if reuse_left or reuse_right:
                 _, function = reuse_operator
                 left = self.temporary(
-                    f"{function}({left}, {right}, {int(reuse_left)}, "
+                    f"{function}{left}, {right}, {int(reuse_left)}, "
                     f"{int(reuse_right)}, {self.location(token)})"
                 )
                 reuse_left = False
@@ -2510,7 +2521,7 @@ class Compiler:
     def arithmetic(self, token, left, right, op):
         location = self.location(token)
         return self.temporary(
-            f"jbc_arithmetic('{op}', {left}, {right}, {location})"
+            f"jbc_operator('{op}', {left}, {right}, {location})"
         )
 
     def clause(self, opening, inline_stops=None):
@@ -2541,7 +2552,14 @@ class Compiler:
         self, opening, condition, expression=None, default_else=None
     ):
         if opening.word == 'MATREAD' and self.word == 'LOCKED':
-            self.error("MATREAD LOCKED requires a locking file backend")
+            # MATREAD takes no lock, so TAFC PB201214 compiles a LOCKED
+            # clause that never runs.
+            self.advance()
+            before = self.assigned.copy()
+            self.emit("if (0) {")
+            self.clause(opening, {'THEN', 'ELSE', '\n'})
+            self.emit("}")
+            self.assigned = before
         if self.word not in ('THEN', 'ELSE'):
             self.error("expected THEN or ELSE")
         inverted = self.word == 'ELSE'
@@ -2682,8 +2700,8 @@ class Compiler:
             and target.word not in self.assigned
             and not self.has_unstructured_jumps
         ):
-            self.assignment_error(
-                f"unassigned variable '{target.word}'", target
+            self.unassigned_read(
+                target, f"unassigned variable '{target.word}'"
             )
         if self.current.kind != 'array_open':
             self.error("expected dynamic-array indices after DEL target")
@@ -2699,8 +2717,8 @@ class Compiler:
             and source.word not in self.maybe_assigned
             and not self.has_unstructured_jumps
         ):
-            self.assignment_error(
-                f"unassigned variable '{source.word}'", source
+            self.unassigned_read(
+                source, f"unassigned variable '{source.word}'"
             )
         return self.variable_slot(source)
 
@@ -3562,9 +3580,17 @@ class Compiler:
                 not text
                 or not number.isascii()
                 or not number.isdigit()
-                or len(number) > 2
-                or int(number) > maximum
             ):
+                self.error(
+                    f"select list number must be between 0 and {maximum}"
+                )
+            if assigning and (len(number) > 2 or int(number) > maximum):
+                # TAFC PB201214 compiles a list number past 10 and, at
+                # runtime, warns that it cannot change a constant and goes
+                # on (AMEND_CONSTANT): the list goes nowhere.
+                self.advance()
+                return "&jbc_constant_list"
+            if len(number) > 2 or int(number) > maximum:
                 self.error(
                     f"select list number must be between 0 and {maximum}"
                 )
@@ -5082,8 +5108,8 @@ class Compiler:
             and target.word not in self.assigned
             and not self.has_unstructured_jumps
         ):
-            self.assignment_error(
-                f"unassigned variable '{target.word}'", target
+            self.unassigned_read(
+                target, f"unassigned variable '{target.word}'"
             )
         old = self.checked_read(slot, target)
         value = self.arithmetic(operator, old, '"1"', operator.word[0])
@@ -5723,8 +5749,10 @@ class Compiler:
                     self.advance()
                 discard_excess = self.word == '_'
                 if discard_excess:
+                    # Without a length TAFC PB201214 takes the underscore
+                    # and reads a whole line.
                     if limit == 'NULL':
-                        self.error("INPUT underscore requires a length")
+                        discard_excess = False
                     self.advance()
                     if not suppress and self.word in CONCATENATION:
                         suppress = True
@@ -5842,10 +5870,8 @@ class Compiler:
             value = self.expression()
             var = var or self.variable(start.word)
             base = f'({var}.value ? {var}.value : "")'
-            if substring and operator.word not in ('=', ':='):
-                self.error(
-                    "expected '=' or ':=' for substring replacement", operator
-                )
+            # TAFC PB201214 compiles Text[1] += 1 too: the substring is read,
+            # changed and written back.
             compound = operator.word != '='
             text = base
             previous = base
@@ -5871,6 +5897,10 @@ class Compiler:
                         old = self.temporary(
                             f"jbc_substring({old}, {substring}, NULL)"
                         )
+                        if operator.word != ':=':
+                            # TAFC PB201214 takes text in the substring as 0
+                            # without a warning: 'abc'[1] += 1 gives ab1.
+                            old = self.temporary(f"jbc_quiet_number({old})")
                     if operator.word == ':=':
                         value = self.temporary(f"jbc_concat({old}, {value})")
                     else:
