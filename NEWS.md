@@ -1,5 +1,29 @@
 # News
 
+## 2026-11-30 · Paging, select lists and T24's codes (0.10.0)
+
+[jbcc 0.10.0](https://pypi.org/project/jbcc/0.10.0/) carries on the TAFC
+probes with what T24 R13 and R10 use most and earlier probes missed:
+REUSE and the multivalue functions (EQS, ANDS, MODS and the rest), FIND
+and FINDSTR, HEADING and FOOTING pages on the screen, select lists with
+`@SELECTED` and READLIST, `STATUS()` after a missing record, and the 134
+FMT, OCONV and ICONV codes T24 uses 60 times or more. 117 probes now match
+TAFC PB201214. The
+[changelog](https://github.com/jbc-lang/jbcc/blob/main/CHANGELOG.md) lists
+each behaviour change, and
+[R12-PROBES.md](https://github.com/jbc-lang/jbcc/blob/main/R12-PROBES.md)
+the method and what is left.
+
+## 2026-11-30 · Probed where T24 leans on the language (0.9.0)
+
+[jbcc 0.9.0](https://pypi.org/project/jbcc/0.9.0/) adds the T24 R12 corpus
+(18,789 units, all translated) and counts what it uses
+(`just usage-count`), then probes TAFC where use is high and probes were
+few: truth of text, comparisons and precedence, FMT masks, MD and MT
+codes, dates, dynamic arrays and substrings, the intrinsic functions,
+SUM, and MATREAD. Each fix follows a recorded TAFC run, so some programs
+now print what TAFC prints instead of what jbcc printed before.
+
 ## 2026-11-27 · Checked against TAFC (0.8.1)
 
 [jbcc 0.8.1](https://pypi.org/project/jbcc/0.8.1/), a fix to 0.8.0 for the
