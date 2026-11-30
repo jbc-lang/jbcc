@@ -2607,9 +2607,9 @@ come from the open file’s permissions, size, link count, owner, group,
 inode and device numbers. Attributes 13–18 give access, modification and
 status-change times as local seconds since midnight and jBC dates.
 Attribute 19 is zero, 20 gives the absolute path and 21 is `SEQ`.
-STATUS observes the stream in place. An invalid nonempty descriptor clears
-the output, sets S to 128 and takes ELSE. An empty descriptor raises a
-source-located runtime error. Success sets S to 0. The SETTING clause is
+STATUS observes the stream in place. A descriptor that holds no open file,
+empty, text or a pending handle, stops with NOT_FILE_VAR, as TAFC PB201214
+does. Success sets S to 0. The SETTING clause is
 optional. [STATUS statement](https://jbc-lang.org/pages/status_statement.html).
 
 `STATUS()` reports the last record or sequential file operation's
@@ -2629,6 +2629,19 @@ variable that holds no open file takes ON ERROR, sets its `SETTING`
 variable to 32768 and `STATUS()` to -1 (`tests/tafc/not-a-file.b`).
 SELECT takes ON ERROR too, and SSELECT of a dynamic array sorts it into
 the list.
+
+Without ON ERROR, such a statement stops as TAFC PB201214 does: it prints
+` ** Error [ NOT_FILE_VAR ] **`, `Variable is not an opened file
+descriptor ,` and `Var F , Line     2 , Source prog.b` on standard output
+and ends with status 99, the status TAFC's debugger leaves when no
+terminal can answer it; a READ or MATREAD with only THEN or ELSE stops too.
+A sequential statement given a handle that holds no file, or a pending one
+from an OPENSEQ that took ELSE (anything but WRITESEQ and CREATE, which
+make the file), stops the same way without the Var line. A matrix
+subscript past the dimensions stops with `ARRAY_SUBS` (`Array subscript
+out of range`), and INPUT or IN with nothing left to read stops with
+`STDIN` and status 6. jbcc also writes the location to standard error
+(`tests/tafc/runtime-errors*.b`).
 The function currently tracks record and sequential file operations.
 Conversion status and reference-specific OS error numbers remain
 outside this implementation. [STATUS function](https://jbc-lang.org/pages/status.html).

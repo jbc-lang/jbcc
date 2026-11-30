@@ -464,6 +464,38 @@ static void numeric_error(const char *file, int line, int column, const char *me
     jbc_terminate(EXIT_FAILURE);
 }
 
+/* A runtime error TAFC PB201214 reports itself: its message goes to standard
+   output and, as its debugger cannot read a terminal there, the program ends
+   with status 99 (tests/tafc/runtime-errors*.b). jbcc also reports the
+   location on standard error. variable is NULL for messages without a Var
+   line. */
+static void tafc_runtime_error(const char *id, const char *text, const char *variable,
+                               const char *file, int line, int column)
+{
+    const char *source = strrchr(file, '/');
+    source = source ? source + 1 : file;
+    if (variable)
+        printf(" ** Error [ %s ] **\n%s ,\nVar %s , Line %5d , Source %s\n", id, text, variable,
+               line, source);
+    else
+        printf(" ** Error [ %s ] **\n%s , Line %5d , Source %s\n", id, text, line, source);
+    fflush(stdout);
+    fprintf(stderr, "%s:%d:%d: %s\n", file, line, column, text);
+    jbc_terminate(99);
+}
+
+/* INPUT or IN found the input at its end: TAFC PB201214 cannot read standard
+   input and stops with status 6 (tests/tafc/runtime-errors*.b). */
+void jbc_input_ended(const char *statement, const char *file, int line, int column)
+{
+    const char *source = strrchr(file, '/');
+    printf(" ** Error [ STDIN ] **\nError getting input from STDIN , errno = 0\n"
+           "Line %5d , Source %s\n", line, source ? source + 1 : file);
+    fflush(stdout);
+    fprintf(stderr, "%s:%d:%d: %s reached the end of input\n", file, line, column, statement);
+    jbc_terminate(6);
+}
+
 int jbc_transaction(int sync, const char *note, const char *file, int line, int column,
                     const char *message)
 {
@@ -1718,7 +1750,8 @@ static size_t matrix_index(int rank, const int *bounds, int count, const char **
            bounds, so TAFJ doesn't stop there). */
         if (v > bounds[i]) return SIZE_MAX;
 #endif
-        if (v > bounds[i]) numeric_error(file, line, column, "matrix subscript out of bounds");
+        if (v > bounds[i])
+            tafc_runtime_error("ARRAY_SUBS", "Array subscript out of range", NULL, file, line, column);
         offset = offset * ((size_t)bounds[i] + 1) + (size_t)v;
     }
     return offset;
@@ -2322,6 +2355,24 @@ static int not_a_file(jbc_variable *setting)
     if (setting) assign_value(setting, "32768");
     last_file_status = -1;
     return 32768;
+}
+
+/* A file statement without ON ERROR failed: NOT_FILE_VAR when the variable
+   held no file, or jbcc's report of the failure. */
+void jbc_file_failed(const char *variable, const char *message, const char *file, int line,
+                     int column)
+{
+    if (last_file_status == -1)
+        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", variable,
+                           file, line, column);
+    numeric_error(file, line, column, message);
+}
+
+/* A read without ON ERROR stops only when the variable held no file. */
+void jbc_check_file(const char *variable, const char *message, const char *file, int line,
+                    int column)
+{
+    if (last_file_status == -1) jbc_file_failed(variable, message, file, line, column);
 }
 
 static int file_succeeded(int status)
@@ -8343,6 +8394,7 @@ int jbc_in(jbc_variable *out, const char *timeout, const char *file, int line, i
     if (fflush(stdout)) numeric_error(file, line, column, "cannot flush output before IN");
     struct input_mode state = {0};
     const char *error = NULL;
+    int ended = 0;
     if (isatty(STDIN_FILENO)) {
         if (tcgetattr(STDIN_FILENO, &input_saved))
             numeric_error(file, line, column, "cannot read input terminal settings");
@@ -8377,10 +8429,11 @@ int jbc_in(jbc_variable *out, const char *timeout, const char *file, int line, i
             count = read(STDIN_FILENO, &c, 1);
         } while (count < 0 && errno == EINTR);
         if (count < 0) error = "cannot read IN input";
-        else if (!count && !timeout) error = "IN reached the end of input";
+        else if (!count && !timeout) ended = 1;
     }
     error = restore_input_mode(&state, error);
     if (error) numeric_error(file, line, column, error);
+    if (ended) jbc_input_ended("IN", file, line, column);
     if (count <= 0) return 0;
     assign_value(out, size_value(c));
     return 1;
@@ -8437,7 +8490,7 @@ int jbc_input(jbc_variable *out, const char *cursor, const char *limit_text, int
     }
     struct timespec interval = {(time_t)(ticks / 10), (long)(ticks % 10) * 100000000L};
     if (interval.tv_sec != ticks / 10) numeric_error(file, line, column, "INPUT timeout too large");
-    int echo_chars = 0, ended_line = 0, timed_out = 0;
+    int echo_chars = 0, ended_line = 0, timed_out = 0, end_of_input = 0;
     if (!input_data && (input_echo >= 0 || jbc_hushed || suppress_newline || limit_text || timeout_text) &&
         isatty(STDIN_FILENO)) {
         if (tcgetattr(STDIN_FILENO, &input_saved) != 0)
@@ -8459,7 +8512,9 @@ int jbc_input(jbc_variable *out, const char *cursor, const char *limit_text, int
     /* TAFC PB201214 shows the prompt only when standard input is a terminal
        (tests/tafc/nul-input.b). */
     int prompt = isatty(STDIN_FILENO);
-    if (!error && ((cursor && fputs(cursor, stdout) == EOF) ||
+    /* The cursor too: INPUT @(5,5):X with piped input writes no cursor
+       move (TAFC PB201214, tests/tafc/runtime-errors-input.b). */
+    if (!error && ((prompt && cursor && fputs(cursor, stdout) == EOF) ||
                    (prompt && fputs(jbc_input_prompt, stdout) == EOF) || fflush(stdout)))
         error = "cannot write input prompt";
     while (!error && (discard_excess || !limit_text || length < (uint64_t)limit)) {
@@ -8476,7 +8531,11 @@ int jbc_input(jbc_variable *out, const char *cursor, const char *limit_text, int
         ssize_t count = read_input_byte(&c);
         if (count < 0 && errno == EINTR) continue;
         if (count < 0) { error = "cannot read input"; break; }
-        if (!count || (edit && c != _POSIX_VDISABLE && c == input_saved.c_cc[VEOF])) break;
+        if (!count) {
+            end_of_input = !length;
+            break;
+        }
+        if (edit && c != _POSIX_VDISABLE && c == input_saved.c_cc[VEOF]) break;
         if (c == '\n') {
             ended_line = 1;
             break;
@@ -8513,6 +8572,7 @@ int jbc_input(jbc_variable *out, const char *cursor, const char *limit_text, int
         free(text);
         numeric_error(file, line, column, error);
     }
+    if (end_of_input) jbc_input_ended("INPUT", file, line, column);
     char *value = allocate(length);
     if (length) memcpy(value, text, length);
     finish_bytes(value, length);
@@ -9111,6 +9171,19 @@ static int open_in_this_process(int fd)
     return 0;
 }
 
+/* A sequential statement given a variable that holds no sequential file:
+   ON ERROR, or NOT_FILE_VAR without one (TAFC PB201214, tests/tafc/
+   runtime-errors.b). A unit test keeps the old 128. */
+static int no_sequential(void)
+{
+#ifdef JBC_UTF
+    return file_result(128);
+#else
+    last_file_status = -1;
+    return 32768;
+#endif
+}
+
 static struct sequential_file **sequential_slot(const char *token)
 {
     struct sequential_file **slot = &sequential_files;
@@ -9448,7 +9521,7 @@ int jbc_readseq(const char *token, jbc_variable *out)
 {
     struct sequential_file *file = *sequential_slot(token);
     assign_value(out, "");
-    if (!file || !file->stream) return file_result(128);
+    if (!file || !file->stream) return no_sequential();
     if (file->access == SEQ_WRITE_ONLY) return file_result(24576);
     FILE *in = sequential_stream(file);
     char record[1024];
@@ -9676,16 +9749,19 @@ int jbc_seek(const char *token, const char *offset, const char *origin,
 
 int jbc_flushseq(const char *token, const char *source, int line, int column)
 {
-    if (!*token) numeric_error(source, line, column, "FLUSH requires an OPENSEQ handle");
+    (void)source, (void)line, (void)column;
     struct sequential_file *file = *sequential_slot(token);
-    if (!file || !file->stream) return file_result(128);
+    if (!file || !file->stream) return no_sequential();
     return file_result(fflush(sequential_stream(file)) ? file_error(errno) : 0);
 }
 
 void jbc_timeout(const char *token, const char *seconds, const char *source, int line, int column)
 {
     const struct sequential_file *file = *sequential_slot(token);
-    if (!file || !file->stream)
+    if (!file)
+        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
+                           line, column);
+    if (!file->stream)
         numeric_error(source, line, column, "TIMEOUT requires an open sequential handle");
 
     struct decimal duration;
@@ -9712,6 +9788,9 @@ int jbc_nobuf(const char *token)
 int jbc_weofseq(const char *token)
 {
     struct sequential_file *file = *sequential_slot(token);
+    /* A pending handle, from an OPENSEQ that took ELSE, holds no file until
+       a write makes it (TAFC PB201214, tests/tafc/runtime-errors*.b). */
+    if (!file || !file->stream) return no_sequential();
     int status = writable_sequential(file);
     if (status) return file_result(status);
     FILE *out = sequential_stream(file);
@@ -9725,8 +9804,13 @@ int jbc_weofseq(const char *token)
 static int write_sequential(const char *token, const char *value, int append, int flush, int newline)
 {
     struct sequential_file *file = *sequential_slot(token);
-    if (!newline && (!file || !file->stream)) return 128;
+    if (!file) return -1;
+    if (!newline && !file->stream) return 128;
+    int pending = !file->stream;
     int status = writable_sequential(file);
+    /* A pending handle whose file cannot be made holds no file (TAFC
+       PB201214, tests/tafc/runtime-errors*.b). */
+    if (status && pending && status != 24576) return -1;
     if (status) return status;
     FILE *out = sequential_stream(file);
     /* Positioning synchronizes stdio after a buffered read. */
@@ -9741,19 +9825,26 @@ static int write_sequential(const char *token, const char *value, int append, in
 
 int jbc_writeseq(const char *token, const char *value, int append, int flush)
 {
-    return file_result(write_sequential(token, value, append, flush, 1));
+    int status = write_sequential(token, value, append, flush, 1);
+    return status == -1 ? no_sequential() : file_result(status);
 }
 
 int jbc_writeblk(const char *token, const char *value, const char *source, int line, int column)
 {
     if (!*token || !jbc_size(value))
         numeric_error(source, line, column, "WRITEBLK requires nonempty handle and data");
-    return file_result(write_sequential(token, value, 0, 0, 0));
+    int status = write_sequential(token, value, 0, 0, 0);
+    return status == -1 ? no_sequential() : file_result(status);
 }
 
 int jbc_closeseq(jbc_variable *slot)
 {
-    if (!*sequential_slot(slot->value)) return file_succeeded(128);
+    const struct sequential_file *pending = *sequential_slot(slot->value);
+    if (!pending) return !no_sequential();
+    if (!pending->stream) {
+        release_sequential(slot->value);
+        return !no_sequential();
+    }
     int status = release_sequential(slot->value);
     assign_value(slot, "");
     return file_succeeded(status ? 32768 : 0);
@@ -9824,7 +9915,9 @@ int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting
 #ifndef JBC_UTF
     /* In a unit test, STATUS of a file the target never opened (its OPF
        stubbed) takes ELSE, as other reads of one do. */
-    if (!*handle) numeric_error(source, line, column, "STATUS requires a nonempty file descriptor");
+    if (!*handle)
+        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
+                           line, column);
 #endif
     jbc_variable attrs[STATUS_ATTRIBUTES + 1] = {{0}};
     for (int i = 1; i <= STATUS_ATTRIBUTES; ++i) attrs[i].value = "";
@@ -9840,6 +9933,13 @@ int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting
     }
 #ifdef JBC_SEQUENTIAL
     else status = sequential_status(handle, attrs);
+#endif
+#ifndef JBC_UTF
+    /* A handle that holds neither kind of open file, a pending one among
+       them, stops (TAFC PB201214, tests/tafc/runtime-errors*.b). */
+    if (!file && status == 128)
+        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
+                           line, column);
 #endif
     const int bounds[] = {STATUS_ATTRIBUTES};
     const char *value = status ? "" : matbuild(attrs, 1, bounds, NULL, NULL, "\376", "STATUS", 0,

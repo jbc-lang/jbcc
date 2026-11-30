@@ -5,7 +5,7 @@
 ### Behaviour changes
 
 Programs that give other results, to match TAFC PB201214 on the jBC
-guide's examples (R12-PROBES.md batch 20):
+guide's examples (TAFC-PROBES.md batch 20):
 
 - A record or file statement (READ, WRITE, DELETE, MATREAD, MATWRITE,
   CLEARFILE, FILELOCK and the others) given a variable that holds no open
@@ -22,6 +22,21 @@ guide's examples (R12-PROBES.md batch 20):
 - PWR and `^` of a negative base with a fractional exponent give `0.0nan`
   without a message; `@(-128)` ends attributes; PRINTERR of '' prints
   nothing; MSLEEP and SLEEP show what was printed before they pause.
+
+Runtime errors as TAFC PB201214 reports them (TAFC-PROBES.md batch 21,
+`tests/tafc/runtime-errors*.b`):
+
+- A file statement without ON ERROR given a variable that holds no file
+  prints TAFC's NOT_FILE_VAR message on stdout, with `Var` and the
+  variable's name for record files, and ends with status 99; jbcc printed
+  `WRITE failed` and the like on stderr and ended with 1, and READ and
+  MATREAD took ELSE. Sequential statements on a pending handle (OPENSEQ
+  took ELSE), other than WRITESEQ and CREATE, stop the same way.
+- A matrix subscript out of range prints ARRAY_SUBS and ends with 99.
+- INPUT and IN at the end of the input print STDIN and end with status 6;
+  INPUT gave ''.
+- CLOSESEQ takes ON ERROR. INPUT `@(x,y)` writes its cursor move only when
+  standard input is a terminal, as it does the prompt.
 
 ### Changed
 
@@ -50,7 +65,7 @@ Programs that ran before and now give other results
   `array / REUSE(0)` gives 0 without a warning.
 
 Programs that stopped with a jbcc error and now run on, as TAFC PB201214
-does (R12-PROBES.md batch 18, `tests/tafc/math-domains.b`,
+does (TAFC-PROBES.md batch 18, `tests/tafc/math-domains.b`,
 `tests/tafc/fmt-odd-masks.b`):
 
 - LN, EXP, SQRT, PWR and `^`, ASIN and ACOS take text as 0 and print an
@@ -75,7 +90,7 @@ does (R12-PROBES.md batch 18, `tests/tafc/math-domains.b`,
 ### Changed
 
 Programs jbcc refused to compile and now compiles, as TAFC PB201214 does
-(R12-PROBES.md batch 19, `tests/tafc/tafc-compiles.b`,
+(TAFC-PROBES.md batch 19, `tests/tafc/tafc-compiles.b`,
 `tests/tafc/reuse-scalars.b`):
 
 - ASSIGNED and UNASSIGNED of any expression, REUSE of a value outside a
@@ -90,7 +105,7 @@ Programs jbcc refused to compile and now compiles, as TAFC PB201214 does
 ### Behaviour changes
 
 Programs that ran before and now give other results, each to match TAFC
-PB201214 as its recorded probe shows (R12-PROBES.md batches 15 to 17):
+PB201214 as its recorded probe shows (TAFC-PROBES.md batches 15 to 17):
 
 - `RND(0)` and `RND('')` give 0, and a negative bound is taken by its
   magnitude; jbcc stopped. SYSTEM(1036) is the blocked lock count and a
@@ -120,7 +135,7 @@ PB201214 as its recorded probe shows (R12-PROBES.md batches 15 to 17):
 ### Behaviour changes
 
 Programs that ran before and now give other results, each to match TAFC
-PB201214 as its recorded probe shows (R12-PROBES.md, snippet sweep):
+PB201214 as its recorded probe shows (TAFC-PROBES.md, snippet sweep):
 
 - Under prime, a FOR counter ends at its last value, not one step past the
   limit (`FOR I = 1 TO 3` leaves I at 3), and a FOR loop that does not run
@@ -165,7 +180,7 @@ PB201214 as its recorded probe shows (R12-PROBES.md, snippet sweep):
 ### Behaviour changes
 
 Programs that ran before and now give other results, each to match TAFC
-PB201214 as its recorded probe shows (R12-PROBES.md batches 6 to 9):
+PB201214 as its recorded probe shows (TAFC-PROBES.md batches 6 to 9):
 
 - REUSE works on dynamic arrays: a REUSE side that runs out of elements at
   any level repeats its last one, and an empty element of it takes the

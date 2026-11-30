@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 2: OCONV and ICONV with the MD and MT codes T24
+* TAFC-PROBES.md batch 2: OCONV and ICONV with the MD and MT codes T24
 * uses most. Each result shows STATUS() after the conversion twice: with
 * STATUS() 0 before it, then 1 before it, so that a conversion that leaves
 * STATUS() alone shows 01.

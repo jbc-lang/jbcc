@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 5: the file statements T24 uses most, with their
+* TAFC-PROBES.md batch 5: the file statements T24 uses most, with their
 * ELSE paths: READ, READV, MATREAD, WRITE, WRITEV, MATWRITE, READU and
 * RELEASE, DELETE, CLEARFILE, SELECT and READNEXT. Marks show as ^ (FM)
 * and ] (VM); selected keys are sorted, since a hashed file has no order.

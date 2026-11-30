@@ -420,8 +420,13 @@ def test_indirect_matrix_call_uses_normal_matrix_diagnostics(
         / fixture_name
     )
     result = compiler.run_native(source)
-    assert result.returncode == 1
-    assert result.stdout == b''
+    # A subscript out of range stops as TAFC PB201214 does, with status 99
+    # and ARRAY_SUBS on stdout (tests/tafc/runtime-errors*.b).
+    out_of_range = result.stdout.startswith(b' ** Error [ ARRAY_SUBS ] **')
+    assert (result.returncode, out_of_range or result.stdout == b'') == (
+        99 if out_of_range else 1,
+        True,
+    )
     assert (
         expected_text(
             'indirect-matrix-call-uses-normal-matrix-diagnostics_3.stderr',

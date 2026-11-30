@@ -1,1 +1,3 @@
-[] 2
+ ** Error [ STDIN ] **
+Error getting input from STDIN , errno = 0
+Line    12 , Source userstats-execute-and-input-counters.b

@@ -80,7 +80,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 138 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 142 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -847,8 +847,10 @@ each emulation.
     and the other 3 are known differences.
   - With jbcc 0.13.0 and the baked-in TAFC image (2026-11-30): 322 same,
     75 differ (22 volatile), 28 jbcc-rejects, 37 jbcc-fails. After batch
-    20 (R12-PROBES.md): 337 same, 72 differ (22 volatile), 19
+    20 (TAFC-PROBES.md): 337 same, 72 differ (22 volatile), 19
     jbcc-rejects, 34 jbcc-fails. `tests/tafc`: 138 of 138 match.
+  - After batch 21 (runtime errors): 357 same, 49 differ (20 volatile),
+    19 jbcc-rejects, 37 jbcc-fails. `tests/tafc`: 142 of 142 match.
   - The earlier scratch run, without start-up retries, had 216 same and
     47 jbcc-fails; the difference was TAFC start-up failures.
 
@@ -872,7 +874,7 @@ functions at once.
       literal as a syntax error, as jbcc does; `CHAR(0)` is never folded
       into a C literal.
 
-## 12. Probes ranked by R12 usage
+## 12. Probe batches
 
-R12-PROBES.md plans probes in the order R12 uses the language most and
-the probes test it least, and records what each batch found.
+TAFC-PROBES.md plans probes in the order the corpora use the language most
+and the probes test it least, and records what each batch found.

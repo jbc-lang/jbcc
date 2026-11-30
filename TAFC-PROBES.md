@@ -1,9 +1,16 @@
-# R12 probes plan
+# TAFC probes
 
-Goal: check jbcc against TAFC PB201214 where pre-component T24 leans on
-the language most. R12 (R12-CORPUS.md) has no unit tests, and passing
-strict C99 shows only that each unit translates; TAFC probes show what
-it does.
+Goal: check jbcc against TAFC PB201214, the reference runtime, where
+pre-component T24 leans on the language most. Each probe is a small jBC
+program written for the purpose, run in TAFC and in jbcc; its recorded
+TAFC output is a test (`just tafc-recorded`). The corpora have no unit
+tests before R19, and passing strict C99 shows only that each unit
+translates; probes show what it does.
+
+The file was R12-PROBES.md: batches 1 to 17 were chosen by R12's usage
+counts (R12-CORPUS.md), and later ones by R07, R10 and R13 counts, jbcc's
+own tests, programs jbcc would not compile, the jBC guide's examples and
+TAFC's runtime errors. Each batch below says where it came from.
 
 ## Method
 
@@ -29,6 +36,22 @@ it does.
 5. `just test`, `just tafc-recorded`, and the R12 scan when the
    translator or runtime changed. A change to the output of an existing
    program goes under "Behaviour changes" in CHANGELOG.md.
+
+## Where a batch comes from
+
+- Corpus usage (step 1 above): the area the T24 releases use most and the
+  probes test least. R12 first, then R07, R10 and R13, whose counts
+  (sections below) found what R12 did not use.
+- jbcc's own tests: running its snippets and programs through TAFC
+  (`just tafc-probe tests/snippets`) shows where jbcc decided something
+  TAFC does differently, or stops where TAFC runs on (batch 18).
+- What jbcc refuses: programs jbcc rejects that TAFC compiles (batch 19).
+- The jBC guide: `just tafc-guide` runs every code block in both; its
+  differ, jbcc-rejects and jbcc-fails lists feed a batch (20, 21).
+
+Each candidate gets a scratch probe first. What TAFC does decides it;
+what jbcc cannot match (random values, a backend jbcc lacks) is listed
+as kept, and the rest is fixed and recorded.
 
 ## Usage on 2026-11-29
 
@@ -414,6 +437,24 @@ order of T24 use.
     the location on stderr. PWR digits past double precision differ, as
     TAFC's are not the closest. Blocks that need files, EXECUTE commands,
     tapes, Java, .NET or the spooler.
+
+- [x] 21. Runtime errors TAFC reports itself. `runtime-errors.b`,
+      `runtime-errors-array.b`, `runtime-errors-sequential.b`,
+      `runtime-errors-input.b`.
+  - Fixed: NOT_FILE_VAR (with `Var name` for record files), ARRAY_SUBS
+    and STDIN go to stdout in TAFC's words and end with status 99, or 6
+    for STDIN; READ and MATREAD without ON ERROR stop instead of taking
+    ELSE; a pending sequential handle holds no file for READSEQ, WEOFSEQ,
+    FLUSH, CLOSESEQ and STATUS; CLOSESEQ takes ON ERROR; INPUT @(x,y)
+    writes its cursor move only to a terminal, as it does the prompt.
+  - Kept: TAFC keeps a copy of a sequential handle open after CLOSESEQ of
+    the original; jbcc closes the file for every copy. OPENSEQ EXISTING
+    of a missing file stops in TAFC with OPEN_ERROR at the OPENSEQ; jbcc
+    stops at the next statement with NOT_FILE_VAR. A CALL to a
+    subroutine that is not there (SUBROUTINE_CALL_FAIL) is a compile-time
+    error in jbcc. CLOSESEQ or OSCLOSE of a variable that holds no file
+    as the last statement of a program does nothing in TAFC, which ends
+    first; jbcc stops.
 
 ## Next
 

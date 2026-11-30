@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 3: substrings X[s,n] and X[n] at 0, negative and
+* TAFC-PROBES.md batch 3: substrings X[s,n] and X[n] at 0, negative and
 * past the end, on text and numbers, and assignment to them. T[-1] = 'XY'
 * (abcdefeXY in TAFC), T[-2,-1] = 'XY' (abcdXYdef) and a text start are
 * left out.

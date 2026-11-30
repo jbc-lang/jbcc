@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 3: INS, DEL, INSERT, DELETE and assignment through
+* TAFC-PROBES.md batch 3: INS, DEL, INSERT, DELETE and assignment through
 * <> at positions 0, -1 and past the end, on '' and on short arrays;
 * RAISE and LOWER; +=, -= and := on '' and text. Marks show as ^ (FM),
 * ] (VM), \ (SM) and ~ (TM).

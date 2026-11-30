@@ -818,6 +818,32 @@ RESERVED_WORDS = frozenset(
 )
 
 
+# Reads of a record file: given a variable that holds no file and no ON
+# ERROR, TAFC PB201214 stops with NOT_FILE_VAR.
+RECORD_READS = {
+    'READ',
+    'READU',
+    'READL',
+    'READV',
+    'READVU',
+    'READVL',
+    'MATREAD',
+    'MATREADU',
+}
+# Sequential statements whose NOT_FILE_VAR message has no Var line.
+SEQUENTIAL_CHECKED = {
+    'READSEQ',
+    'READBLK',
+    'WRITESEQ',
+    'WRITESEQF',
+    'WRITEBLK',
+    'WEOFSEQ',
+    'FLUSH',
+    'CLOSESEQ',
+    'OSCLOSE',
+}
+
+
 class NumericConstant(str):
     """The C text of an expression made only of number literals, with its
     value, so a division by a constant 0 can be refused as jbccom refuses
@@ -3422,6 +3448,24 @@ class Compiler:
             opening, f"jbc_clear_file({handle}, {setting})", setting
         )
 
+    def handle_name(self, start=None):
+        """The name TAFC gives a file variable in NOT_FILE_VAR: the
+        variable's, or (UNKNOWN) for the default file or an expression."""
+        if (
+            start is not None
+            and self.previous == start
+            and start.kind == "name"
+        ):
+            self.file_handle_name = c_string(start.word)
+        else:
+            self.file_handle_name = c_string('(UNKNOWN)')
+
+    def file_handle_expression(self):
+        start = self.current
+        handle = self.expression()
+        self.handle_name(start)
+        return handle
+
     def optional_file_handle(self):
         if self.word in OUTPUT_END or self.word in (
             '',
@@ -3429,7 +3473,11 @@ class Compiler:
             'ON',
             'LOCKED',
         ):
+            self.handle_name()
             return "jbc_default_file.value"
+        self.file_handle_name = c_string(
+            self.word if self.following.word != '(' else '(UNKNOWN)'
+        )
         target = self.identifier()
         if target.word in self.matrices:
             return self.checked_read(
@@ -3460,9 +3508,7 @@ class Compiler:
             self.clause(opening, {'LOCKED', 'ELSE', '\n'})
             self.assigned = before.copy()
         elif setting == "NULL":
-            self.emit(
-                f'    numeric_error({self.location(opening)}, "{opening.word} failed");'
-            )
+            self.emit(f'    {self.file_failed(opening)}')
         self.emit("    break;")
         self.emit("}")
         if self.word == 'LOCKED':
@@ -3487,11 +3533,21 @@ class Compiler:
             self.assigned &= before
             self.emit("}")
         elif setting == "NULL":
-            self.emit(
-                f'if (!{call}) numeric_error({self.location(opening)}, "{opening.word} failed");'
-            )
+            self.emit(f'if (!{call}) {self.file_failed(opening)}')
         else:
             self.emit(f"{call};")
+
+    def file_failed(self, opening):
+        """A failed file statement without ON ERROR: TAFC PB201214 stops with
+        NOT_FILE_VAR when the variable holds no file (tests/tafc/
+        runtime-errors.b), and jbcc reports other failures."""
+        return f"jbc_file_failed({self.file_failure_arguments(opening)});"
+
+    def file_failure_arguments(self, opening):
+        name = getattr(self, 'file_handle_name', None) or c_string('(UNKNOWN)')
+        if opening.word in SEQUENTIAL_CHECKED:
+            name = 'NULL'
+        return f'{name}, "{opening.word} failed", {self.location(opening)}'
 
     def file_setting(self):
         setting = "NULL"
@@ -3810,7 +3866,7 @@ class Compiler:
             target = self.identifier()
             slot = self.variable_slot(target)
             call = f'jbc_closeseq(&{slot})'
-            if op == 'OSCLOSE' and self.word == 'ON':
+            if self.word == 'ON':
                 self.advance()
                 self.expect('ERROR')
                 before = self.assigned.copy()
@@ -3821,9 +3877,7 @@ class Compiler:
             elif self.word in ('THEN', 'ELSE'):
                 self.conditional_arms(opening, call)
             else:
-                self.emit(
-                    f'if (!{call}) numeric_error({self.location(opening)}, "{op} failed");'
-                )
+                self.emit(f'if (!{call}) {self.file_failed(opening)}')
             return
         else:
             value = self.expression()
@@ -3922,26 +3976,35 @@ class Compiler:
             self.assigned &= before
             self.emit("}")
         elif setting == "NULL":
-            self.emit(
-                f'if ({call}) numeric_error({self.location(opening)}, "MATWRITE failed");'
-            )
+            self.emit(f'if ({call}) {self.file_failed(opening)}')
         else:
             self.emit(f"{call};")
 
     def file_key(self):
+        start = self.current
         key = self.expression()
         if self.word == ',':
+            self.handle_name(start)
             self.advance()
             return key, self.expression()
+        self.handle_name()
         return "jbc_default_file.value", key
 
     def field_file_key(self):
+        start = self.current
         key = self.expression()
+        previous = self.previous
         self.expect(',')
         field = self.expression()
         handle = "jbc_default_file.value"
+        self.handle_name()
         if self.word == ',':
             self.advance()
+            self.file_handle_name = (
+                c_string(start.word)
+                if previous == start and start.kind == "name"
+                else c_string('(UNKNOWN)')
+            )
             handle, key, field = key, field, self.expression()
         return handle, key, field
 
@@ -4000,6 +4063,9 @@ class Compiler:
             self.emit(
                 f'if ({status} > 128) numeric_error({self.location(opening)}, "OSREAD failed");'
             )
+        elif opening.word in RECORD_READS or opening.word in SEQUENTIAL_CHECKED:
+            arguments = self.file_failure_arguments(opening)
+            self.emit(f"if ({status} > 128) jbc_check_file({arguments});")
         sequential_open = opening.word in (
             'OPENSEQ',
             'OPENDEV',
@@ -4035,9 +4101,7 @@ class Compiler:
             'RECORDLOCKU',
         ) and self.word not in ('THEN', 'ELSE'):
             if setting == 'NULL':
-                self.emit(
-                    f'if ({status}) numeric_error({self.location(opening)}, "{opening.word} failed");'
-                )
+                self.emit(f'if ({status}) {self.file_failed(opening)}')
         else:
             self.conditional_arms(opening, f"!{status}")
         for branch in reversed(branches):

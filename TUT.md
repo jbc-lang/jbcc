@@ -86,7 +86,7 @@ depend on the date or the time of day.
     whose elements are both empty, and FIELD, FIELDS and delimited substring
     assignment using the whole of a longer delimiter (T24's `#@#`) with
     no delimiter written after the value. jbcc follows TAFC in ordinary
-    programs (R12-PROBES.md batches 11 and 12); the literals are the
+    programs (TAFC-PROBES.md batches 11 and 12); the literals are the
     compiler option `tafj_literals`, which only `tools/run_tuts.py` sets,
     and the rest are `JBC_UTF`.
 

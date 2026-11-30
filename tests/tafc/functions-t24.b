@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 4: functions T24 uses often and the probes did not:
+* TAFC-PROBES.md batch 4: functions T24 uses often and the probes did not:
 * SPACE, STR, ABS, NEG, NUM, ALPHA, UPCASE, DOWNCASE, TRIM, TRIMF, TRIMB,
 * SQUOTE, DQUOTE, QUOTE, SUM, MAXIMUM, MINIMUM, SUBSTRINGS, SORT. Marks
 * show as ^ (FM), ] (VM) and \ (SM).

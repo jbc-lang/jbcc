@@ -7,7 +7,7 @@ jbcc's lexer reads every file of the folder that is not an `I_` include,
 without expanding includes, and counts statements, intrinsic functions,
 operators, the literal codes of OCONV, ICONV and FMT, and the forms of
 LOCATE; `tests/tafc/*.b` are counted the same way. The counts rank what
-to probe next (R12-PROBES.md). They come from tokens, not a parse, so
+to probe next (TAFC-PROBES.md). They come from tokens, not a parse, so
 they measure scale, not exact use. The report names only jBC keywords and
 codes, but keep it outside the repository, as for the corpus reports.
 """

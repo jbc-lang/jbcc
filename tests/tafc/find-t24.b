@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 6: FIND and FINDSTR, whole and partial matches at
+* TAFC-PROBES.md batch 6: FIND and FINDSTR, whole and partial matches at
 * each level, the first match, an empty target and an empty array.
 A = 'ab' : @FM : 'cd' : @VM : 'ef' : @SM : 'gh' : @FM : '' : @FM : 'ab'
 DIM T(9)

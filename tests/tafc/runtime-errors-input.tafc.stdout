@@ -1,0 +1,5 @@
+[abc]
+before
+ ** Error [ STDIN ] ** 
+Error getting input from STDIN , errno = 0
+Line     9 , Source runtime-errors-input.b

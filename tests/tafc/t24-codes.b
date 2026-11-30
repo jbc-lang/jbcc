@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 9: the exact FMT, OCONV and ICONV codes T24 R10, R12
+* TAFC-PROBES.md batch 9: the exact FMT, OCONV and ICONV codes T24 R10, R12
 * and R13 use 60 times or more, on typical values. Each conversion shows
 * STATUS() with STATUS() 0 and then 1 before it. Marks show as ^ and ].
 DIM CFMT(97), VFMT(9)

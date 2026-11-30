@@ -51,7 +51,7 @@ FMT, OCONV and ICONV codes T24 uses 60 times or more. 117 probes now match
 TAFC PB201214. The
 [changelog](https://github.com/jbc-lang/jbcc/blob/main/CHANGELOG.md) lists
 each behaviour change, and
-[R12-PROBES.md](https://github.com/jbc-lang/jbcc/blob/main/R12-PROBES.md)
+[TAFC-PROBES.md](https://github.com/jbc-lang/jbcc/blob/main/TAFC-PROBES.md)
 the method and what is left.
 
 ## 2026-11-30 · Probed where T24 leans on the language (0.9.0)

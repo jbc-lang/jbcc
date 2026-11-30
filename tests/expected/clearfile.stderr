@@ -1,1 +1,1 @@
-{source}:1:1: CLEARFILE failed
+{source}:1:1: Variable is not an opened file descriptor

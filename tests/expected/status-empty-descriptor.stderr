@@ -1,1 +1,1 @@
-{source}:1:1: STATUS requires a nonempty file descriptor
+{source}:1:1: Variable is not an opened file descriptor

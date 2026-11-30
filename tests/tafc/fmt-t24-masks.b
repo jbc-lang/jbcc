@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 2: FMT masks as T24 writes them, a width before L
+* TAFC-PROBES.md batch 2: FMT masks as T24 writes them, a width before L
 * or R, zero fill in quotes, commas, # slots, and text longer than the
 * width. Marks in the result show as ~ (TM), ^ (VM) and | (FM).
 M = "2'0'R" : @FM : '4"0"R' : @FM : '30L' : @FM : '5L' : @FM : '6R0,' : @FM : '19R'
