@@ -12,3 +12,4 @@ WRITET 'data' THEN CRT 'unexpected success'
 CRT SYSTEM(0):':':STATUS()
 WRITET = 'variable'
 CRT WRITET
+* jbcc-options: --keyword-names

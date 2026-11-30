@@ -15,3 +15,4 @@ LOOP
 REPEAT
 CRT 'iterations ':I
 LOOP IF 1 THEN EXIT REPEAT
+* jbcc-options: --keyword-names

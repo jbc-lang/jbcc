@@ -25,7 +25,10 @@ class NativeCompiler:
     def run_native(
         self, *sources, options=(), env=None, cwd=None, stdin=None, args=()
     ):
-        subprocess.run([CLI, *options, *sources, '-o', self.c], check=True)
+        subprocess.run(
+            [CLI, *header_options(sources), *options, *sources, '-o', self.c],
+            check=True,
+        )
         binary = self.work / 'program'
         inputs = (
             self.runtime.compiler_inputs(self.c) if self.runtime else [self.c]
@@ -41,6 +44,21 @@ class NativeCompiler:
             env=env,
             cwd=cwd,
         )
+
+
+def header_options(sources):
+    """jbcc options a test program asks for in a comment line, as
+    the TAFC probes do: "* jbcc-options: --keyword-names"."""
+    options = []
+    for source in sources:
+        try:
+            head = Path(source).read_bytes()
+        except OSError:
+            continue
+        match = re.search(rb'^\s*[*!]\s*jbcc-options:(.*)$', head, re.M)
+        if match:
+            options += match.group(1).decode().split()
+    return options
 
 
 def unassigned_warning(expected):

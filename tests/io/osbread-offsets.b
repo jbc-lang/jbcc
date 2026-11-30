@@ -14,3 +14,4 @@ OSBREAD B FROM F AT 0 LENGTH 0
 OSBREAD B FROM F LENGTH 1
 CRT B
 OSCLOSE F
+* jbcc-options: --keyword-names

@@ -262,6 +262,22 @@ probes are in `tests/tafc/` ([TAFC-CROSSCHECK.md](TAFC-CROSSCHECK.md),
 section 1). Other rules in this README follow the guide's prime-emulation
 examples unless they say otherwise.
 
+## Reserved words
+
+jbcc takes names as TAFC's compiler, jbccom, does: its lexer returns a
+keyword for each of the 453 words in its reserved-word table, whatever
+follows, so none of them can be a variable, matrix, COMMON member or
+parameter name. `DATE = 5`, `KEY<1> = 2` and `DIM ABS(2)` stop with
+`'KEY' is a reserved word and cannot be a name`, as TAFC PB201214 stops
+with "syntax error near RESERVED WORD". For the same reason a colon can end
+any expression, and a reserved word after it starts the next clause:
+`EXECUTE 'CATALOG ':F: PASSLIST L` passes the list L
+(`tests/tafc/trailing-colon.b`).
+
+T24 R19 was written for TAFJ, which takes some of these words as names.
+`--keyword-names` accepts them, and the R19 scan (`--t24-component-calls`)
+and unit tests (`*.tut`) use it.
+
 ## Implemented subset
 
 Use scalar assignment, PRINT and CRT, decimal numeric

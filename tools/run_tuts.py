@@ -292,6 +292,7 @@ def translate(path, root, directories):
             next_warning=lambda _message: None,
             stub_c_functions=True,
             tafj_literals=True,
+            keyword_names=True,
         )
     except COMPILER.Diagnostic as error:
         return error

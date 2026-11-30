@@ -9,3 +9,4 @@ FOR REM = 2 TO 2
     Text = Prefix:REM * 3
     PRINT Text, 'literal:*'
 NEXT REM
+* jbcc-options: --keyword-names

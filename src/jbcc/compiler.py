@@ -338,6 +338,72 @@ SYSTEM_CONSTANTS = {
 SELECT_WORDS = {'SELECT', 'SSELECT', 'SELECTV', 'SSELECTV', 'SELECTN', 'SSELECTN'}
 
 LOOP_BOUNDARIES = {'WHILE', 'UNTIL', 'REPEAT', 'NEXT'}
+# The words jbccom never takes as a name. Its lexer (jbc_lexer.l, key_lookup)
+# returns a keyword token for every word in its reserved-word table, whatever
+# follows it, so `DATE = 5` or `KEY<1> = 2` is a syntax error in TAFC
+# PB201214 (tests/tafc/reserved-names.b). The table is jbc-language's
+# spec/keywords.tsv, which maps jbccom's 453 reserved words; EQU and EQUATE
+# are jpp's.
+RESERVED_WORDS = frozenset({
+    'ABORT', 'ABS', 'ABSS', 'ACOS', 'ADDS', 'ALL', 'ALPHA', 'AND',
+    'ANDS', 'APPEND', 'APPENDING', 'ARG.', 'ASCII', 'ASIN', 'ASSIGN', 'ASSIGNED',
+    'AT', 'ATAN', 'ATKEY', 'BEFORE', 'BEGIN', 'BITAND', 'BITCHANGE', 'BITCHECK',
+    'BITLOAD', 'BITNOT', 'BITOR', 'BITRESET', 'BITSET', 'BITXOR', 'BLOB', 'BREAK',
+    'BY', 'BYTELEN', 'CALL', 'CALLC', 'CALLJ', 'CALLONEXIT', 'CALLdotNET', 'CAPTURING',
+    'CASE', 'CAT', 'CATS', 'CHAIN', 'CHANGE', 'CHANGETIMESTAMP', 'CHAR', 'CHARS',
+    'CHDIR', 'CHECKSUM', 'CLEAR', 'CLEARCOMMON', 'CLEARDATA', 'CLEARFILE', 'CLEARINPUT', 'CLEARSELECT',
+    'CLOSE', 'CLOSESEQ', 'COL1', 'COL2', 'COLLECTDATA', 'COM', 'COMMON', 'COMPARE',
+    'CONSUME_METRICS_LICENSE', 'CONTINUE', 'CONTROLCHAR', 'CONVERT', 'COS', 'COUNT', 'COUNTS', 'CRC',
+    'CREATE', 'CRT', 'DATA', 'DATE', 'DCOUNT', 'DEBUG', 'DECLARE', 'DECRYPT',
+    'DEFB', 'DEFC', 'DEFCE', 'DEFCPP', 'DEFFUN', 'DEL', 'DELENV', 'DELETE',
+    'DELETELIST', 'DELETESEQ', 'DELETEU', 'DIM', 'DIMENSION', 'DIR', 'DISPLAY', 'DIV',
+    'DIVS', 'DO', 'DOWNCASE', 'DQUOTE', 'DROUND', 'DTX', 'DYNTOXML', 'EBCDIC',
+    'ECHO', 'ELSE', 'ENCRYPT', 'END', 'ENTER', 'EQ', 'EQS', 'EQU',
+    'EQUATE', 'EREPLACE', 'ERROR', 'ERRTEXT', 'EXEC', 'EXECUTE', 'EXISTING', 'EXIT',
+    'EXP', 'EXTRACT', 'FADD', 'FCMP', 'FDIV', 'FFIX', 'FFLT', 'FIELD',
+    'FIELDS', 'FILEINFO', 'FILELOCK', 'FILEUNLOCK', 'FIND', 'FINDSTR', 'FLOAT', 'FLUSH',
+    'FMT', 'FMTS', 'FMUL', 'FOLD', 'FOOTING', 'FOR', 'FORMLIST', 'FROM',
+    'FSUB', 'FUNCTION', 'GARBAGECOLLECT', 'GE', 'GES', 'GET', 'GETCWD', 'GETENV',
+    'GETLIST', 'GETUSERGROUP', 'GETUSERNAME', 'GETX', 'GO', 'GOSUB', 'GOTO', 'GROUP',
+    'GROUPSTORE', 'GT', 'GTS', 'HEADING', 'HEADINGE', 'HEADINGN', 'HUSH', 'ICONV',
+    'ICONVS', 'IF', 'IFS', 'IN', 'INDEX', 'INDICES', 'INMAT', 'INPUT',
+    'INPUTCLEAR', 'INPUTERR', 'INPUTNULL', 'INPUTTRAP', 'INS', 'INSERT', 'INT', 'IOCTL',
+    'ISALNUM', 'ISALPHA', 'ISCNTRL', 'ISDIGIT', 'ISGRAPH', 'ISLOWER', 'ISPRINT', 'ISPUNCT',
+    'ISSPACE', 'ISUPPER', 'ISXDIGIT', 'ITYPE', 'JBASECOREDUMP', 'JQLCOMPILE', 'JQLEXECUTE', 'JQLFETCH',
+    'JQLGETPROPERTY', 'JQLPUTPROPERTY', 'KEY', 'KEYIN', 'LATIN1', 'LE', 'LEFT', 'LEN',
+    'LENDP', 'LENS', 'LENSDP', 'LES', 'LN', 'LOCALDATE', 'LOCALTIME', 'LOCATE',
+    'LOCK', 'LOCKED', 'LOOP', 'LOWCASE', 'LOWER', 'LT', 'LTS', 'MAKETIMESTAMP',
+    'MAT', 'MATBUILD', 'MATCH', 'MATCHES', 'MATCHFIELD', 'MATPARSE', 'MATREAD', 'MATREADL',
+    'MATREADU', 'MATVAR', 'MATWRITE', 'MATWRITEU', 'MAXIMUM', 'MDPERFORM', 'MINIMUM', 'MOD',
+    'MODS', 'MSG.', 'MSLEEP', 'MTU', 'MULS', 'NE', 'NEG', 'NEGS',
+    'NES', 'NEXT', 'NOBUF', 'NOT', 'NOTS', 'NULL', 'NUM', 'NUMS',
+    'OBJEXCALLBACK', 'OCONV', 'OCONVS', 'OFF', 'ON', 'OPEN', 'OPENDEV', 'OPENINDEX',
+    'OPENPATH', 'OPENSEQ', 'OPENSER', 'OR', 'ORS', 'OSBREAD', 'OSBWRITE', 'OSCLOSE',
+    'OSDELETE', 'OSOPEN', 'OSREAD', 'OSWRITE', 'OUT', 'PAGE', 'PASSDATA', 'PASSLIST',
+    'PAUSE', 'PCPERFORM', 'PERFORM', 'PERROR', 'PRECISION', 'PRINT', 'PRINTER', 'PRINTERR',
+    'PROCREAD', 'PROCWRITE', 'PROGRAM', 'PROMPT', 'PUTENV', 'PWR', 'QUOTE', 'RAISE',
+    'RANDOMIZE', 'READ', 'READBLK', 'READL', 'READLIST', 'READNEXT', 'READONLY', 'READPREV',
+    'READSELECT', 'READSEQ', 'READT', 'READTX', 'READU', 'READV', 'READVL', 'READVU',
+    'READX', 'READXL', 'READXML', 'READXMLU', 'READXU', 'RECORDLOCKED', 'RECORDLOCKL', 'RECORDLOCKU',
+    'REGEXP', 'RELEASE', 'REM', 'REMOVE', 'REPEAT', 'REPLACE', 'RESET', 'RETURN',
+    'RETURNING', 'REUSE', 'REWIND', 'RIGHT', 'RND', 'RQM', 'RTNDATA', 'RTNLIST',
+    'SADD', 'SCMP', 'SDIV', 'SECTION', 'SEEK', 'SELECT', 'SELECTE', 'SELECTINDEX',
+    'SELECTINFO', 'SELECTN', 'SELECTV', 'SEND', 'SENDX', 'SENTENCE', 'SEQ', 'SEQS',
+    'SETTING', 'SIN', 'SLEEP', 'SMALLINT', 'SMUL', 'SORT', 'SOUNDEX', 'SPACE',
+    'SPACES', 'SPLICE', 'SPOOLER', 'SQL', 'SQRT', 'SQUOTE', 'SSELECT', 'SSELECTN',
+    'SSELECTV', 'SSUB', 'STATUS', 'STEP', 'STOP', 'STR', 'STRING', 'STRS',
+    'SUB', 'SUBR', 'SUBROUTINE', 'SUBS', 'SUBSTRINGS', 'SUM', 'SUMMATION', 'SWAP',
+    'SYNC', 'SYSTEM', 'TA', 'TABLE', 'TAN', 'THEN', 'TIME', 'TIMEDATE',
+    'TIMEDIFF', 'TIMEOUT', 'TIMESTAMP', 'TO', 'TRANS', 'TRANSABORT', 'TRANSEND', 'TRANSQUERY',
+    'TRANSSYNC', 'TRANSTART', 'TRIM', 'TRIMB', 'TRIMBS', 'TRIMF', 'TRIMFS', 'TRIMS',
+    'TTYCTL', 'TTYGET', 'TTYSET', 'UDTEXECUTE', 'UNASSIGNED', 'UNFILTERED', 'UNIQUEKEY', 'UNIT',
+    'UNLOCK', 'UNTIL', 'UPCASE', 'USING', 'UTF8', 'VALIDATE_METRICS_LICENSE', 'VALIDATE_PRODUCT_LICENSE', 'VAR',
+    'VARCHAR', 'WAITING', 'WAKE', 'WEOF', 'WEOFSEQ', 'WHILE', 'WITH', 'WRITE',
+    'WRITEBLK', 'WRITELIST', 'WRITEP', 'WRITEPU', 'WRITESEQ', 'WRITESEQF', 'WRITET', 'WRITETX',
+    'WRITEU', 'WRITEV', 'WRITEVU', 'WRITEX', 'WRITEXML', 'WRITEXMLU', 'WRITEXU', 'XLATE',
+    'XML.ADD.NODE', 'XML.ADD.TEXT', 'XML.GET.TAG.VALUE', 'XML.VALIDATE', 'XMLTODYN', 'XMLTOXML', 'XTD',
+})
+
 OUTPUT_END = {";", "\n", "ELSE", "WHILE", "UNTIL", "REPEAT", "NEXT"}
 FORMAT_BOUNDARIES = OUTPUT_END | {
     "APPEND",
@@ -1210,6 +1276,7 @@ class Compiler:
         emulation='prime',
         stub_c_functions=False,
         tafj_literals=False,
+        keyword_names=False,
     ):
         if emulation not in EMULATIONS:
             raise Diagnostic(f"unknown emulation '{emulation}'")
@@ -1225,6 +1292,9 @@ class Compiler:
         # which writes a number literal as its value (1.0 is 1), where TAFC
         # keeps it as written.
         self.tafj_literals = tafj_literals
+        # R19 scans and unit tests only: TAFJ, for which R19 was written,
+        # may take a word jbccom reserves as a name.
+        self.keyword_names = keyword_names
         self.path = path
         self.unit = unit
         self.encoding = encoding
@@ -1366,10 +1436,17 @@ class Compiler:
             or matrix.common_block is not None
         )
 
+    def reserved_name(self, name, token=None):
+        """Reject a word jbccom reserves as a variable, matrix or parameter
+        name, as TAFC PB201214 does (RESERVED_WORDS)."""
+        if not self.keyword_names and name in RESERVED_WORDS:
+            self.error(f"'{name}' is a reserved word and cannot be a name", token)
+
     def variable(self, name):
         if self.uses_matrix(name):
             self.error(f"array '{name}' requires subscripts")
         if name not in self.names:
+            self.reserved_name(name)
             self.names[name] = f"frame->v{self.scalar_fields}"
             self.scalar_fields += 1
         return self.names[name]
@@ -2196,6 +2273,16 @@ class Compiler:
             return True
         if self.word in PRECEDENCE:
             return self.word not in ('+', '-')
+        # jbccom's grammar ends an expression at a colon (resultant ':'), so
+        # a reserved word after one, not called, starts the next clause:
+        # EXECUTE 'X': PASSLIST L passes L (T24 EB.COMPILE).
+        if (
+            not self.keyword_names
+            and self.current.kind == 'name'
+            and self.word in RESERVED_WORDS
+            and self.following.word != '('
+        ):
+            return True
         # IN with a parenthesized operand can also be a statement delimiter.
         if (
             self.word == 'IN'
@@ -4600,6 +4687,7 @@ class Compiler:
         common = block is not None
         token = self.identifier()
         name = token.word
+        self.reserved_name(name, token)
         matrix = self.matrices.get(name)
         pending = self.pending_matrices.get(name) == token
         if common and self.word != '(':
@@ -5835,8 +5923,10 @@ class Compiler:
                     i = len(self.formals)
                     self.formals[param.word] = is_matrix
                     if is_matrix:
+                        self.reserved_name(param.word, param)
                         self.matrices[param.word] = Matrix(f"arg{i}", None)
                     else:
+                        self.reserved_name(param.word, param)
                         self.names[param.word] = f"(*frame->arg{i})"
                         self.assigned.add(param.word)
                     if self.word != ',':
@@ -6429,6 +6519,7 @@ def compile_unit(
     emulation='prime',
     stub_c_functions=False,
     tafj_literals=False,
+    keyword_names=False,
 ):
     encoding = SOURCE_ENCODINGS[source_encoding]
     unit = Compiler(
@@ -6446,6 +6537,7 @@ def compile_unit(
         emulation=emulation,
         stub_c_functions=stub_c_functions,
         tafj_literals=tafj_literals,
+        keyword_names=keyword_names,
     )
     preprocessor = Preprocessor(
         directories,
@@ -6519,6 +6611,11 @@ def compile_program(
     routines = {}
     programs = []
     builtin_used = set()
+    # A T24 unit test (*.tut) was written for TAFJ, which may take a word
+    # jbccom reserves as a name; so may the routines it is built with.
+    unit_options = dict(unit_options or {})
+    if any(str(path).endswith('.tut') for path in paths):
+        unit_options.setdefault('keyword_names', True)
     for i, path in enumerate(paths):
         unit = compile_unit(
             path,
@@ -7014,6 +7111,17 @@ def main(argv=None):
     )
     diagnostics = cli.add_argument_group('diagnostics')
     diagnostics.add_argument(
+        '--keyword-names',
+        action='store_true',
+        help=option_help(
+            """
+            Accept a word jbccom reserves, such as KEY, DATE or PROGRAM, as a
+            variable, matrix or parameter name, as TAFJ does. By default jbcc
+            rejects it, as TAFC's jbccom does.
+            """
+        ),
+    )
+    diagnostics.add_argument(
         '--defer-unassigned-reads',
         action='store_true',
         help=option_help(
@@ -7096,6 +7204,7 @@ def main(argv=None):
             defer_unassigned_reads=not args.reject_unassigned_reads,
             builtin_includes=args.builtin_includes,
             emulation=args.emulation,
+            unit_options={'keyword_names': True} if args.keyword_names else None,
         )
         if args.exe or args.run:
             destination = (

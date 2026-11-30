@@ -10,3 +10,4 @@ FOR I = 1 TO 3
     IF I = 2 THEN BREAK
 NEXT I
 CRT BREAK : ' ' : I : '.' : N
+* jbcc-options: --keyword-names

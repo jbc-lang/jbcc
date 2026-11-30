@@ -24,3 +24,4 @@ FOR A = 1 TO 3
     CRT A : ',' : B
     UNTIL A = 2
 NEXT A
+* jbcc-options: --keyword-names
