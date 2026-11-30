@@ -80,6 +80,15 @@ depend on the date or the time of day.
   - leniency TAFC lacks: a negative or out-of-bounds matrix subscript, a
     WRITE, DELETE, CLOSE or STATUS of a file never opened, and a matrix
     used before its DIM run on without stopping.
+  - where TAFJ and TAFC differ, as the regression check on 2026-11-30
+    showed: number literals written as their value (`1.0` is `1`,
+    `183643962790805.` is `183643962790805`), SPLICE leaving out a pair
+    whose elements are both empty, and FIELD, FIELDS and delimited substring
+    assignment using the whole of a longer delimiter (T24's `#@#`) with
+    no delimiter written after the value. jbcc follows TAFC in ordinary
+    programs (R12-PROBES.md batches 11 and 12); the literals are the
+    compiler option `tafj_literals`, which only `tools/run_tuts.py` sets,
+    and the rest are `JBC_UTF`.
 
 ### What is left, and why it is out of scope
 

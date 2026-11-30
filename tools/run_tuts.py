@@ -291,6 +291,7 @@ def translate(path, root, directories):
             relax_access=True,
             next_warning=lambda _message: None,
             stub_c_functions=True,
+            tafj_literals=True,
         )
     except COMPILER.Diagnostic as error:
         return error
