@@ -886,13 +886,16 @@ any `D` mask (`D`, `D4`, `D/`, `D4/E`, `DG`):
 - a day, a month name or its first three letters and a year, in either
   order and with or without spaces: `31 JAN 2020`, `JAN 31 2020`,
   `31JAN20`;
-- numbers, month first, or day first with an `E` mask: `01/31/2020`;
-  without a year, the current one.
+- numbers split by any other characters, month first, or day first with
+  an `E` mask: `01/31/2020`, `12:30`; without a year, the current one;
+- a month number alone, after any separators, is its first day this year:
+  `5` and `-5` are 1 May.
 
 Two-digit years from 30 are 19xx and below 30 are 20xx (provisional). A
-day past the end of its month rolls forward and sets `STATUS()` to 3
-(`31 FEB 2020` is 2 March); any other value that is not a date returns an
-empty string with `STATUS()` 1. `OCONV(date, 'DG')` writes `YYYYMMDD`, so
+day up to 31 past the end of its month rolls forward and sets `STATUS()`
+to 3 (`31 FEB 2020` is 2 March); any other value that is not a date, such
+as day 34, returns an empty string with `STATUS()` 1
+(`tests/tafc/t24-codes.b`). `OCONV(date, 'DG')` writes `YYYYMMDD`, so
 `OCONV(ICONV('20231031', 'DG'), 'DG')` returns `20231031`. T24 R19 uses
 `DG` both ways and slices the output as `[1,4]`, `[5,2]` and `[7,2]`. The
 `MT` and `MTS` input masks accept `H:MM` and `H:MM:SS` with an optional AM

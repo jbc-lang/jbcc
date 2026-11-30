@@ -237,6 +237,30 @@ TIMEDATE, TIME, SLEEP and RND give no fixed output to record.
     numbered list crashed TAFC. `WRITELIST x TO ''` is jbcc's own default
     list.
 
+## R10 usage on 2026-11-30
+
+`just usage-count ../t24-extract/201001-R10` (17,336 units) ranks the
+same areas as R12 and R13; only HUSH grew (111 uses against 78), and it
+matches. What the three releases have left unprobed is the exact codes:
+the probes covered each class of code, not the spellings T24 uses most.
+
+- [x] 9. The 134 FMT, OCONV and ICONV codes R10, R12 and R13 use 60 times
+      or more, each on typical values. `t24-codes.b`; dates without a year
+      show as month and day with a check that the year is the current one,
+      so the record does not age. Fixed:
+  - ICONV D splits numbers at any character that is not a digit or a
+    letter (`12:30` is 30 December this year, `12:30:45` 30 December
+    1945); a month number alone, after any separators, is its first day
+    this year (`5`, `-5`, `/5` are 1 May; `5-` and `-13` are `''`); a day
+    past 31 is `''` (`12.34`), where jbcc rolled it into the next month.
+  - OCONV `D2 E` takes the blank as its separator (`31 12 67`), and
+    `D2E-` is D2 (`31 DEC 67`); jbcc returned the number.
+  - ICONV MT reads a lone run of more than six digits as HHMMSS from its
+    first six (`20260102` is 20:26:01).
+  - Matched: the other 128 codes, among them `D-`, `MTS`, `MD2`, `2'0'R`,
+    `30L`, `6R0,`, `DE`, `D4/E`, `R#12`, `L#44`, `11R,Z`, `MD2Z`, `MCN`
+    and `MTS:`.
+
 ## Next
 
-- The items left in each batch, and the same method on R10.
+- The items left in each batch.
