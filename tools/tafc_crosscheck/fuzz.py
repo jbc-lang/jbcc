@@ -288,6 +288,10 @@ KNOWN = [
         "CHAR of text or an array: TAFC reads a stale number",
     ),
     (
+        re.compile(r"^INSERT\(.*, -?\d*\.\d+[,;]"),
+        "INSERT with a fractional position: TAFC can ask for garbage sizes and crash",
+    ),
+    (
         re.compile(r"\b[IO]CONVS?\('?-?\d{19,}'?, 'D"),
         "a date past 64 bits: TAFC crashes or gives garbage",
     ),
@@ -322,6 +326,34 @@ def garbage(expression):
     return None
 
 
+NUMBER = re.compile(r"^\s*[-+]?(\d+(\.\d*)?|\.\d+)?\s*$")
+
+
+def stale_count(node, theirs, number, nodes):
+    """Why TAFC's value is garbage when a count or position of this node is
+    text or an array: TAFC then reads a stale number. None otherwise. A
+    literal is read as written; an expression by TAFC's value for it."""
+    index = {id(item): i for i, item in enumerate(nodes)}
+    # Garbage inside an argument makes this value garbage too.
+    for child in node.children:
+        reason = stale_count(child, theirs, number, nodes)
+        if reason:
+            return reason
+    for item in node.counts:
+        if isinstance(item, Node):
+            value = theirs.get((number, index[id(item)]))
+        else:
+            value = item[1:-1] if item.startswith("'") else item
+        if value is not None and not NUMBER.match(value):
+            return "text or an array as a count or position: TAFC reads a stale number"
+        if (
+            value is not None
+            and len(re.sub(r"\D", "", value.split(".")[0])) > 18
+        ):
+            return "a position past 64 bits from arithmetic: TAFC's conversion varies"
+    return None
+
+
 def known_reason(expression):
     reason = next(
         (why for pattern, why in KNOWN if pattern.search(expression)), None
@@ -332,9 +364,11 @@ def known_reason(expression):
 class Node:
     """An expression: its jBC text and the expressions inside it."""
 
-    def __init__(self, text, children=()):
+    def __init__(self, text, children=(), counts=()):
         self.text = text
         self.children = [child for child in children if isinstance(child, Node)]
+        # The arguments used as counts or positions, literals or nodes.
+        self.counts = list(counts)
 
     def nodes(self):
         """This expression and those inside it, innermost first."""
@@ -395,15 +429,18 @@ class Generator:
             before, _, after = FUNCTIONS[name].partition(";")
             args = [self.argument(kind, depth) for kind in before]
             rest = [self.argument(kind, depth) for kind in after]
+            counts = [arg for kind, arg in zip(before, args) if kind == "n"]
             if name == "EXTRACT" and self.random.random() < 0.5:
                 source = self.pick(ARRAYS)
                 return Node(
-                    "%s<%s>" % (source, ", ".join(map(text, args[1:]))), args
+                    "%s<%s>" % (source, ", ".join(map(text, args[1:]))),
+                    args,
+                    args[1:],
                 )
             inside = ", ".join(map(text, args))
             if rest:
                 inside += "; " + ", ".join(map(text, rest))
-            return Node("%s(%s)" % (name, inside), args + rest)
+            return Node("%s(%s)" % (name, inside), args + rest, counts)
         if roll < 0.85:
             operator = self.pick(BINARY)
             left = self.value(depth)
@@ -417,9 +454,13 @@ class Generator:
                 [left, right],
             )
         source = self.pick(SCALARS + ARRAYS)
+        start = self.pick(SMALL)
         if self.random.random() < 0.5:
-            return Node("%s[%s]" % (source, self.pick(SMALL)))
-        return Node("%s[%s, %s]" % (source, self.pick(SMALL), self.pick(SMALL)))
+            return Node("%s[%s]" % (source, start), counts=[start])
+        length = self.pick(SMALL)
+        return Node(
+            "%s[%s, %s]" % (source, start, length), counts=[start, length]
+        )
 
     def program(self, lines, emulation):
         """The program's source and its expressions: for each top-level
@@ -601,7 +642,9 @@ def main():
             if node is None:
                 node, key = nodes[-1], top
             expression = node.text
-            reason = known_reason(expression)
+            reason = known_reason(expression) or stale_count(
+                node, theirs, number, nodes
+            )
             if reason:
                 known[reason] += 1
                 continue

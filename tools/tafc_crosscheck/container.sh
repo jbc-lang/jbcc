@@ -97,15 +97,15 @@ run_one() {
     if [ -f subroutines ]; then
         export JBCOBJECTLIST="$work:$release/lib"
         # shellcheck disable=SC2046
-        timeout 120 jcompile -I"$JBCRELEASEDIR/include" -s "lib$name.so" $(cat subroutines) </dev/null >>"/output/$name.clog" 2>&1 || status=$?
+        timeout -k 10 120 jcompile -I"$JBCRELEASEDIR/include" -s "lib$name.so" $(cat subroutines) </dev/null >>"/output/$name.clog" 2>&1 || status=$?
     fi
     if [ "$status" = 0 ] && [ -f companions ]; then
         while read -r companion; do
-            timeout 120 jcompile -I"$JBCRELEASEDIR/include" "$companion" </dev/null >>"/output/$name.clog" 2>&1 || status=$?
+            timeout -k 10 120 jcompile -I"$JBCRELEASEDIR/include" "$companion" </dev/null >>"/output/$name.clog" 2>&1 || status=$?
         done <companions
     fi
     if [ "$status" = 0 ]; then
-        timeout 120 jcompile -I"$JBCRELEASEDIR/include" "$name.b" </dev/null >>"/output/$name.clog" 2>&1
+        timeout -k 10 120 jcompile -I"$JBCRELEASEDIR/include" "$name.b" </dev/null >>"/output/$name.clog" 2>&1
         status=$?
     fi
     echo $status >"/output/$name.crc"
@@ -113,7 +113,7 @@ run_one() {
         # Concurrent jBASE start-ups sometimes fail to create the licensing
         # semaphore or attach shared memory; run such a program again.
         for attempt in 1 2 3 4 5; do
-            timeout "${RUN_SECONDS:-10}" "./$name" <stdin.bin >"/output/$name.out" 2>"/output/$name.err"
+            timeout -k 5 "${RUN_SECONDS:-10}" "./$name" <stdin.bin >"/output/$name.out" 2>"/output/$name.err"
             status=$?
             grep -q 'while initiating jBASE' "/output/$name.err" || break
             sleep "$attempt"
