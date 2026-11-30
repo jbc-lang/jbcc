@@ -17,9 +17,11 @@ from importlib import import_module
 from pathlib import Path
 
 if __package__:
+    from . import runtime_object
     from .api_coverage import Coverage, read_catalogues, record_calls
     from .t24_components import read_component_members
 else:
+    import runtime_object
     from api_coverage import Coverage, read_catalogues, record_calls
     from t24_components import read_component_members
 
@@ -27,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 COMPILER = import_module("jbcc.compiler")
 RUNTIME = COMPILER.read_runtime()
+# The checks every unit's C passes, as jbcc's native builds compile it.
+C_CHECK_FLAGS = ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic"]
 R07_LA_PARAMETER_STUB = ROOT / "tools/corpus_stubs/r07/I_F.LA.PARAMETER"
 
 T24_SOURCE_FIXES = {
@@ -507,10 +511,40 @@ worker_include_index = None
 worker_component_members = None
 
 
-def initialize_worker(include_index, component_members):
-    global worker_include_index, worker_component_members
+worker_runtime_objects = None
+
+
+def initialize_worker(include_index, component_members, runtime_directory=None):
+    global \
+        worker_include_index, \
+        worker_component_members, \
+        worker_runtime_objects
     worker_include_index = include_index
     worker_component_members = component_members
+    if runtime_directory:
+        worker_runtime_objects = runtime_object.RuntimeObjects(
+            runtime_directory, C_CHECK_FLAGS
+        )
+
+
+def check_c(generated):
+    """cc's result for a unit's generated C. The runtime part, the same for
+    every unit with the same feature macros, is compiled once into an
+    object with a precompiled header (tools/runtime_object.py), so each
+    unit's check parses only its own code; the runtime gets the same checks
+    there once."""
+    data = generated.encode()
+    command = ["cc", *C_CHECK_FLAGS, "-fsyntax-only", "-x", "c", "-"]
+    parts = (
+        worker_runtime_objects.split(data) if worker_runtime_objects else None
+    )
+    built = worker_runtime_objects.for_features(parts[0]) if parts else None
+    if built:
+        directory, hooks = built
+        data = runtime_object.thin_program(parts[1], hooks)
+        command[1:1] = runtime_object.include_flags(directory)
+    result = subprocess.run(command, input=data, capture_output=True)
+    return result.returncode, result.stderr.decode(errors="replace")
 
 
 def check(
@@ -709,28 +743,12 @@ def check(
             + prototypes
             + [unit.render()]
         )
-        result = subprocess.run(
-            [
-                "cc",
-                "-std=c99",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-pedantic",
-                "-fsyntax-only",
-                "-x",
-                "c",
-                "-",
-            ],
-            input=generated,
-            text=True,
-            capture_output=True,
-        )
-        if result.returncode:
+        returncode, stderr = check_c(generated)
+        if returncode:
             return (
                 relative,
                 "C diagnostic",
-                result.stderr.splitlines()[0],
+                stderr.splitlines()[0],
                 [],
                 fixes,
                 suppressed_next_warnings,
@@ -898,6 +916,14 @@ def main():
         default=1,
         metavar="JOBS",
         help="Check JOBS units at a time (default: 1).",
+    )
+    general.add_argument(
+        "--no-runtime-object",
+        action="store_true",
+        help=(
+            "Check each unit with the whole runtime in its C, instead of "
+            "against the runtime compiled once (tools/runtime_object.py)."
+        ),
     )
     general.add_argument(
         "--source-encoding",
@@ -1195,10 +1221,13 @@ def main():
     include_counts = Counter()
     files = {}
     suppressed_next_warnings = 0
+    runtime_directory = None
+    if not options.no_runtime_object and runtime_object.clang_available():
+        runtime_directory = ROOT / ".cache/corpus-runtime"
     with ProcessPoolExecutor(
         max_workers=options.j,
         initializer=initialize_worker,
-        initargs=(include_index, component_members),
+        initargs=(include_index, component_members, runtime_directory),
     ) as pool:
         entries = pool.map(
             scan, paths, map(file_kinds.get, paths), chunksize=16
