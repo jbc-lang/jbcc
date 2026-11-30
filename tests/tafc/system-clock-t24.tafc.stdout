@@ -1,0 +1,22 @@
+system 1017 [UNIX]
+system 1029 []
+system 1039 []
+system 47 [0]
+system 1036 [0^0]
+system 0 [0]
+system 91 [0]
+system 41 [201214.0]
+system 3 [24]
+system 25 [0]
+system 2021 [0]
+system 2003 [0]
+system 2 [80]
+system 11 [0]
+release 201214.0 0.0 4
+memory 4 1111
+ms 1111
+time 1111
+date 111
+timedate 20 1 1 1
+rnd 1 0 0 [0]
+getenv [] 1 [abc] 0 1 []

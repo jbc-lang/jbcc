@@ -321,6 +321,20 @@ order of T24 use.
       do not link in TAFC; FOLD; FILEINFO(F, 1), system details; a READ
       after CLOSE traps in TAFC. LOCKED was already probed
       (`file-io-t24.b`).
+- [x] 15. Group 2: the clock and the environment. `system-clock-t24.b`.
+      The SYSTEM keys T24 reads most (12, 1017, 1021, 1029, 1039, 47,
+      1036, 0, 91, 41, 3, 2, 25, 2021, 2003, 11, 1013) by value or shape,
+      DATE, TIME, TIMEDATE and SYSTEM(12) by range and format, RND by
+      range, GETENV and PUTENV. Fixed: RND of 0, '' and a negative bound;
+      SYSTEM 41, 1013 and 1036. Left: the port (@USERNO, SYSTEM(18)), the
+      user (@WHO, @LOGNAME), @SENTENCE and SYSTEM(1027), which depend on
+      the installation.
+  - Found: TAFC evaluates the operands of `:`, arithmetic, comparisons,
+    function arguments and CRT lists from right to left; AND from left
+    to right. jbcc goes left to right, so an expression whose operands
+    have side effects (REMOVE, PUTENV then GETENV, COL1() after FIELD, a
+    DEFFUN function) gives another result:
+    `REMOVE(L, D) : REMOVE(L, D)` is `ba` in TAFC.
 
 ## Next
 
