@@ -1209,6 +1209,7 @@ class Compiler:
         relax_access=False,
         emulation='prime',
         stub_c_functions=False,
+        tafj_literals=False,
     ):
         if emulation not in EMULATIONS:
             raise Diagnostic(f"unknown emulation '{emulation}'")
@@ -1220,6 +1221,10 @@ class Compiler:
         # Unit test builds only (tools/run_tuts.py): a DEFC function the
         # runtime lacks answers from the UTF stubs.
         self.stub_c_functions = stub_c_functions
+        # Unit test builds only: T24 R19's tests were written for TAFJ,
+        # which writes a number literal as its value (1.0 is 1), where TAFC
+        # keeps it as written.
+        self.tafj_literals = tafj_literals
         self.path = path
         self.unit = unit
         self.encoding = encoding
@@ -2020,6 +2025,9 @@ class Compiler:
             # TAFC PB201214 keeps a literal with a point as written (.5,
             # 1.50) and writes an integer without leading zeros (007 is 7)
             # (tests/tafc/literals-and-trim.b).
+            if dot and self.tafj_literals:
+                fraction = fraction.rstrip('0')
+                word = (whole.lstrip('0') or '0') + (dot + fraction if fraction else '')
             value = c_string(word if dot else (whole.lstrip('0') or '0'))
         elif self.current.kind == 'string':
             value = long_string(word[1:-1], self.encoding)
@@ -6420,6 +6428,7 @@ def compile_unit(
     relax_access=False,
     emulation='prime',
     stub_c_functions=False,
+    tafj_literals=False,
 ):
     encoding = SOURCE_ENCODINGS[source_encoding]
     unit = Compiler(
@@ -6436,6 +6445,7 @@ def compile_unit(
         relax_access=relax_access,
         emulation=emulation,
         stub_c_functions=stub_c_functions,
+        tafj_literals=tafj_literals,
     )
     preprocessor = Preprocessor(
         directories,

@@ -5481,7 +5481,9 @@ const char *jbc_field(const char *s, const char *separator, const char *start,
     /* TAFC PB201214 takes only the first byte of a longer delimiter when it
        returns more than one field: FIELD('a::b::c', '::', 2, 2) is :b
        (tests/tafc/field-columns.b). */
+#ifndef JBC_UTF
     if (length > 1 && width > 1) width = 1;
+#endif
     const char *selected = field_range(s, s + size, separator, width, first, length, &bytes);
     /* COL1() is the offset of the field and COL2() one past its end; with an
        empty delimiter the field is the whole string (0 and its length + 1). */
@@ -5504,16 +5506,30 @@ const char *jbc_field_replace(const char *s, const char *separator, const char *
        when the field is past the end or is an empty last field it writes a
        delimiter after the value: '' with ['*', 3, 1] = 'v' is **v*
        (tests/tafc/zero-positions.b). */
+#ifdef JBC_UTF
+    /* Unit test builds follow TAFJ, for which R19's tests were written: the
+       whole delimiter, and no delimiter after the value. */
+    size_t width = jbc_size(separator), size = jbc_size(s), take;
+#else
     size_t width = jbc_size(separator) ? 1 : 0, size = jbc_size(s), take;
+#endif
     const char *selected = field_range(s, s + size, separator, width, first, length, &take);
     size_t prefix = selected ? (size_t)(selected - s) : size;
     size_t padding = 0;
+#ifdef JBC_UTF
+    int closing = 0;
+#else
     int closing = width && (!selected || (prefix + take == size
                                           && (!take || s[size - 1] == *separator)));
+#endif
     if (!selected) {
         if (!width)
             numeric_error(file, line, column, "cannot extend fields with an empty delimiter");
+#ifdef JBC_UTF
+        uintmax_t missing = (uintmax_t)(first - 1) - occurrences(s, separator);
+#else
         uintmax_t missing = (uintmax_t)(first - 1) - occurrences(s, (const char[]){*separator, '\0'});
+#endif
         if (missing > (uintmax_t)PTRDIFF_MAX / 2 / width)
             numeric_error(file, line, column, "field replacement is too large");
         padding = (size_t)missing * width;
@@ -5613,7 +5629,12 @@ static size_t join_array_elements(const char *left, const char *separator, const
         size_t a = lhs.present ? lhs.length : 0;
         size_t b = rhs.present ? rhs.length : 0;
         /* SPLICE joins every pair, empty elements too, as TAFC PB201214
-           does (tests/tafc/literals-and-trim.b); CATS has no separator. */
+           does (tests/tafc/literals-and-trim.b); CATS has no separator.
+           Unit test builds follow TAFJ, which leaves out a pair whose
+           elements are both empty. */
+#ifdef JBC_UTF
+        if (!width || a || b)
+#endif
         {
             if (a > SIZE_MAX - used || width > SIZE_MAX - used - a ||
                 b > SIZE_MAX - used - a - width) fail("array concatenation result too large");
@@ -5646,6 +5667,9 @@ static const char *join_arrays(const char *left, const char *separator, const ch
 const char *jbc_splice(const char *left, const char *separator, const char *right,
                        int reuse_left, int reuse_right)
 {
+#ifdef JBC_UTF
+    if (!jbc_size(separator) || (!jbc_size(left) && !jbc_size(right))) return "";
+#endif
     return join_arrays(left, separator, right, reuse_left, reuse_right);
 }
 
@@ -6079,7 +6103,9 @@ const char *jbc_fields(const char *source, const char *separator, const char *st
     int64_t first = field_index(start, file, line, column);
     int64_t length = field_index(count, file, line, column);
     size_t width = jbc_size(separator), size = jbc_size(source);
+#ifndef JBC_UTF
     if (length > 1 && width > 1) width = 1;
+#endif
     char *out = allocate(size);
     memcpy(out, source, size);
     char *write = out, *item = out, *limit = out + size;
