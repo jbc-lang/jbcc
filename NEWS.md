@@ -1,5 +1,18 @@
 # News
 
+## 2026-11-30 · Runs on where TAFC runs on (0.13.0)
+
+[jbcc 0.13.0](https://pypi.org/project/jbcc/0.13.0/) stops only where
+TAFC PB201214 stops and compiles what it compiles. Arithmetic operators
+work element by element on dynamic arrays, as TAFC's do:
+`(1:@VM:2) + 10` is `11]2`. LN, EXP, SQRT and the other maths functions
+print infinities and NaNs as TAFC does (`0.0inf`, `0.0nan`) instead of
+stopping, and so do odd precisions, widths and FMT masks. ASSIGNED of an
+expression, `Text[1] += 1`, MATREAD with LOCKED and a few other forms
+compile now. 132 probes match TAFC, and 24,077 of R19's unit tests pass.
+The [changelog](https://github.com/jbc-lang/jbcc/blob/main/CHANGELOG.md)
+lists each change.
+
 ## 2026-11-30 · Syntax as jbccom takes it (0.12.0)
 
 [jbcc 0.12.0](https://pypi.org/project/jbcc/0.12.0/) accepts what TAFC's
