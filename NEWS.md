@@ -1,5 +1,22 @@
 # News
 
+## 2026-11-30 · TAFC's runtime errors and the guide (0.14.0)
+
+[jbcc 0.14.0](https://pypi.org/project/jbcc/0.14.0/) reports runtime
+errors as TAFC PB201214 does: a file variable that holds no file, a
+matrix subscript out of range and INPUT at the end of the input print
+TAFC's NOT_FILE_VAR, ARRAY_SUBS and STDIN messages and end with its
+statuses. Every code block of the jBC guide now runs through TAFC and
+jbcc side by side: 361 give the same output, and of the rest, the ones
+that can be compared without a backend jbcc lacks are listed as known
+differences with their reasons. Lines of dots, `@DATA`, HEADING quotes,
+exact comparisons from PRECISION 16, partial matrix subscripts and the
+MCD and MCX codes follow TAFC too. `just coverage` shows that the jBC
+T24 uses most has all been checked against TAFC, and corpus scans take
+half the time. 146 probes match TAFC. The
+[changelog](https://github.com/jbc-lang/jbcc/blob/main/CHANGELOG.md)
+lists each change.
+
 ## 2026-11-30 · Runs on where TAFC runs on (0.13.0)
 
 [jbcc 0.13.0](https://pypi.org/project/jbcc/0.13.0/) stops only where
