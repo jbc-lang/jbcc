@@ -16,6 +16,13 @@ import pytest
 from compiler_support import CLI, ROOT, expected_bytes, expected_text
 
 
+def read_until_quiet(master, output):
+    """Read the pty until it stays quiet for half a second."""
+    while select.select([master], [], [], 0.5)[0]:
+        output.extend(os.read(master, 1024))
+    return output
+
+
 def test_heading_terminal_pause(compiler, request):
     source = ROOT / 'tests/io/heading-terminal-pause.b'
     binary = compiler.work / 'report'
@@ -25,11 +32,10 @@ def test_heading_terminal_pause(compiler, request):
     request.addfinalizer(partial(os.close, slave))
     with subprocess.Popen([binary], stdin=slave, stdout=slave) as proc:
         try:
-            output = bytearray()
-            while not output.endswith(b'First\r\n'):
-                assert select.select([master], [], [], 5)[0], output
-                output.extend(os.read(master, 1024))
-            assert not select.select([master], [], [], 0.1)[0]
+            output = read_until_quiet(master, bytearray())
+            # The first page waits for a key before the second heading.
+            assert output.startswith(b'\x1b[H\x1b[JFirst\r\n'), output
+            assert proc.poll() is None
             os.write(master, b'\n')
             assert proc.wait(timeout=5) == 0
             while not output.endswith(b'done\r\n'):
@@ -100,20 +106,14 @@ def test_footing_terminal_pause_and_no_pause(compiler, request):
     request.addfinalizer(partial(os.close, slave))
     with subprocess.Popen([binary], stdin=slave, stdout=slave) as proc:
         try:
-            first = bytearray()
-            while not first.endswith(b'End 1\r\n'):
-                assert select.select([master], [], [], 5)[0], first
-                first.extend(os.read(master, 1024))
+            first = read_until_quiet(master, bytearray())
             assert first == expected_bytes(
                 'footing-terminal-pause-and-no-pause.stdout'
             )
-            assert not select.select([master], [], [], 0.1)[0]
+            assert proc.poll() is None
             os.write(master, b'\n')
             assert proc.wait(timeout=5) == 0
-            rest = bytearray()
-            while not rest.endswith(b'End 3\r\n'):
-                assert select.select([master], [], [], 5)[0], rest
-                rest.extend(os.read(master, 1024))
+            rest = read_until_quiet(master, bytearray())
             assert (
                 expected_bytes('footing-terminal-pause-and-no-pause_2.stdout')
                 in rest

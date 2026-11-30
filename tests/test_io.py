@@ -836,9 +836,9 @@ def test_print_units(compiler):
         for p in compiler.work.glob('unit-*-*')
     )
     assert jobs == [
-        ('0', b'Default 1\nfirst job\n\x0cDefault 2\n'),
+        ('0', b'Default    1\nfirst job\n\x0cDefault    2\n'),
         ('127', b'high\n'),
-        ('2', b'Other 1\nA\tB\x0cOther 9\nseparate\nReset 1\n'),
+        ('2', b'Other    1\nA\tB\x0cOther    9\nseparate\nReset    1\n'),
         ('2', b'new job\n'),
     ]
 
