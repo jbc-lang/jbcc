@@ -23,8 +23,7 @@ spec.loader.exec_module(crosscheck)
 PROBES = sorted((ROOT / 'tests/tafc').glob('*.b'))
 
 # Differences kept on purpose; LANGUAGE-GAPS.md gives the reasons.
-KNOWN_DIFFERENCES = {
-}
+KNOWN_DIFFERENCES = {}
 
 
 @pytest.mark.parametrize('probe', PROBES, ids=[p.name for p in PROBES])

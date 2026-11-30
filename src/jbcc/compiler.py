@@ -1,7 +1,6 @@
 """Translate a subset of jBC to standalone C99."""
 
 import argparse
-from fractions import Fraction
 import math
 import os
 import re
@@ -12,6 +11,7 @@ import tempfile
 import textwrap
 from collections import deque
 from contextlib import nullcontext
+from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple, Optional
 
@@ -341,7 +341,14 @@ SYSTEM_CONSTANTS = {
 # SELECTV and SSELECTV name the variable form and SELECTN and SSELECTN the
 # numbered-list form of SELECT and SSELECT; jbcc's SELECT takes both kinds
 # of list, so they select the same way (guide, SSELECT).
-SELECT_WORDS = {'SELECT', 'SSELECT', 'SELECTV', 'SSELECTV', 'SELECTN', 'SSELECTN'}
+SELECT_WORDS = {
+    'SELECT',
+    'SSELECT',
+    'SELECTV',
+    'SSELECTV',
+    'SELECTN',
+    'SSELECTN',
+}
 
 LOOP_BOUNDARIES = {'WHILE', 'UNTIL', 'REPEAT', 'NEXT'}
 # The words jbccom never takes as a name. Its lexer (jbc_lexer.l, key_lookup)
@@ -350,65 +357,466 @@ LOOP_BOUNDARIES = {'WHILE', 'UNTIL', 'REPEAT', 'NEXT'}
 # PB201214 (tests/tafc/reserved-names.b). The table is jbc-language's
 # spec/keywords.tsv, which maps jbccom's 453 reserved words; EQU and EQUATE
 # are jpp's.
-RESERVED_WORDS = frozenset({
-    'ABORT', 'ABS', 'ABSS', 'ACOS', 'ADDS', 'ALL', 'ALPHA', 'AND',
-    'ANDS', 'APPEND', 'APPENDING', 'ARG.', 'ASCII', 'ASIN', 'ASSIGN', 'ASSIGNED',
-    'AT', 'ATAN', 'ATKEY', 'BEFORE', 'BEGIN', 'BITAND', 'BITCHANGE', 'BITCHECK',
-    'BITLOAD', 'BITNOT', 'BITOR', 'BITRESET', 'BITSET', 'BITXOR', 'BLOB', 'BREAK',
-    'BY', 'BYTELEN', 'CALL', 'CALLC', 'CALLJ', 'CALLONEXIT', 'CALLdotNET', 'CAPTURING',
-    'CASE', 'CAT', 'CATS', 'CHAIN', 'CHANGE', 'CHANGETIMESTAMP', 'CHAR', 'CHARS',
-    'CHDIR', 'CHECKSUM', 'CLEAR', 'CLEARCOMMON', 'CLEARDATA', 'CLEARFILE', 'CLEARINPUT', 'CLEARSELECT',
-    'CLOSE', 'CLOSESEQ', 'COL1', 'COL2', 'COLLECTDATA', 'COM', 'COMMON', 'COMPARE',
-    'CONSUME_METRICS_LICENSE', 'CONTINUE', 'CONTROLCHAR', 'CONVERT', 'COS', 'COUNT', 'COUNTS', 'CRC',
-    'CREATE', 'CRT', 'DATA', 'DATE', 'DCOUNT', 'DEBUG', 'DECLARE', 'DECRYPT',
-    'DEFB', 'DEFC', 'DEFCE', 'DEFCPP', 'DEFFUN', 'DEL', 'DELENV', 'DELETE',
-    'DELETELIST', 'DELETESEQ', 'DELETEU', 'DIM', 'DIMENSION', 'DIR', 'DISPLAY', 'DIV',
-    'DIVS', 'DO', 'DOWNCASE', 'DQUOTE', 'DROUND', 'DTX', 'DYNTOXML', 'EBCDIC',
-    'ECHO', 'ELSE', 'ENCRYPT', 'END', 'ENTER', 'EQ', 'EQS', 'EQU',
-    'EQUATE', 'EREPLACE', 'ERROR', 'ERRTEXT', 'EXEC', 'EXECUTE', 'EXISTING', 'EXIT',
-    'EXP', 'EXTRACT', 'FADD', 'FCMP', 'FDIV', 'FFIX', 'FFLT', 'FIELD',
-    'FIELDS', 'FILEINFO', 'FILELOCK', 'FILEUNLOCK', 'FIND', 'FINDSTR', 'FLOAT', 'FLUSH',
-    'FMT', 'FMTS', 'FMUL', 'FOLD', 'FOOTING', 'FOR', 'FORMLIST', 'FROM',
-    'FSUB', 'FUNCTION', 'GARBAGECOLLECT', 'GE', 'GES', 'GET', 'GETCWD', 'GETENV',
-    'GETLIST', 'GETUSERGROUP', 'GETUSERNAME', 'GETX', 'GO', 'GOSUB', 'GOTO', 'GROUP',
-    'GROUPSTORE', 'GT', 'GTS', 'HEADING', 'HEADINGE', 'HEADINGN', 'HUSH', 'ICONV',
-    'ICONVS', 'IF', 'IFS', 'IN', 'INDEX', 'INDICES', 'INMAT', 'INPUT',
-    'INPUTCLEAR', 'INPUTERR', 'INPUTNULL', 'INPUTTRAP', 'INS', 'INSERT', 'INT', 'IOCTL',
-    'ISALNUM', 'ISALPHA', 'ISCNTRL', 'ISDIGIT', 'ISGRAPH', 'ISLOWER', 'ISPRINT', 'ISPUNCT',
-    'ISSPACE', 'ISUPPER', 'ISXDIGIT', 'ITYPE', 'JBASECOREDUMP', 'JQLCOMPILE', 'JQLEXECUTE', 'JQLFETCH',
-    'JQLGETPROPERTY', 'JQLPUTPROPERTY', 'KEY', 'KEYIN', 'LATIN1', 'LE', 'LEFT', 'LEN',
-    'LENDP', 'LENS', 'LENSDP', 'LES', 'LN', 'LOCALDATE', 'LOCALTIME', 'LOCATE',
-    'LOCK', 'LOCKED', 'LOOP', 'LOWCASE', 'LOWER', 'LT', 'LTS', 'MAKETIMESTAMP',
-    'MAT', 'MATBUILD', 'MATCH', 'MATCHES', 'MATCHFIELD', 'MATPARSE', 'MATREAD', 'MATREADL',
-    'MATREADU', 'MATVAR', 'MATWRITE', 'MATWRITEU', 'MAXIMUM', 'MDPERFORM', 'MINIMUM', 'MOD',
-    'MODS', 'MSG.', 'MSLEEP', 'MTU', 'MULS', 'NE', 'NEG', 'NEGS',
-    'NES', 'NEXT', 'NOBUF', 'NOT', 'NOTS', 'NULL', 'NUM', 'NUMS',
-    'OBJEXCALLBACK', 'OCONV', 'OCONVS', 'OFF', 'ON', 'OPEN', 'OPENDEV', 'OPENINDEX',
-    'OPENPATH', 'OPENSEQ', 'OPENSER', 'OR', 'ORS', 'OSBREAD', 'OSBWRITE', 'OSCLOSE',
-    'OSDELETE', 'OSOPEN', 'OSREAD', 'OSWRITE', 'OUT', 'PAGE', 'PASSDATA', 'PASSLIST',
-    'PAUSE', 'PCPERFORM', 'PERFORM', 'PERROR', 'PRECISION', 'PRINT', 'PRINTER', 'PRINTERR',
-    'PROCREAD', 'PROCWRITE', 'PROGRAM', 'PROMPT', 'PUTENV', 'PWR', 'QUOTE', 'RAISE',
-    'RANDOMIZE', 'READ', 'READBLK', 'READL', 'READLIST', 'READNEXT', 'READONLY', 'READPREV',
-    'READSELECT', 'READSEQ', 'READT', 'READTX', 'READU', 'READV', 'READVL', 'READVU',
-    'READX', 'READXL', 'READXML', 'READXMLU', 'READXU', 'RECORDLOCKED', 'RECORDLOCKL', 'RECORDLOCKU',
-    'REGEXP', 'RELEASE', 'REM', 'REMOVE', 'REPEAT', 'REPLACE', 'RESET', 'RETURN',
-    'RETURNING', 'REUSE', 'REWIND', 'RIGHT', 'RND', 'RQM', 'RTNDATA', 'RTNLIST',
-    'SADD', 'SCMP', 'SDIV', 'SECTION', 'SEEK', 'SELECT', 'SELECTE', 'SELECTINDEX',
-    'SELECTINFO', 'SELECTN', 'SELECTV', 'SEND', 'SENDX', 'SENTENCE', 'SEQ', 'SEQS',
-    'SETTING', 'SIN', 'SLEEP', 'SMALLINT', 'SMUL', 'SORT', 'SOUNDEX', 'SPACE',
-    'SPACES', 'SPLICE', 'SPOOLER', 'SQL', 'SQRT', 'SQUOTE', 'SSELECT', 'SSELECTN',
-    'SSELECTV', 'SSUB', 'STATUS', 'STEP', 'STOP', 'STR', 'STRING', 'STRS',
-    'SUB', 'SUBR', 'SUBROUTINE', 'SUBS', 'SUBSTRINGS', 'SUM', 'SUMMATION', 'SWAP',
-    'SYNC', 'SYSTEM', 'TA', 'TABLE', 'TAN', 'THEN', 'TIME', 'TIMEDATE',
-    'TIMEDIFF', 'TIMEOUT', 'TIMESTAMP', 'TO', 'TRANS', 'TRANSABORT', 'TRANSEND', 'TRANSQUERY',
-    'TRANSSYNC', 'TRANSTART', 'TRIM', 'TRIMB', 'TRIMBS', 'TRIMF', 'TRIMFS', 'TRIMS',
-    'TTYCTL', 'TTYGET', 'TTYSET', 'UDTEXECUTE', 'UNASSIGNED', 'UNFILTERED', 'UNIQUEKEY', 'UNIT',
-    'UNLOCK', 'UNTIL', 'UPCASE', 'USING', 'UTF8', 'VALIDATE_METRICS_LICENSE', 'VALIDATE_PRODUCT_LICENSE', 'VAR',
-    'VARCHAR', 'WAITING', 'WAKE', 'WEOF', 'WEOFSEQ', 'WHILE', 'WITH', 'WRITE',
-    'WRITEBLK', 'WRITELIST', 'WRITEP', 'WRITEPU', 'WRITESEQ', 'WRITESEQF', 'WRITET', 'WRITETX',
-    'WRITEU', 'WRITEV', 'WRITEVU', 'WRITEX', 'WRITEXML', 'WRITEXMLU', 'WRITEXU', 'XLATE',
-    'XML.ADD.NODE', 'XML.ADD.TEXT', 'XML.GET.TAG.VALUE', 'XML.VALIDATE', 'XMLTODYN', 'XMLTOXML', 'XTD',
-})
+RESERVED_WORDS = frozenset(
+    {
+        'ABORT',
+        'ABS',
+        'ABSS',
+        'ACOS',
+        'ADDS',
+        'ALL',
+        'ALPHA',
+        'AND',
+        'ANDS',
+        'APPEND',
+        'APPENDING',
+        'ARG.',
+        'ASCII',
+        'ASIN',
+        'ASSIGN',
+        'ASSIGNED',
+        'AT',
+        'ATAN',
+        'ATKEY',
+        'BEFORE',
+        'BEGIN',
+        'BITAND',
+        'BITCHANGE',
+        'BITCHECK',
+        'BITLOAD',
+        'BITNOT',
+        'BITOR',
+        'BITRESET',
+        'BITSET',
+        'BITXOR',
+        'BLOB',
+        'BREAK',
+        'BY',
+        'BYTELEN',
+        'CALL',
+        'CALLC',
+        'CALLJ',
+        'CALLONEXIT',
+        'CALLdotNET',
+        'CAPTURING',
+        'CASE',
+        'CAT',
+        'CATS',
+        'CHAIN',
+        'CHANGE',
+        'CHANGETIMESTAMP',
+        'CHAR',
+        'CHARS',
+        'CHDIR',
+        'CHECKSUM',
+        'CLEAR',
+        'CLEARCOMMON',
+        'CLEARDATA',
+        'CLEARFILE',
+        'CLEARINPUT',
+        'CLEARSELECT',
+        'CLOSE',
+        'CLOSESEQ',
+        'COL1',
+        'COL2',
+        'COLLECTDATA',
+        'COM',
+        'COMMON',
+        'COMPARE',
+        'CONSUME_METRICS_LICENSE',
+        'CONTINUE',
+        'CONTROLCHAR',
+        'CONVERT',
+        'COS',
+        'COUNT',
+        'COUNTS',
+        'CRC',
+        'CREATE',
+        'CRT',
+        'DATA',
+        'DATE',
+        'DCOUNT',
+        'DEBUG',
+        'DECLARE',
+        'DECRYPT',
+        'DEFB',
+        'DEFC',
+        'DEFCE',
+        'DEFCPP',
+        'DEFFUN',
+        'DEL',
+        'DELENV',
+        'DELETE',
+        'DELETELIST',
+        'DELETESEQ',
+        'DELETEU',
+        'DIM',
+        'DIMENSION',
+        'DIR',
+        'DISPLAY',
+        'DIV',
+        'DIVS',
+        'DO',
+        'DOWNCASE',
+        'DQUOTE',
+        'DROUND',
+        'DTX',
+        'DYNTOXML',
+        'EBCDIC',
+        'ECHO',
+        'ELSE',
+        'ENCRYPT',
+        'END',
+        'ENTER',
+        'EQ',
+        'EQS',
+        'EQU',
+        'EQUATE',
+        'EREPLACE',
+        'ERROR',
+        'ERRTEXT',
+        'EXEC',
+        'EXECUTE',
+        'EXISTING',
+        'EXIT',
+        'EXP',
+        'EXTRACT',
+        'FADD',
+        'FCMP',
+        'FDIV',
+        'FFIX',
+        'FFLT',
+        'FIELD',
+        'FIELDS',
+        'FILEINFO',
+        'FILELOCK',
+        'FILEUNLOCK',
+        'FIND',
+        'FINDSTR',
+        'FLOAT',
+        'FLUSH',
+        'FMT',
+        'FMTS',
+        'FMUL',
+        'FOLD',
+        'FOOTING',
+        'FOR',
+        'FORMLIST',
+        'FROM',
+        'FSUB',
+        'FUNCTION',
+        'GARBAGECOLLECT',
+        'GE',
+        'GES',
+        'GET',
+        'GETCWD',
+        'GETENV',
+        'GETLIST',
+        'GETUSERGROUP',
+        'GETUSERNAME',
+        'GETX',
+        'GO',
+        'GOSUB',
+        'GOTO',
+        'GROUP',
+        'GROUPSTORE',
+        'GT',
+        'GTS',
+        'HEADING',
+        'HEADINGE',
+        'HEADINGN',
+        'HUSH',
+        'ICONV',
+        'ICONVS',
+        'IF',
+        'IFS',
+        'IN',
+        'INDEX',
+        'INDICES',
+        'INMAT',
+        'INPUT',
+        'INPUTCLEAR',
+        'INPUTERR',
+        'INPUTNULL',
+        'INPUTTRAP',
+        'INS',
+        'INSERT',
+        'INT',
+        'IOCTL',
+        'ISALNUM',
+        'ISALPHA',
+        'ISCNTRL',
+        'ISDIGIT',
+        'ISGRAPH',
+        'ISLOWER',
+        'ISPRINT',
+        'ISPUNCT',
+        'ISSPACE',
+        'ISUPPER',
+        'ISXDIGIT',
+        'ITYPE',
+        'JBASECOREDUMP',
+        'JQLCOMPILE',
+        'JQLEXECUTE',
+        'JQLFETCH',
+        'JQLGETPROPERTY',
+        'JQLPUTPROPERTY',
+        'KEY',
+        'KEYIN',
+        'LATIN1',
+        'LE',
+        'LEFT',
+        'LEN',
+        'LENDP',
+        'LENS',
+        'LENSDP',
+        'LES',
+        'LN',
+        'LOCALDATE',
+        'LOCALTIME',
+        'LOCATE',
+        'LOCK',
+        'LOCKED',
+        'LOOP',
+        'LOWCASE',
+        'LOWER',
+        'LT',
+        'LTS',
+        'MAKETIMESTAMP',
+        'MAT',
+        'MATBUILD',
+        'MATCH',
+        'MATCHES',
+        'MATCHFIELD',
+        'MATPARSE',
+        'MATREAD',
+        'MATREADL',
+        'MATREADU',
+        'MATVAR',
+        'MATWRITE',
+        'MATWRITEU',
+        'MAXIMUM',
+        'MDPERFORM',
+        'MINIMUM',
+        'MOD',
+        'MODS',
+        'MSG.',
+        'MSLEEP',
+        'MTU',
+        'MULS',
+        'NE',
+        'NEG',
+        'NEGS',
+        'NES',
+        'NEXT',
+        'NOBUF',
+        'NOT',
+        'NOTS',
+        'NULL',
+        'NUM',
+        'NUMS',
+        'OBJEXCALLBACK',
+        'OCONV',
+        'OCONVS',
+        'OFF',
+        'ON',
+        'OPEN',
+        'OPENDEV',
+        'OPENINDEX',
+        'OPENPATH',
+        'OPENSEQ',
+        'OPENSER',
+        'OR',
+        'ORS',
+        'OSBREAD',
+        'OSBWRITE',
+        'OSCLOSE',
+        'OSDELETE',
+        'OSOPEN',
+        'OSREAD',
+        'OSWRITE',
+        'OUT',
+        'PAGE',
+        'PASSDATA',
+        'PASSLIST',
+        'PAUSE',
+        'PCPERFORM',
+        'PERFORM',
+        'PERROR',
+        'PRECISION',
+        'PRINT',
+        'PRINTER',
+        'PRINTERR',
+        'PROCREAD',
+        'PROCWRITE',
+        'PROGRAM',
+        'PROMPT',
+        'PUTENV',
+        'PWR',
+        'QUOTE',
+        'RAISE',
+        'RANDOMIZE',
+        'READ',
+        'READBLK',
+        'READL',
+        'READLIST',
+        'READNEXT',
+        'READONLY',
+        'READPREV',
+        'READSELECT',
+        'READSEQ',
+        'READT',
+        'READTX',
+        'READU',
+        'READV',
+        'READVL',
+        'READVU',
+        'READX',
+        'READXL',
+        'READXML',
+        'READXMLU',
+        'READXU',
+        'RECORDLOCKED',
+        'RECORDLOCKL',
+        'RECORDLOCKU',
+        'REGEXP',
+        'RELEASE',
+        'REM',
+        'REMOVE',
+        'REPEAT',
+        'REPLACE',
+        'RESET',
+        'RETURN',
+        'RETURNING',
+        'REUSE',
+        'REWIND',
+        'RIGHT',
+        'RND',
+        'RQM',
+        'RTNDATA',
+        'RTNLIST',
+        'SADD',
+        'SCMP',
+        'SDIV',
+        'SECTION',
+        'SEEK',
+        'SELECT',
+        'SELECTE',
+        'SELECTINDEX',
+        'SELECTINFO',
+        'SELECTN',
+        'SELECTV',
+        'SEND',
+        'SENDX',
+        'SENTENCE',
+        'SEQ',
+        'SEQS',
+        'SETTING',
+        'SIN',
+        'SLEEP',
+        'SMALLINT',
+        'SMUL',
+        'SORT',
+        'SOUNDEX',
+        'SPACE',
+        'SPACES',
+        'SPLICE',
+        'SPOOLER',
+        'SQL',
+        'SQRT',
+        'SQUOTE',
+        'SSELECT',
+        'SSELECTN',
+        'SSELECTV',
+        'SSUB',
+        'STATUS',
+        'STEP',
+        'STOP',
+        'STR',
+        'STRING',
+        'STRS',
+        'SUB',
+        'SUBR',
+        'SUBROUTINE',
+        'SUBS',
+        'SUBSTRINGS',
+        'SUM',
+        'SUMMATION',
+        'SWAP',
+        'SYNC',
+        'SYSTEM',
+        'TA',
+        'TABLE',
+        'TAN',
+        'THEN',
+        'TIME',
+        'TIMEDATE',
+        'TIMEDIFF',
+        'TIMEOUT',
+        'TIMESTAMP',
+        'TO',
+        'TRANS',
+        'TRANSABORT',
+        'TRANSEND',
+        'TRANSQUERY',
+        'TRANSSYNC',
+        'TRANSTART',
+        'TRIM',
+        'TRIMB',
+        'TRIMBS',
+        'TRIMF',
+        'TRIMFS',
+        'TRIMS',
+        'TTYCTL',
+        'TTYGET',
+        'TTYSET',
+        'UDTEXECUTE',
+        'UNASSIGNED',
+        'UNFILTERED',
+        'UNIQUEKEY',
+        'UNIT',
+        'UNLOCK',
+        'UNTIL',
+        'UPCASE',
+        'USING',
+        'UTF8',
+        'VALIDATE_METRICS_LICENSE',
+        'VALIDATE_PRODUCT_LICENSE',
+        'VAR',
+        'VARCHAR',
+        'WAITING',
+        'WAKE',
+        'WEOF',
+        'WEOFSEQ',
+        'WHILE',
+        'WITH',
+        'WRITE',
+        'WRITEBLK',
+        'WRITELIST',
+        'WRITEP',
+        'WRITEPU',
+        'WRITESEQ',
+        'WRITESEQF',
+        'WRITET',
+        'WRITETX',
+        'WRITEU',
+        'WRITEV',
+        'WRITEVU',
+        'WRITEX',
+        'WRITEXML',
+        'WRITEXMLU',
+        'WRITEXU',
+        'XLATE',
+        'XML.ADD.NODE',
+        'XML.ADD.TEXT',
+        'XML.GET.TAG.VALUE',
+        'XML.VALIDATE',
+        'XMLTODYN',
+        'XMLTOXML',
+        'XTD',
+    }
+)
+
 
 class NumericConstant(str):
     """The C text of an expression made only of number literals, with its
@@ -424,7 +832,9 @@ class NumericConstant(str):
 
 def fold_constants(op, left, right):
     """The value of left op right when both are NumericConstant, or None."""
-    if not (isinstance(left, NumericConstant) and isinstance(right, NumericConstant)):
+    if not (
+        isinstance(left, NumericConstant) and isinstance(right, NumericConstant)
+    ):
         return None
     a, b = left.value, right.value
     try:
@@ -436,7 +846,12 @@ def fold_constants(op, left, right):
             return a * b
         if op == '/':
             return a / b
-        if op in ('^', '**') and b.denominator == 1 and abs(b) <= 64 and (a or b >= 0):
+        if (
+            op in ('^', '**')
+            and b.denominator == 1
+            and abs(b) <= 64
+            and (a or b >= 0)
+        ):
             return a ** int(b)
     except ZeroDivisionError:
         return None
@@ -628,7 +1043,11 @@ def lex_line(line, n, path, words, parentheses, *, source_line=False):
         ):
             break
         kind = match.lastgroup
-        if word == '.' and not words and DOTS_LINE.fullmatch(line, match.start()):
+        if (
+            word == '.'
+            and not words
+            and DOTS_LINE.fullmatch(line, match.start())
+        ):
             # A line of dots is a label named by its dots, as a lone period
             # is: TAFC PB201214 rejects ..... twice in a program
             # (tests/tafc/source-lines.b).
@@ -680,9 +1099,13 @@ def lex_line(line, n, path, words, parentheses, *, source_line=False):
                 kind = 'system_name'
         # TESTCASE name heads a T24 unit test (*.tut), a program that drives
         # the UTF framework (TUT.md); it names the program as PROGRAM does.
-        if (word == 'PROGRAM' and (
-            len(words) == statement_start or words[-1].word in ('THEN', 'ELSE')
-        )) or (word == 'TESTCASE' and not words):
+        if (
+            word == 'PROGRAM'
+            and (
+                len(words) == statement_start
+                or words[-1].word in ('THEN', 'ELSE')
+            )
+        ) or (word == 'TESTCASE' and not words):
             name = PROGRAM_NAME.match(line, offset)
             if name:
                 kind = 'program_header'
@@ -1147,7 +1570,7 @@ def long_string(value, encoding='utf-8'):
     if len(data) <= C_LITERAL_LIMIT:
         return c_string(value, encoding)
     pieces = [
-        c_string(data[i:i + C_LITERAL_LIMIT].decode('latin-1'), 'latin-1')
+        c_string(data[i : i + C_LITERAL_LIMIT].decode('latin-1'), 'latin-1')
         for i in range(0, len(data), C_LITERAL_LIMIT)
     ]
     joined = pieces[-1]
@@ -1522,7 +1945,9 @@ class Compiler:
         """Reject a word jbccom reserves as a variable, matrix or parameter
         name, as TAFC PB201214 does (RESERVED_WORDS)."""
         if not self.tafj_syntax and name in RESERVED_WORDS:
-            self.error(f"'{name}' is a reserved word and cannot be a name", token)
+            self.error(
+                f"'{name}' is a reserved word and cannot be a name", token
+            )
 
     def variable(self, name):
         if self.uses_matrix(name):
@@ -1644,9 +2069,10 @@ class Compiler:
                     self.temporary("jbc_selected()"), locate_source
                 )
             if self.word in RECORD_VARIABLES or self.word in SESSION_VARIABLES:
-                slot = RECORD_VARIABLES.get(self.word) or SESSION_VARIABLES[
-                    self.word
-                ]
+                slot = (
+                    RECORD_VARIABLES.get(self.word)
+                    or SESSION_VARIABLES[self.word]
+                )
                 self.advance()
                 return self.postfix(
                     self.temporary(f"{slot}.value"), locate_source
@@ -1756,7 +2182,9 @@ class Compiler:
                 # @DATA takes what DATA queued, a newline after each item,
                 # and empties the queue (TAFC PB201214, tests/tafc/data-stack.b).
                 self.advance()
-                return self.postfix(self.temporary("jbc_take_data()"), locate_source)
+                return self.postfix(
+                    self.temporary("jbc_take_data()"), locate_source
+                )
             if self.word not in SYSTEM_CONSTANTS:
                 if self.current.kind in ('name', 'system_name'):
                     self.error(f"unsupported system variable '@{self.word}'")
@@ -1829,7 +2257,9 @@ class Compiler:
             self.expect('(')
             target = self.identifier()
             if target.word in self.matrices:
-                handle = self.checked_read(self.matrix_slot(target, reading=True), target)
+                handle = self.checked_read(
+                    self.matrix_slot(target, reading=True), target
+                )
             else:
                 handle = self.read_variable(target)
             index = 'NULL'
@@ -1864,11 +2294,15 @@ class Compiler:
             opening = self.current
             self.advance()
             self.expect('(')
-            if self.current.kind != 'name' or self.following.word not in (')', '(', '<') or (
-                self.following.word == '<'
-                and self.word not in self.matrices
-                or self.following.word == '('
-                and self.component_call_member(self.word)
+            if (
+                self.current.kind != 'name'
+                or self.following.word not in (')', '(', '<')
+                or (
+                    self.following.word == '<'
+                    and self.word not in self.matrices
+                    or self.following.word == '('
+                    and self.component_call_member(self.word)
+                )
             ):
                 # An expression that is not a variable is assigned, as TAFC
                 # PB201214 gives ASSIGNED(2) as 1 and UNASSIGNED(X + 1) as 0.
@@ -2197,7 +2631,9 @@ class Compiler:
             # (tests/tafc/literals-and-trim.b).
             if dot and self.tafj_literals:
                 fraction = fraction.rstrip('0')
-                word = (whole.lstrip('0') or '0') + (dot + fraction if fraction else '')
+                word = (whole.lstrip('0') or '0') + (
+                    dot + fraction if fraction else ''
+                )
             value = NumericConstant(
                 c_string(word if dot else (whole.lstrip('0') or '0')),
                 Fraction(word if word[0] != '.' else '0' + word),
@@ -2441,7 +2877,12 @@ class Compiler:
                     # A tighter operator after it takes the value: TAFC
                     # gives 2 * REUSE(3) ^ 4 as 162.
                     right = self.expression_tail(
-                        right, precedence + 1, colon_stops, locate_source, False, format_stops
+                        right,
+                        precedence + 1,
+                        colon_stops,
+                        locate_source,
+                        False,
+                        format_stops,
                     )
                     reuse_right = False
             else:
@@ -2735,9 +3176,7 @@ class Compiler:
             and target.word not in self.assigned
             and not self.has_unstructured_jumps
         ):
-            self.unassigned_read(
-                target, f"unassigned variable '{target.word}'"
-            )
+            self.unassigned_read(target, f"unassigned variable '{target.word}'")
         if self.current.kind != 'array_open':
             self.error("expected dynamic-array indices after DEL target")
         indices = self.array_indices()
@@ -2752,9 +3191,7 @@ class Compiler:
             and source.word not in self.maybe_assigned
             and not self.has_unstructured_jumps
         ):
-            self.unassigned_read(
-                source, f"unassigned variable '{source.word}'"
-            )
+            self.unassigned_read(source, f"unassigned variable '{source.word}'")
         return self.variable_slot(source)
 
     def remove_expression(self):
@@ -2843,7 +3280,10 @@ class Compiler:
         return (
             self.word == word
             and self.current.kind == 'name'
-            and (self.following is None or self.following.word not in ASSIGNMENT_PREFIXES)
+            and (
+                self.following is None
+                or self.following.word not in ASSIGNMENT_PREFIXES
+            )
             and not (self.word in self.matrices and self.following.word == '(')
         )
 
@@ -2992,7 +3432,9 @@ class Compiler:
             return "jbc_default_file.value"
         target = self.identifier()
         if target.word in self.matrices:
-            return self.checked_read(self.matrix_slot(target, reading=True), target)
+            return self.checked_read(
+                self.matrix_slot(target, reading=True), target
+            )
         return self.read_variable(target)
 
     def file_lock_statement(self):
@@ -3200,7 +3642,8 @@ class Compiler:
             # jbccom's tape channel is ON or FROM (on_from); the guide's TO
             # is TAFJ syntax.
             channel = self.tape_channel(
-                unit, ('ON', 'TO', 'FROM') if self.tafj_syntax else ('ON', 'FROM')
+                unit,
+                ('ON', 'TO', 'FROM') if self.tafj_syntax else ('ON', 'FROM'),
             )
             call = f"jbc_writet({record}, {channel}, {self.location(opening)})"
         else:
@@ -3357,7 +3800,9 @@ class Compiler:
         elif op == 'WEOFSEQ':
             target = self.identifier()
             if target.word in self.matrices:
-                handle = self.checked_read(self.matrix_slot(target, reading=True), target)
+                handle = self.checked_read(
+                    self.matrix_slot(target, reading=True), target
+                )
             else:
                 handle = self.read_variable(target)
             call = f'jbc_weofseq({handle})'
@@ -3528,7 +3973,9 @@ class Compiler:
         function = (
             'jbc_readl'
             if opening.word == 'READL'
-            else 'jbc_readu' if update else 'jbc_read_record'
+            else 'jbc_readu'
+            if update
+            else 'jbc_read_record'
         )
         self.emit(
             f"int {status} = {function}({handle}, {key}, &{out}, {setting});"
@@ -3611,11 +4058,7 @@ class Compiler:
         if self.current.kind == 'number' or quoted:
             text = self.word[1:-1] if quoted else self.word
             number = text.lstrip('0') or '0'
-            if (
-                not text
-                or not number.isascii()
-                or not number.isdigit()
-            ):
+            if not text or not number.isascii() or not number.isdigit():
                 self.error(
                     f"select list number must be between 0 and {maximum}"
                 )
@@ -3713,7 +4156,9 @@ class Compiler:
                 # jbccom's SELECT takes a variable (ident_options), not an
                 # expression: SELECT '10' TO L is a syntax error in TAFC.
                 if not self.tafj_syntax and self.current.kind != 'name':
-                    self.error(f"{opening.word} takes a variable, not '{self.word}'")
+                    self.error(
+                        f"{opening.word} takes a variable, not '{self.word}'"
+                    )
                 source = self.expression()
         dest = self.select_list('TO')
         setting = self.file_setting()
@@ -4130,7 +4575,9 @@ class Compiler:
             f"if (!jbc_for_test(jbc_emulation_prime ? {candidate} : {symbol}.value, "
             f"{limit}, {step}, {location})) break;"
         )
-        self.emit(f"if (jbc_emulation_prime) assign_value(&{symbol}, {candidate});")
+        self.emit(
+            f"if (jbc_emulation_prime) assign_value(&{symbol}, {candidate});"
+        )
         before = (
             self.assigned.copy()
         )  # The bounds check can exit before the guard.
@@ -4339,7 +4786,8 @@ class Compiler:
             if (
                 prefix
                 and f"{owner}.*.read" in self.component_members
-                and f"{owner}.!{accessor.casefold()}" not in self.component_members
+                and f"{owner}.!{accessor.casefold()}"
+                not in self.component_members
             ):
                 member = (
                     "public",
@@ -4392,7 +4840,9 @@ class Compiler:
         target = self.identifier()
         self.uses_utf = True
         args = self.utf_arguments()
-        vector = f"(jbc_utf_argument[]){{{', '.join(args)}}}" if args else "NULL"
+        vector = (
+            f"(jbc_utf_argument[]){{{', '.join(args)}}}" if args else "NULL"
+        )
         call = (
             f"jbc_utf({c_string(target.word[4:])}, {len(args)}, {vector}, "
             f"{self.location(target)})"
@@ -4549,7 +4999,9 @@ class Compiler:
                 else:
                     argument = self.expression()
                     if self.stub_c_functions:
-                        stub_args.append(f"{{{self.value_argument(argument)}, {{0}}, 1}}")
+                        stub_args.append(
+                            f"{{{self.value_argument(argument)}, {{0}}, 1}}"
+                        )
                 self.emit(f"(void)({argument});")
                 index += 1
                 if self.word != ',':
@@ -4563,7 +5015,9 @@ class Compiler:
         self.record_api_call(target, index, kind='defc')
         if self.stub_c_functions:
             vector = (
-                f"(jbc_utf_argument[]){{{', '.join(stub_args)}}}" if stub_args else "NULL"
+                f"(jbc_utf_argument[]){{{', '.join(stub_args)}}}"
+                if stub_args
+                else "NULL"
             )
             return self.temporary(
                 f"jbc_utf_c_function({c_string(target.word)}, {len(stub_args)}, {vector})"
@@ -4668,7 +5122,9 @@ class Compiler:
                 self.error("expected a variable after CALL @")
             self.advance()
             if self.uses_matrix(target.word, self.word):
-                value = self.checked_read(self.matrix_slot(target, reading=True), target)
+                value = self.checked_read(
+                    self.matrix_slot(target, reading=True), target
+                )
             else:
                 value = self.read_variable(target)
             name = self.temporary(value)
@@ -4978,9 +5434,13 @@ class Compiler:
                 # then resizes it.
                 rank = len(matrix.shape)
                 bound = {1: 1000, 2: 200}.get(rank, 20)
-                call = self.matrix_storage_call("NULL", "NULL", [bound] * rank, token)
+                call = self.matrix_storage_call(
+                    "NULL", "NULL", [bound] * rank, token
+                )
                 self.emit("#ifdef JBC_UTF")
-                self.emit(f"if (!frame->{matrix.field}) frame->{matrix.field} = {call};")
+                self.emit(
+                    f"if (!frame->{matrix.field}) frame->{matrix.field} = {call};"
+                )
                 self.emit("#endif")
             self.emit(
                 f'if (!frame->{matrix.field}) numeric_error({self.location(token)}, '
@@ -5148,9 +5608,7 @@ class Compiler:
             and target.word not in self.assigned
             and not self.has_unstructured_jumps
         ):
-            self.unassigned_read(
-                target, f"unassigned variable '{target.word}'"
-            )
+            self.unassigned_read(target, f"unassigned variable '{target.word}'")
         old = self.checked_read(slot, target)
         value = self.arithmetic(operator, old, '"1"', operator.word[0])
         self.emit(f"assign_value(&{slot}, {value});")
@@ -5567,7 +6025,9 @@ class Compiler:
             elif not self.word or self.word in OUTPUT_END or self.word in stops:
                 # jbccom's HUSH takes ON, OFF or an expression.
                 if not self.tafj_syntax:
-                    self.error("HUSH requires ON, OFF or an expression", opening)
+                    self.error(
+                        "HUSH requires ON, OFF or an expression", opening
+                    )
                 state = 'NULL'
             else:
                 state = self.expression()
@@ -5616,7 +6076,9 @@ class Compiler:
         elif self.statement_word('OUT'):
             opening = self.current
             self.advance()
-            self.emit(f"jbc_out({self.expression()}, {self.location(opening)});")
+            self.emit(
+                f"jbc_out({self.expression()}, {self.location(opening)});"
+            )
         elif self.statement_word('INPUTNULL'):
             self.advance()
             self.emit(f"jbc_inputnull({self.expression()});")
@@ -5686,8 +6148,10 @@ class Compiler:
                 token = self.current
                 self.advance()
                 command = self.read_variable(token)
-            elif opening.word == 'ENTER' and self.current.kind == 'name' and (
-                self.word not in self.names
+            elif (
+                opening.word == 'ENTER'
+                and self.current.kind == 'name'
+                and (self.word not in self.names)
             ):
                 command = c_string(self.word)
                 self.advance()
@@ -5709,7 +6173,9 @@ class Compiler:
         elif self.statement_word('PRINTERR'):
             opening = self.current
             self.advance()
-            self.emit(f"jbc_printerr({self.expression()}, {self.location(opening)});")
+            self.emit(
+                f"jbc_printerr({self.expression()}, {self.location(opening)});"
+            )
         elif self.statement_word('GROUPSTORE'):
             self.groupstore_statement()
         elif (
@@ -5845,9 +6311,9 @@ class Compiler:
         ):
             self.advance()
             self.known_system_name()
-            slot = RECORD_VARIABLES.get(self.word) or SESSION_VARIABLES[
-                self.word
-            ]
+            slot = (
+                RECORD_VARIABLES.get(self.word) or SESSION_VARIABLES[self.word]
+            )
             self.advance()
             self.expect('=')
             self.emit(f"assign_value(&{slot}, {self.expression()});")
@@ -6562,13 +7028,17 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
             ]
         )
         args = [
-            f"matrices[{i}]" if matrix else f"(count > {i} ? params[{i}].scalar : &spare[{i}])"
+            f"matrices[{i}]"
+            if matrix
+            else f"(count > {i} ? params[{i}].scalar : &spare[{i}])"
             for i, matrix in enumerate(kinds)
         ]
         loose = [i for i, matrix in enumerate(kinds) if matrix]
         if unit.is_function:
             args.insert(0, "result")
-        names = [unit.routine.word] + sorted(aliases_of.get(unit.routine.word, ()))
+        names = [unit.routine.word] + sorted(
+            aliases_of.get(unit.routine.word, ())
+        )
         matches = " || ".join(
             f"strcmp(name, {c_string(n, unit.encoding)}) == 0" for n in names
         )
@@ -6613,9 +7083,15 @@ def render_common_sizes(layouts):
     first (tests/tafc/common-members.b)."""
     if not layouts:
         return ""
-    lines = ["static size_t jbc_common_size(const char *name)", "{", "    (void)name;"]
+    lines = [
+        "static size_t jbc_common_size(const char *name)",
+        "{",
+        "    (void)name;",
+    ]
     for name, shapes in sorted(layouts.items()):
-        lines.append(f"    if (!strcmp(name, {c_string(name)})) return {len(shapes)};")
+        lines.append(
+            f"    if (!strcmp(name, {c_string(name)})) return {len(shapes)};"
+        )
     lines += ["    return 0;", "}"]
     return "\n".join(lines)
 
@@ -6908,7 +7384,8 @@ def link_parts(
             for i, shape in enumerate(block.shapes):
                 if i < len(known):
                     known[i] = tuple(
-                        x if x is not None else y for x, y in zip(known[i], shape)
+                        x if x is not None else y
+                        for x, y in zip(known[i], shape)
                     )
                 else:
                     known.append(shape)
@@ -6916,9 +7393,14 @@ def link_parts(
             if target.word in stubs:
                 formals, stub_is_function = stubs[target.word]
                 if stub_is_function != is_function:
-                    unit.error(f"calls to '{target.word}' disagree on a result", target)
+                    unit.error(
+                        f"calls to '{target.word}' disagree on a result", target
+                    )
                 if not compatible_call_kinds(kinds, formals):
-                    unit.error(f"calls to '{target.word}' disagree on their arguments", target)
+                    unit.error(
+                        f"calls to '{target.word}' disagree on their arguments",
+                        target,
+                    )
                 continue
             if (
                 target.word not in routines
@@ -6941,7 +7423,9 @@ def link_parts(
         for name, (kinds, is_function) in stubs.items()
     ]
     prototypes.append(render_indirect_calls(units))
-    prototypes.append(render_utf_targets(units, utf_aliases, utf_tables, utf_routines))
+    prototypes.append(
+        render_utf_targets(units, utf_aliases, utf_tables, utf_routines)
+    )
     prototypes.append(render_exit_callbacks(units))
     prototypes.append(render_common_sizes(layouts))
     prototypes.append(render_subroutine_exists(units))
@@ -6958,7 +7442,9 @@ def link_parts(
         # Only a linked program defines jbc_common_size (render_common_sizes);
         # a unit rendered alone, as the corpus checker does, sizes each
         # block from its own declaration.
-        features = "\n".join(filter(None, [features, "#define JBC_COMMON_SIZES 1"]))
+        features = "\n".join(
+            filter(None, [features, "#define JBC_COMMON_SIZES 1"])
+        )
     for unit in units:
         for warning in unit.warnings:
             print(warning, file=sys.stderr)
@@ -7043,7 +7529,9 @@ def render_utf_stub(name, kinds, is_function):
     if kinds:
         lines.append(f"    jbc_utf_argument args[] = {{{args}}};")
     call = f"jbc_utf_stub({c_string(name)}, {len(kinds)}, {vector})"
-    lines.append(f"    *result = {call};" if is_function else f"    (void){call};")
+    lines.append(
+        f"    *result = {call};" if is_function else f"    (void){call};"
+    )
     lines += ["}", ""]
     return "\n".join(lines)
 

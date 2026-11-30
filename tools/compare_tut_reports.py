@@ -20,21 +20,36 @@ def load(path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compare two `just tut` reports.")
+    parser = argparse.ArgumentParser(
+        description="Compare two `just tut` reports."
+    )
     parser.add_argument("baseline", type=Path)
     parser.add_argument("new", type=Path)
     options = parser.parse_args()
     old, new = load(options.baseline), load(options.new)
     for name, report in (("baseline", old), ("new", new)):
-        counts = ", ".join(f"{n} {state}" for state, n in report["counts"].items())
+        counts = ", ".join(
+            f"{n} {state}" for state, n in report["counts"].items()
+        )
         print(f"{name}: {counts} ({report.get('seconds', '?')} s)")
     tests = old["tests"]
-    lost = sorted(t for t, v in tests.items() if v["state"] == "passed" and new["tests"].get(t, {}).get("state") != "passed")
-    gained = sorted(t for t, v in new["tests"].items() if v["state"] == "passed" and tests.get(t, {}).get("state") != "passed")
+    lost = sorted(
+        t
+        for t, v in tests.items()
+        if v["state"] == "passed"
+        and new["tests"].get(t, {}).get("state") != "passed"
+    )
+    gained = sorted(
+        t
+        for t, v in new["tests"].items()
+        if v["state"] == "passed" and tests.get(t, {}).get("state") != "passed"
+    )
     print(f"gained {len(gained)}, lost {len(lost)}")
     for test in lost:
         entry = new["tests"].get(test, {})
-        print(f"  lost {test}: {entry.get('state', 'missing')} {entry.get('detail', '')[:160]}")
+        print(
+            f"  lost {test}: {entry.get('state', 'missing')} {entry.get('detail', '')[:160]}"
+        )
     return 1 if lost else 0
 
 

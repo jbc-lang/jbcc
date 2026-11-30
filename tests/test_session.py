@@ -16,7 +16,6 @@ def test_putenv(compiler):
     assert result.stdout == expected_bytes('putenv.stdout')
 
 
-
 def test_host_information_functions(compiler):
     """DELENV, DIR, GETUSERNAME and GETUSERGROUP read the host directly."""
     (compiler.work / 'dir.txt').write_bytes(b'12345')
@@ -39,6 +38,7 @@ def test_host_information_functions(compiler):
         b'',
     ]
 
+
 def test_getenv(compiler):
     env = dict(os.environ, JBCC_TEST_VALUE='two words', JBCC_TEST_EMPTY='')
     env.pop('JBCC_TEST_ABSENT', None)
@@ -50,7 +50,10 @@ def test_getenv(compiler):
 def test_timezone_variable(compiler, subtests):
     source = ROOT / 'tests/io/timezone.b'
     for env_values, expected in [
-        ({'JBASE_TIMEZONE': 'Asia/Tokyo', 'TZ': 'UTC'}, b'[Asia/Tokyo]\n09:00:00\n'),
+        (
+            {'JBASE_TIMEZONE': 'Asia/Tokyo', 'TZ': 'UTC'},
+            b'[Asia/Tokyo]\n09:00:00\n',
+        ),
         ({'TZ': 'Asia/Tokyo'}, b'[Asia/Tokyo]\n09:00:00\n'),
         ({}, b'[]\n'),
     ]:
@@ -419,7 +422,6 @@ def test_execute_result_diagnostics(compiler):
     # RETURNING keeps byte 0 from stderr: status 0, a field mark, byte 0.
     run = compiler.run_native(source)
     assert (run.returncode, run.stdout) == (0, b'30FE00\n'), run.stderr
-
 
 
 @pytest.mark.parametrize(

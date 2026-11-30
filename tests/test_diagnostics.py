@@ -1,7 +1,13 @@
 import subprocess
 
 import pytest
-from compiler_support import header_options, CLI, ROOT, expected_bytes, expected_text
+from compiler_support import (
+    CLI,
+    ROOT,
+    expected_bytes,
+    expected_text,
+    header_options,
+)
 
 
 @pytest.mark.parametrize(
@@ -520,7 +526,14 @@ def test_diagnostics_preserve_existing_output(
     )
     compiler.c.write_text('previous output')
     run = subprocess.run(
-        [CLI, *header_options([source]), '--reject-unassigned-reads', source, '-o', compiler.c],
+        [
+            CLI,
+            *header_options([source]),
+            '--reject-unassigned-reads',
+            source,
+            '-o',
+            compiler.c,
+        ],
         capture_output=True,
         text=True,
     )
@@ -655,7 +668,13 @@ def test_lit_equate_diagnostic_points_inside_definition(compiler):
         / 'tests/programs/lit-equate-diagnostic-points-inside-definition/main.b'
     )
     result = subprocess.run(
-        [str(ROOT / 'jbcc'), '--reject-unassigned-reads', str(source), '-o', str(compiler.work / 'main.c')],
+        [
+            str(ROOT / 'jbcc'),
+            '--reject-unassigned-reads',
+            str(source),
+            '-o',
+            str(compiler.work / 'main.c'),
+        ],
         capture_output=True,
     )
     assert result.returncode != 0

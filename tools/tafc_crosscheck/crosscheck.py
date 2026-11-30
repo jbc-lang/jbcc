@@ -61,7 +61,9 @@ def stdin_of(data):
 # "* tafc-program: NAME" starts NAME.b, which is built first.
 # Lines "* tafc-subroutine: NAME" start subroutines it CALLs, built with
 # the main program.
-PROGRAM_RE = re.compile(rb'^\*\s*tafc-(program|subroutine):\s*([\w.]+)\s*$', re.M)
+PROGRAM_RE = re.compile(
+    rb'^\*\s*tafc-(program|subroutine):\s*([\w.]+)\s*$', re.M
+)
 
 
 def split_parts(data):
@@ -76,13 +78,18 @@ def split_parts(data):
 def split_programs(data):
     """The main program and a list of (name, source) companions."""
     main, parts = split_parts(data)
-    return main, [(name, source) for kind, name, source in parts if kind == 'program']
+    return main, [
+        (name, source) for kind, name, source in parts if kind == 'program'
+    ]
 
 
 def subroutines_of(data):
     """The (name, source) subroutines a probe carries."""
-    return [(name, source) for kind, name, source in split_parts(data)[1]
-            if kind == 'subroutine']
+    return [
+        (name, source)
+        for kind, name, source in split_parts(data)[1]
+        if kind == 'subroutine'
+    ]
 
 
 def build_companions(data, work, emulation, extra):
@@ -153,7 +160,9 @@ def ensure_baked_image():
         ['docker', 'image', 'inspect', BAKED_IMAGE], capture_output=True
     )
     if found.returncode:
-        print('Building %s with %s' % (BAKED_IMAGE, BAKED_BUILD), file=sys.stderr)
+        print(
+            'Building %s with %s' % (BAKED_IMAGE, BAKED_BUILD), file=sys.stderr
+        )
         subprocess.run([str(BAKED_BUILD)], check=True)
 
 

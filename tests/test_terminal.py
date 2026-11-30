@@ -423,7 +423,9 @@ time_t test_clock(time_t *out)
             assert run.stderr == ''
 
 
-@pytest.mark.parametrize('fixture_name', [pytest.param('cursor_1.b', id='cursor-1')])
+@pytest.mark.parametrize(
+    'fixture_name', [pytest.param('cursor_1.b', id='cursor-1')]
+)
 def test_cursor_coordinate_diagnostics(compiler, fixture_name):
     # A text coordinate is 0 with a warning, as in TAFC PB201214.
     source = ROOT / 'tests/io/cursor-coordinate-diagnostics' / fixture_name
@@ -684,7 +686,9 @@ def test_msleep_milliseconds_and_default(compiler, subtests):
                 in run.stderr
             )
             assert (
-                expected_text('msleep-milliseconds-and-default_2.stderr').encode()
+                expected_text(
+                    'msleep-milliseconds-and-default_2.stderr'
+                ).encode()
                 in run.stderr
             )
 

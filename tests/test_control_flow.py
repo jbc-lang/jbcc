@@ -257,7 +257,9 @@ def test_stop_and_abort_from_main(compiler, subtests):
         ),
     ],
 )
-def test_stop_and_abort_from_routine(compiler, fixture_name, status, stdout, stderr):
+def test_stop_and_abort_from_routine(
+    compiler, fixture_name, status, stdout, stderr
+):
     main = ROOT / 'tests/routines/stop-and-abort/main.b'
     sub = ROOT / 'tests/programs/stop-and-abort-from-routine' / fixture_name
     run = compiler.run_native(main, sub)
@@ -483,7 +485,9 @@ def test_clear_resets_local_storage_and_preserves_shared_slots(compiler):
 def test_clear_requires_a_path_that_initializes_the_local(compiler):
     source = ROOT / 'tests/programs/clear-unassigned-local.b'
     result = subprocess.run(
-        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c],
+        text=True,
+        capture_output=True,
     )
     assert result.returncode == 1
     assert result.stderr == expected_text(
@@ -533,7 +537,9 @@ def test_increment_and_decrement_diagnostics(compiler, subtests):
                 / fixture_name
             )
             result = subprocess.run(
-                [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
+                [CLI, '--reject-unassigned-reads', source, '-o', compiler.c],
+                text=True,
+                capture_output=True,
             )
             assert result.returncode != 0
             assert (
@@ -560,7 +566,9 @@ def test_spaced_concatenating_assignment_requires_initial_value(compiler):
         / 'tests/programs/spaced-concatenating-assignment-requires-initial-value.b'
     )
     result = subprocess.run(
-        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c],
+        text=True,
+        capture_output=True,
     )
     assert result.returncode != 0
     assert (
@@ -628,7 +636,10 @@ def test_indexed_jump_selector(compiler):
     # TAFC takes text as 0, out of range, and truncates a fraction
     # (tests/tafc/text-operands.b).
     for fixture_name, stderr in (
-        ('dispatch-variant-2_1.b', 'warning: ON selector out of range, using label 1'),
+        (
+            'dispatch-variant-2_1.b',
+            'warning: ON selector out of range, using label 1',
+        ),
         ('dispatch-variant-2_2.b', ''),
     ):
         source = ROOT / 'tests/programs/indexed-jump-selector' / fixture_name
@@ -728,7 +739,9 @@ def test_deferred_convert_target_fails_only_when_reached(compiler):
     source = ROOT / 'tests/programs/deferred-convert-target.b'
     binary = compiler.work / 'program'
     command = [CLI, '--exe', source, '-o', binary]
-    strict = subprocess.run([*command, '--reject-unassigned-reads'], capture_output=True, text=True)
+    strict = subprocess.run(
+        [*command, '--reject-unassigned-reads'], capture_output=True, text=True
+    )
     assert strict.returncode == 1
     assert f"{source}:3:28: unassigned variable 'Display'" in strict.stderr
     deferred = subprocess.run(
@@ -764,7 +777,9 @@ def test_deferred_scalar_read_warns_and_fails_only_when_reached(
     )
     binary = compiler.work / 'program'
     command = [CLI, '--exe', source, '-o', binary]
-    strict = subprocess.run([*command, '--reject-unassigned-reads'], capture_output=True, text=True)
+    strict = subprocess.run(
+        [*command, '--reject-unassigned-reads'], capture_output=True, text=True
+    )
     assert strict.returncode == 1
     assert strict.stderr == expected_text(
         'deferred-scalar-read-warns-and-fails-only-when-reached.stderr',
@@ -819,7 +834,9 @@ def test_deferred_compound_assignment_checks_previous_value_when_reached(
     source = ROOT / 'tests/programs/deferred-compound-assignment.b'
     binary = compiler.work / 'program'
     command = [CLI, '--exe', source, '-o', binary]
-    strict = subprocess.run([*command, '--reject-unassigned-reads'], capture_output=True, text=True)
+    strict = subprocess.run(
+        [*command, '--reject-unassigned-reads'], capture_output=True, text=True
+    )
     assert (strict.returncode, strict.stderr) == (
         1,
         expected_text(
@@ -908,7 +925,9 @@ def test_common_storage(compiler):
     sub = ROOT / 'tests/routines/common-storage/sub-variant-2.b'
     run = compiler.run_native(caller, sub)
     assert (run.returncode, run.stdout, run.stderr) == (
-        0, b'caller\tmatrix\t0\t0\n', b''
+        0,
+        b'caller\tmatrix\t0\t0\n',
+        b'',
     )
 
 
@@ -978,7 +997,8 @@ def test_repeated_common_matrix_keeps_first_dimensions(compiler, fixture_name):
     # TAFC keeps the dimensions a COMMON matrix was first given
     # (tests/tafc/common-dims.b).
     source = (
-        ROOT / 'tests/routines/repeated-common-matrix-keeps-first-dimensions'
+        ROOT
+        / 'tests/routines/repeated-common-matrix-keeps-first-dimensions'
         / fixture_name
     )
     result = compiler.run_native(source)
@@ -1056,7 +1076,9 @@ def test_common_matrix_subscript_mismatches_report_when_reached(
 )
 def test_dim_keeps_common_matrix_dimensions(compiler, fixture_name):
     source = (
-        ROOT / 'tests/routines/dim-keeps-common-matrix-dimensions' / fixture_name
+        ROOT
+        / 'tests/routines/dim-keeps-common-matrix-dimensions'
+        / fixture_name
     )
     result = compiler.run_native(source)
     assert (result.returncode, result.stdout, result.stderr) == (0, b'', b'')
@@ -1422,7 +1444,9 @@ def test_case_assignment_diagnostics_exclude_unreachable_and_sibling_arms(
         / fixture_name
     )
     result = subprocess.run(
-        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c],
+        text=True,
+        capture_output=True,
     )
     assert result.returncode != 0
     assert (
@@ -1561,7 +1585,9 @@ def test_for_reads_without_an_initializer_are_compile_errors(
         / fixture_name
     )
     result = subprocess.run(
-        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c],
+        text=True,
+        capture_output=True,
     )
     assert result.returncode != 0
     assert (
@@ -1605,7 +1631,9 @@ def test_assignment_probe_does_not_initialize(
         / fixture_name
     )
     result = subprocess.run(
-        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c],
+        text=True,
+        capture_output=True,
     )
     assert result.returncode != 0
     assert str(source) + location in result.stderr

@@ -52,6 +52,7 @@ def runtime_interface(source, declarations, names, only_named=False):
     header = [preamble]
     exports = set()
     hooks = set()
+
     # With only_named, the structs the generated code names and those they
     # hold by value (struct report holds struct report_banner).
     def own(declaration):
@@ -63,20 +64,31 @@ def runtime_interface(source, declarations, names, only_named=False):
         )
 
     def text(declaration):
-        return source[declaration["range"]["begin"]["offset"] : _token_end(declaration["range"]["end"])]
+        return source[
+            declaration["range"]["begin"]["offset"] : _token_end(
+                declaration["range"]["end"]
+            )
+        ]
 
     records = {
         declaration.get("name", "").encode(): text(declaration)
         for declaration in declarations
-        if declaration["kind"] == "RecordDecl" and declaration.get("completeDefinition") and own(declaration)
+        if declaration["kind"] == "RecordDecl"
+        and declaration.get("completeDefinition")
+        and own(declaration)
     }
     wanted = {name for name in records if name in names}
     for declaration in declarations:
         if declaration["kind"] == "TypedefDecl" and own(declaration):
-            wanted |= set(re.findall(rb"struct (\w+)\s+(?!\*)\w", text(declaration))) & records.keys()
+            wanted |= (
+                set(re.findall(rb"struct (\w+)\s+(?!\*)\w", text(declaration)))
+                & records.keys()
+            )
     pending = list(wanted)
     while pending:
-        for held in re.findall(rb"struct (\w+)\s+(?!\*)\w", records[pending.pop()]):
+        for held in re.findall(
+            rb"struct (\w+)\s+(?!\*)\w", records[pending.pop()]
+        ):
             if held in records and held not in wanted:
                 wanted.add(held)
                 pending.append(held)
@@ -84,7 +96,10 @@ def runtime_interface(source, declarations, names, only_named=False):
         declaration.get("name", "").encode()
         for declaration in declarations
         if declaration["kind"] == "FunctionDecl"
-        and any(child["kind"] == "CompoundStmt" for child in declaration.get("inner", ()))
+        and any(
+            child["kind"] == "CompoundStmt"
+            for child in declaration.get("inner", ())
+        )
     }
     for declaration in declarations:
         location = declaration.get("loc", {})
@@ -116,7 +131,15 @@ def runtime_interface(source, declarations, names, only_named=False):
             if b"unnamed " in c_type:
                 continue  # a variable of an anonymous struct, as utf: never extern
             base, bracket, dimensions = c_type.partition(b"[")
-            header.append(b"extern " + base.rstrip() + b" " + name + bracket + dimensions + b";")
+            header.append(
+                b"extern "
+                + base.rstrip()
+                + b" "
+                + name
+                + bracket
+                + dimensions
+                + b";"
+            )
         elif kind in ("TypedefDecl", "EnumDecl") or (
             kind == "RecordDecl"
             and name
@@ -131,7 +154,11 @@ def runtime_interface(source, declarations, names, only_named=False):
     header.extend(RUNTIME_MACROS.findall(source))
     # Guarded, so that a program may include it after its precompiled form.
     body = b"\n".join(dict.fromkeys(header))
-    guarded = b"#ifndef JBCC_RUNTIME_H\n#define JBCC_RUNTIME_H\n" + body + b"\n#endif\n"
+    guarded = (
+        b"#ifndef JBCC_RUNTIME_H\n#define JBCC_RUNTIME_H\n"
+        + body
+        + b"\n#endif\n"
+    )
     return guarded, exports, hooks
 
 
@@ -141,17 +168,22 @@ def prepare(directory, source, flags, names, only_named=False):
     directory = Path(directory)
     full = directory / "jbcc-runtime-full.c"
     full.write_bytes(source)
-    tree = subprocess.check_output(["cc", *flags, "-fsyntax-only", "-Xclang", "-ast-dump=json", str(full)])
+    tree = subprocess.check_output(
+        ["cc", *flags, "-fsyntax-only", "-Xclang", "-ast-dump=json", str(full)]
+    )
     declarations = json.loads(tree)["inner"]
     # Every struct, as the native tests take them; failing that, only the
     # ones the generated code names: a struct the runtime alone uses may
     # size an array by a private variable, as input_signals. The header
     # must compile alone.
     for named in (False, True) if only_named else (False,):
-        header, exports, hooks = runtime_interface(source, declarations, names, named)
+        header, exports, hooks = runtime_interface(
+            source, declarations, names, named
+        )
         (directory / HEADER).write_bytes(header)
         check = subprocess.run(
-            ["cc", *flags, "-fsyntax-only", "-x", "c", str(directory / HEADER)], capture_output=True
+            ["cc", *flags, "-fsyntax-only", "-x", "c", str(directory / HEADER)],
+            capture_output=True,
         )
         if check.returncode == 0:
             break
@@ -162,7 +194,17 @@ def prepare(directory, source, flags, names, only_named=False):
         source = source[:start] + source[start + len(STATIC) :]
     implementation = directory / "jbcc-runtime.c"
     implementation.write_bytes(source)
-    subprocess.run(["cc", *flags, "-c", str(implementation), "-o", str(directory / OBJECT)], check=True)
+    subprocess.run(
+        [
+            "cc",
+            *flags,
+            "-c",
+            str(implementation),
+            "-o",
+            str(directory / OBJECT),
+        ],
+        check=True,
+    )
 
     (directory / "hooks").write_text("\n".join(sorted(hooks)))
     full.unlink()
@@ -175,7 +217,10 @@ def thin_program(program, hooks):
     if hooks:
         names = b"|".join(re.escape(name.encode()) for name in sorted(hooks))
         program = re.sub(
-            rb"^static ([^\n;{]*\b(?:" + names + rb")\()", rb"\1", program, flags=re.MULTILINE
+            rb"^static ([^\n;{]*\b(?:" + names + rb")\()",
+            rb"\1",
+            program,
+            flags=re.MULTILINE,
         )
     return b'#include "' + HEADER.encode() + b'"\n' + program
 
@@ -189,7 +234,15 @@ def precompile(directory, flags):
         return
     temporary = directory / f"{PCH}.{os.getpid()}.tmp"
     built = subprocess.run(
-        ["cc", *flags, "-x", "c-header", str(directory / HEADER), "-o", str(temporary)],
+        [
+            "cc",
+            *flags,
+            "-x",
+            "c-header",
+            str(directory / HEADER),
+            "-o",
+            str(temporary),
+        ],
         capture_output=True,
     )
     if built.returncode:
@@ -232,7 +285,9 @@ class RuntimeObjects:
             return self.built[features]
         import hashlib
 
-        digest = hashlib.blake2b(features + self.runtime + repr(self.flags).encode(), digest_size=12)
+        digest = hashlib.blake2b(
+            features + self.runtime + repr(self.flags).encode(), digest_size=12
+        )
         digest.update((ROOT / "src/jbcc/compiler.py").read_bytes())
         digest.update(Path(__file__).read_bytes())
         target = self.directory / digest.hexdigest()
@@ -242,7 +297,13 @@ class RuntimeObjects:
             if self.names is None:
                 self.names = compiler_names()
             try:
-                prepare(work, features + self.runtime, self.flags, self.names, only_named=True)
+                prepare(
+                    work,
+                    features + self.runtime,
+                    self.flags,
+                    self.names,
+                    only_named=True,
+                )
             except subprocess.CalledProcessError:
                 # These features need the runtime compiled with the program.
                 (work / "unusable").write_text("")
@@ -250,7 +311,9 @@ class RuntimeObjects:
             try:
                 os.rename(work, target)
             except OSError:
-                shutil.rmtree(work, ignore_errors=True)  # another process built it
+                shutil.rmtree(
+                    work, ignore_errors=True
+                )  # another process built it
         if (target / "unusable").exists():
             self.built[features] = None
             return None
