@@ -1254,6 +1254,8 @@ class Compiler:
         self.for_stack = []
         self.for_assignments = []
         self.saved_steps = {}
+        self.for_candidates = []
+        self.recording = None
         self.names = {}
         self.scalar_fields = 0
         self.matrices = {}
@@ -1310,7 +1312,27 @@ class Compiler:
         return self.tokens[0] if self.tokens else None
 
     def advance(self):
+        if self.recording is not None:
+            self.recording.append(self.current)
         self.current = self.tokens.popleft()
+
+    def recorded_expression(self):
+        """Parse an expression and return its C text and its tokens."""
+        self.recording = []
+        try:
+            expression = self.expression()
+        finally:
+            tokens, self.recording = self.recording, None
+        return expression, tokens + [self.current]
+
+    def replayed_expression(self, tokens):
+        """Parse again an expression recorded by recorded_expression."""
+        self.tokens.appendleft(self.current)
+        self.tokens.extendleft(reversed(tokens[1:]))
+        self.current = tokens[0]
+        expression = self.expression()
+        self.advance()  # the token that ended it in the original
+        return expression
 
     def expect(self, word):
         if self.word != word:
@@ -3849,7 +3871,17 @@ class Compiler:
         self.expect('=')
         initial = self.expression()
         symbol = self.variable(counter.word)
-        self.emit(f"assign_value(&{symbol}, jbc_for_start({initial}));")
+        # Under prime, TAFC PB201214 assigns each value only once it passes
+        # the bounds check: a loop that does not run leaves the variable
+        # alone, and the variable ends at its last value, not one step past
+        # it (tests/tafc/for-step.b). jbase assigns first and checks after.
+        candidate = f"for_next_{self.loops + 1}"
+        self.for_candidates.append(candidate)
+        self.emit(
+            f"{candidate} = jbc_for_start({initial}); "
+            f"if (!jbc_emulation_prime) assign_value(&{symbol}, {candidate});"
+        )
+        was_assigned = counter.word in self.assigned
         self.assigned.add(counter.word)
         self.expect('TO')
         self.begin_loop()
@@ -3857,16 +3889,20 @@ class Compiler:
         limit = self.expression()
         self.for_stack.append(self.loops)
         step = '"1"'
+        step_tokens = None
         if self.word == 'STEP':
             self.advance()
             # Capture even a plain variable before the loop body can change it.
             step = f"step_{self.loops}"
             self.saved_steps[self.loops] = step
-            self.emit(f"{step} = {self.expression()};")
+            expression, step_tokens = self.recorded_expression()
+            self.emit(f"{step} = {expression};")
         location = self.location(opening)
         self.emit(
-            f"if (!jbc_for_test({symbol}.value, {limit}, {step}, {location})) break;"
+            f"if (!jbc_for_test(jbc_emulation_prime ? {candidate} : {symbol}.value, "
+            f"{limit}, {step}, {location})) break;"
         )
+        self.emit(f"if (jbc_emulation_prime) assign_value(&{symbol}, {candidate});")
         before = (
             self.assigned.copy()
         )  # The bounds check can exit before the guard.
@@ -3895,9 +3931,16 @@ class Compiler:
                 f'if (!{step}) numeric_error({self.location(terminator)}, '
                 '"NEXT requires the STEP expression from the FOR header");'
             )
+        if step_tokens is not None:
+            # NEXT adds the STEP as it is now: TAFC PB201214 reads it again,
+            # as it reads the TO limit on each pass (tests/tafc/for-step.b).
+            self.emit(f"{step} = {self.replayed_expression(step_tokens)};")
         value = self.checked_read(symbol, counter)
         increment = self.arithmetic(opening, value, step, '+')
-        self.emit(f"assign_value(&{symbol}, {increment});")
+        self.emit(
+            f"{candidate} = {increment}; "
+            f"if (!jbc_emulation_prime) assign_value(&{symbol}, {candidate});"
+        )
         self.for_stack.pop()
         self.end_loop()
         # A plain assignment in the loop can supply a read on a later iteration.
@@ -3912,6 +3955,10 @@ class Compiler:
         # The first bounds check can skip the body, so check its new scalars on read.
         self.maybe_assigned.update((self.assigned - before) & self.names.keys())
         self.assigned = before
+        if not was_assigned:
+            # Under prime a loop that does not run leaves it unassigned.
+            self.assigned.discard(counter.word)
+            self.maybe_assigned.add(counter.word)
 
     def guarded_body(self, opening, terminator):
         exits = None
@@ -5922,10 +5969,11 @@ class Compiler:
             or (self.return_targets and self.gosub_sites)
         ):
             lines.append("    struct jbc_buffer *entry_mark = buffers;")
-            for step in self.saved_steps.values():
+            for step in [*self.saved_steps.values(), *self.for_candidates]:
                 lines.append(f"    const char *{step} = NULL;")
             roots = ["&" + var + ".value" for var in self.names.values()]
             roots.extend("&" + step for step in self.saved_steps.values())
+            roots.extend("&" + name for name in self.for_candidates)
             roots.append("NULL")
             lines.append(
                 "    const char **live[] = {" + ", ".join(roots) + "};"

@@ -261,6 +261,20 @@ the probes covered each class of code, not the spellings T24 uses most.
     `30L`, `6R0,`, `DE`, `D4/E`, `R#12`, `L#44`, `11R,Z`, `MD2Z`, `MCN`
     and `MTS:`.
 
+## Snippet sweep on 2026-11-30
+
+`tests/snippets` holds 205 programs, many written from the guide. Run
+through TAFC with `python3 tools/tafc_crosscheck/crosscheck.py probe
+tests/snippets/*.b`: 129 matched, 47 differed and TAFC rejected 29 (jbcc
+extensions, or syntax TAFC does not take). The differences are taken in
+order of T24 use.
+
+- [x] 10. FOR loops. `for-step.b`. Fixed: under prime the counter ends at
+      its last value and a loop that does not run leaves it alone; NEXT
+      reads the STEP again, as the limit already was. jbase keeps the
+      classic loop. Left: a fractional STEP (`STEP 0.5`) made TAFC skip
+      the loop.
+
 ## Next
 
 - The items left in each batch.

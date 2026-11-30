@@ -1405,9 +1405,12 @@ Use parentheses inside an angle-bracket selector, as in
 FOR supports inclusive bounds, a default step of one, optional STEP, and an
 optional variable name after NEXT. Following the reference parser, jbcc
 warns if that name differs from the innermost FOR counter. The NEXT still
-increments the counter from that FOR header. The limit and step are
-evaluated at the start of each iteration. The captured step increments the
-counter after the body.
+increments the counter from that FOR header. As in TAFC PB201214, the
+limit is read on each pass and NEXT adds the step as it is then, so a body
+that changes either changes the loop (`tests/tafc/for-step.b`). Under
+prime, the counter takes a value only once it passes the bounds check: it
+ends at its last value (`FOR I = 1 TO 3` leaves 3), and a loop that does
+not run leaves it as it was. Under jbase it ends one step past the limit.
 
 A scalar read inside FOR can use a value initialized by a plain assignment
 on an earlier iteration. jbcc checks the value at the read, including on
