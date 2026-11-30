@@ -335,6 +335,14 @@ order of T24 use.
     have side effects (REMOVE, PUTENV then GETENV, COL1() after FIELD, a
     DEFFUN function) gives another result:
     `REMOVE(L, D) : REMOVE(L, D)` is `ba` in TAFC.
+  - Left as it is, measured on 2026-11-30: no statement in R07, R10, R12,
+    R13 or R19 (about 22 million) has two side-effecting calls side by
+    side (REMOVE, PUTENV, RND or a DEFFUN function), a REMOVE whose
+    delimiter variable the statement also reads, COL1() or COL2() beside
+    a FIELD or GROUP, or STATUS() beside an ICONV or OCONV. The only
+    candidates were pure DEFFUN functions in R19 (`CHARX(13) : CHARX(10)`,
+    SEQX), which give the same result in any order. T24 puts such calls in
+    statements of their own, so jbcc keeps left to right.
 
 ## Next
 
