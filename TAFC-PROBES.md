@@ -62,7 +62,9 @@ batch. Every expression, and every expression inside it, prints on its
 own line, so a difference is reported at the innermost expression where
 it starts. It leaves out the clock, RND, I/O and side effects (TAFC
 evaluates operands right to left); KNOWN in the script lists differences
-kept on purpose, such as text where TAFC reads a stale number. The report
+kept on purpose, such as text where TAFC reads a stale number. With
+`--functions A,B` every top-level expression uses those functions, to
+work through one group. The report
 is `.cache/tafc/fuzz/report.txt`; the same seed gives the same programs.
 
 On 2026-11-30 the first runs found 5.9% of about 3,500 expressions
@@ -540,16 +542,21 @@ KNOWN.
 
 Tester:
 
-- [ ] W0. Report a stop by jbcc against KNOWN too; add `--functions` to
-      spend a run on one group; add TAFC's garbage cases to KNOWN (MX and
-      MCXD of text, DTX of text or arrays).
+- [x] W0. Stops by jbcc have a group of their own, "jbcc stops", since a
+      stop is jbcc's problem even where TAFC's value is garbage; KNOWN
+      covers values only. `--functions REPLACE,INSERT,DELETE` makes every
+      top-level expression use those functions (30 programs then give
+      about 120 differences for them). KNOWN adds TAFC's garbage from DTX
+      of text or arrays and from the hexadecimal conversions (MX, MCD,
+      MCDX, MCX, MCXD) of what they cannot read.
 
 Runtime:
 
 - [ ] W1. jbcc stops or crashes where TAFC runs on: `2[1.5]` crashes
       with no message; `CHAR('x')`, `INT('99999999999999999999')`,
       `INT('.5'['2'])`, `STR(x, '99999999999999999999')` and
-      `SPACE('-123456789012345678901')` stop.
+      `SPACE('-123456789012345678901')` stop. Also `CHAR` of a number past
+      64 bits: TAFC gives byte 0, jbcc 255.
 - [ ] W2. REPLACE, INSERT and DELETE positions: 0 prepends
       (`REPLACE('2', 0, 1, 'x'; '20')`: 220 / 2), past the end, negative
       and text positions (`INSERT('007', 1, 'x', 100; 'a':@FM:'b')`:

@@ -287,12 +287,42 @@ KNOWN = [
         re.compile(r"\bCHAR\('|\bCHAR\(\("),
         "CHAR of text or an array: TAFC reads a stale number",
     ),
-    (re.compile(r"\bDTX\('?[a-z]"), "DTX of text gives garbage in TAFC"),
-    (
-        re.compile(r"\bOCONV\([^)]*'MCDX'|ICONV\([^)]*'MCXD'"),
-        "MCDX of text gives garbage in TAFC",
-    ),
 ]
+# A literal TAFC reads as a whole decimal or hexadecimal number.
+DECIMAL_LITERAL = re.compile(r"^'?[-+]?\d+'?$")
+HEX_LITERAL = re.compile(r"^'?[0-9A-Fa-f]+'?$")
+
+
+def garbage(expression):
+    """Why TAFC's value for this expression is garbage, or None: a
+    hexadecimal conversion of what it cannot read gives uninitialised
+    bytes. ICONV turns MCD and MCX round, and MX reads hexadecimal."""
+    match = re.fullmatch(r"(DTX)\((.*)\)", expression)
+    if match and not DECIMAL_LITERAL.match(match.group(2)):
+        return "DTX of text or an array gives garbage in TAFC"
+    match = re.fullmatch(
+        r"(OCONVS?|ICONVS?)\((.*), '(MX|MCD|MCDX|MCX|MCXD)'\)", expression
+    )
+    if not match:
+        return None
+    function, value, code = match.groups()
+    reading_decimal = (code in ("MCD", "MCDX")) == function.startswith("O")
+    if code == "MX" and function.startswith("O"):
+        return None
+    pattern = DECIMAL_LITERAL if reading_decimal else HEX_LITERAL
+    if not pattern.match(value):
+        return "%s %s of what it cannot read gives garbage in TAFC" % (
+            function,
+            code,
+        )
+    return None
+
+
+def known_reason(expression):
+    reason = next(
+        (why for pattern, why in KNOWN if pattern.search(expression)), None
+    )
+    return reason or garbage(expression)
 
 
 class Node:
@@ -314,8 +344,10 @@ def text(item):
 
 
 class Generator:
-    def __init__(self, seed):
+    def __init__(self, seed, functions=None):
         self.random = random.Random(seed)
+        # Top-level expressions use only these functions when given.
+        self.functions = functions
 
     def pick(self, items):
         return self.random.choice(items)
@@ -347,10 +379,15 @@ class Generator:
             }[kind]
         )
 
-    def expression(self, depth=2):
+    def expression(self, depth=2, top=False):
         roll = self.random.random()
+        if top and self.functions:
+            roll = 0.0
         if roll < 0.6:
-            name = self.pick([n for n, kinds in FUNCTIONS.items() if kinds])
+            names = [n for n, kinds in FUNCTIONS.items() if kinds]
+            if top and self.functions:
+                names = self.functions
+            name = self.pick(names)
             before, _, after = FUNCTIONS[name].partition(";")
             args = [self.argument(kind, depth) for kind in before]
             rest = [self.argument(kind, depth) for kind in after]
@@ -390,7 +427,7 @@ class Generator:
             body.append("PRECISION %d" % precision)
         expressions = []
         for number in range(1, lines + 1):
-            nodes = list(self.expression().nodes())
+            nodes = list(self.expression(top=True).nodes())
             expressions.append(nodes)
             for index, node in enumerate(nodes):
                 body.append("CRT 'E%d.%d|' : (%s)" % (number, index, node.text))
@@ -472,10 +509,21 @@ def main():
     parser.add_argument(
         "--examples", type=int, default=4, help="examples per group"
     )
+    parser.add_argument(
+        "--functions",
+        help="comma-separated functions every top-level expression uses, "
+        "as REPLACE,INSERT,DELETE",
+    )
     args = parser.parse_args()
+    functions = None
+    if args.functions:
+        functions = [name.strip().upper() for name in args.functions.split(",")]
+        unknown = [name for name in functions if not FUNCTIONS.get(name)]
+        if unknown:
+            parser.error("unknown functions: %s" % ", ".join(unknown))
     crosscheck.ensure_baked_image()
 
-    generator = Generator(args.seed)
+    generator = Generator(args.seed, functions)
     sources, programs = [], {}
     for number in range(1, args.programs + 1):
         name = "F%04d" % number
@@ -533,6 +581,7 @@ def main():
                     "tafc": theirs[stop],
                     "jbcc": "(stopped: %s)"
                     % (error[-1] if error else "no message"),
+                    "stop": True,
                 }
             )
         for number, nodes in enumerate(expressions, 1):
@@ -548,10 +597,7 @@ def main():
             if node is None:
                 node, key = nodes[-1], top
             expression = node.text
-            reason = next(
-                (why for pattern, why in KNOWN if pattern.search(expression)),
-                None,
-            )
+            reason = known_reason(expression)
             if reason:
                 known[reason] += 1
                 continue
@@ -567,9 +613,12 @@ def main():
                 }
             )
 
+    # A stop is always jbcc's problem, even where TAFC's value is garbage:
+    # TAFC runs on, so stops have a group of their own.
     groups = defaultdict(list)
     for entry in differences:
-        groups[head(entry["expression"])].append(entry)
+        group = "jbcc stops" if entry.get("stop") else head(entry["expression"])
+        groups[group].append(entry)
     WORK.mkdir(parents=True, exist_ok=True)
     (WORK / "report.json").write_text(
         json.dumps(
