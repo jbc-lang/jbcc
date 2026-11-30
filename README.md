@@ -1331,25 +1331,31 @@ statement with no arguments emits a newline.
 
 `HEADING expression` puts a title on the first page and repeats it on
 page breaks. `PAGE` advances the page number and `PAGE n` sets it. A
-replacement `HEADING` or `HEADINGE` starts a new page. Prefixing the text
-with `@AM` defers it until the next break. jbcc also defers replacement
-for `HEADINGN`; that timing is provisional. Quoted options support page
-numbers (`P` and four-column `PP`), newlines (`L`), date (`D`), time
-and date (`T`) and continuous output (`N`). The shortcuts `^`, `^^`
-and `]` also work. Centering and backslash options produce diagnostics.
+replacement `HEADING`, `HEADINGE` or `HEADINGN` fills the page and starts a
+new one; `HEADING ''` ends the heading without one, and the next heading
+starts at page 1. Prefixing the text with `@AM` defers it until the next
+break. A heading always ends with a newline. Quoted options support page
+numbers (`P` right-justified in four columns, `PN` left-justified, `PP`
+in two), newlines (`L`), date (`D`), time and date (`T`) and continuous
+output (`N`). The shortcuts `^` (as `P`), `^^` and `]` also work.
+Centering and backslash options produce diagnostics. These follow TAFC
+PB201214 (`tests/tafc/heading-pages.b`).
 [HEADING](https://jbc-lang.org/pages/heading.html) and
 [PAGE](https://jbc-lang.org/pages/page.html).
 
 The native runtime counts output lines against the terminal height and
 waits for Enter at page breaks when both input and output are terminals,
-unless the heading or footing specifies `N`. For redirected output the provisional
-layout is 24 lines per page, with a form feed between pages.
+unless the heading or footing specifies `N`. For redirected output the
+layout is 24 lines per page. As in TAFC, a screen page starts by clearing
+the screen (`@(-1)`), the newline that ends a page's last row is dropped,
+and a print job page starts with a form feed.
 
 `FOOTING expression` reserves lines at the bottom of each page and
 uses the same template options as HEADING. It prints with the outgoing
-page number before a break or terminal pause. jbcc provisionally pads a
-short page to the footer position at a break, at printer close or at
-normal program exit. `FOOTING ''` clears the footer. `FOOTING ON n`
+page number before a break or terminal pause, without a newline after it
+on the screen. jbcc pads a short page to the footer position at a break,
+at printer close or at normal program exit, and a screen with a footing
+ends with a cleared page, as TAFC does. `FOOTING ''` clears the footer. `FOOTING ON n`
 sets it for the selected print unit. [FOOTING](https://jbc-lang.org/pages/footing.html).
 
 `PRINTER ON` switches PRINT to the printer. `PRINTER OFF` switches back
@@ -2558,8 +2564,11 @@ attributes and updates the operation result. `STATUS()` can differ
 from `SETTING`. For example, a successful MATREAD sets the field count
 but `STATUS()` returns 0.
 
-jbcc provisionally reports its backend's status codes, including
-128 for missing records or files and -2 for a simulated foreign lock.
+jbcc reports its backend's status codes, such as -2 for a simulated
+foreign lock. As in TAFC PB201214, a READ, READU, READV, MATREAD or
+MATREADU of a missing record leaves `STATUS()` 0 (its `SETTING` variable
+gets 128), and OPEN of a missing file sets it to 2
+(`tests/tafc/select-lists.b`).
 The function currently tracks record and sequential file operations.
 Conversion status and reference-specific OS error numbers remain
 outside this implementation. [STATUS function](https://jbc-lang.org/pages/status.html).
@@ -2824,18 +2833,21 @@ its element count. Use `READNEXT` to iterate it. An empty saved list takes
 THEN with count zero. A missing list takes ELSE and clears both outputs
 (the count becomes zero). The reference grammar also permits omitting
 FROM. In jbcc, omitted FROM, an empty name or literal `FROM 0` transfers
-the remaining entries of the default select list and clears that cursor.
-This transfer behavior is provisional. `FROM '0'` reads a named list.
+the remaining entries of the default select list and clears that cursor;
+with no entries left it takes ELSE and leaves `L` alone, and `N` is `''`,
+as in TAFC. `FROM '0'` reads a named list.
 Writing to an empty name sets the default list for the current process.
 [READLIST](https://jbc-lang.org/pages/readlist.html),
 [WRITELIST](https://jbc-lang.org/pages/writelist.html).
 
-`@SELECTED` reports the count from the last default external selection.
-The guide distinguishes this from BASIC SELECT and selections into
-other lists. In jbcc, `WRITELIST Items ON ''` supplies the count, including
-empty fields. The count starts at zero and is shared across routines.
-jbcc provisionally keeps the recorded count through READNEXT,
-CLEARSELECT and list retrieval. jQL commands require a query backend to
+`@SELECTED` and `SYSTEM(11)` report the keys left in the default list:
+SSELECT, FORMLIST, SELECT of a dynamic array and `WRITELIST Items ON ''`
+set the count, including empty fields, and each READNEXT takes one off.
+SELECT of a file leaves it 0, as do READLIST and CLEARSELECT, which take
+the list (TAFC PB201214, `tests/tafc/select-lists.b`). The count starts at
+zero and is shared across routines. READNEXT gives a field's first value
+as the key, and the value after it to a second variable, and an empty last
+field is no key. `CLEARSELECT ALL` clears every numbered list. jQL commands require a query backend to
 supply the count. [@SELECTED](https://jbc-lang.org/pages/@selected.html).
 
 `GETLIST Name TO L SETTING N THEN ... ELSE ...` retrieves the same saved

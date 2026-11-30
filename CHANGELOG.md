@@ -5,7 +5,7 @@
 ### Behaviour changes
 
 Programs that ran before and now give other results, each to match TAFC
-PB201214 as its recorded probe shows (R12-PROBES.md batches 6 and 7):
+PB201214 as its recorded probe shows (R12-PROBES.md batches 6 to 8):
 
 - REUSE works on dynamic arrays: a REUSE side that runs out of elements at
   any level repeats its last one, and an empty element of it takes the
@@ -30,6 +30,19 @@ PB201214 as its recorded probe shows (R12-PROBES.md batches 6 and 7):
 - `'P'` and `^` in a heading or footing right-justify the page number in
   four columns, `'PN'` left-justifies it, and `'PP'` takes two; `'P'` and
   `^` were not padded.
+- A READ, READU, READV, MATREAD or MATREADU of a missing record leaves
+  `STATUS()` 0, where it was 128; OPEN of a missing file sets it to 2
+  (`tests/tafc/select-lists.b`).
+- `@SELECTED` and `SYSTEM(11)` count the keys left in the default list:
+  SSELECT and FORMLIST set them, each READNEXT takes one off, SELECT of a
+  file leaves 0, and READLIST and CLEARSELECT reset them; they kept the
+  count of the last WRITELIST to the default list.
+- READNEXT gives a field's first value as the key and the value after it
+  to a second variable; an empty last field is no key.
+- READLIST from the default list takes ELSE when no keys are left and
+  leaves its variable alone; its SETTING variable is `''`, and FORMLIST's
+  is 0. `CLEARSELECT ALL` clears every numbered list; it cleared a
+  variable named ALL.
 
 ## 0.9.0 (2026-11-30)
 

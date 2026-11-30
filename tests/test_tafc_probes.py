@@ -75,6 +75,9 @@ def test_probe_matches_tafc(compiler, probe):
     )
     env = {k: v for k, v in os.environ.items() if k not in ('COLUMNS', 'LINES')}
     env['TERM'] = 'vt100'
+    # Named saved lists, as TAFC keeps them in its &SAVEDLISTS& file.
+    (compiler.work / 'lists').mkdir(exist_ok=True)
+    env['JBCC_LIST_DIR'] = str(compiler.work / 'lists')
     run = subprocess.run(
         [binary],
         cwd=compiler.work,

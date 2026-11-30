@@ -3394,6 +3394,12 @@ class Compiler:
         opening = self.current
         self.advance()
         slot = "&select_lists[0]"
+        if self.word == 'ALL' and self.following.word in OUTPUT_END | {''}:
+            # CLEARSELECT ALL clears every numbered list (TAFC PB201214,
+            # tests/tafc/select-lists.b).
+            self.advance()
+            self.emit("jbc_clearselect_all();")
+            return
         if self.word and self.word not in OUTPUT_END:
             slot = self.list_operand(maximum=11)
         self.emit(f"jbc_clearselect({slot}, {self.location(opening)});")

@@ -1,13 +1,13 @@
 0
-open	128
+open	2
 opened	0
-read	128
+read	0
 locked	-2
 write	32768
 wrote	0	0
 fields	0	1
-routine	128
-after call	128
+routine	0
+after call	0
 MEMORY	0
 close	128
 seq open	0
