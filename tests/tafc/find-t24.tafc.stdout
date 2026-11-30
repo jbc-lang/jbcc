@@ -1,0 +1,44 @@
+find 1 yes 1,1,1
+findstr 1 yes 1,1,1
+find 2 yes 2,2,1
+findstr 2 yes 2,2,1
+find 3 yes 2,2,2
+findstr 3 yes 2,2,2
+find 4 no f,v,s
+findstr 4 no f,v,s
+find 5 no f,v,s
+findstr 5 yes 2,1,1
+find 6 no f,v,s
+findstr 6 no f,v,s
+find 7 no f,v,s
+findstr 7 yes 2,2,2
+find 8 no f,v,s
+findstr 8 yes 1,1,1
+find 9 yes 2,1,1
+findstr 9 yes 2,1,1
+second 4
+third no f
+str second 4
+empty no f,v
+one 1
+num 2
+case no f
+a no
+c 221
+k no
+l 11
+m 11
+n 221
+j 21
+d no
+i no
+v0 1
+g 1
+a0 no
+frac 4
+past no f
+xy3 22
+xy4 no f
+aa2 3
+span 1
+find2 12

@@ -157,7 +157,50 @@ TAFC to settle; jbcc's own tests cover it.
     zero subscripts of two-dimensional matrices, which TAFC rejects
     (ARRAY_SUBS), so their output is jbcc's own.
 
+## R13 usage on 2026-11-30
+
+`just usage-count` on `201307-R13/T24.BP` (19,460 units) and
+`SENSITIVE.BP` (81) ranks the same areas as R12: no statement, function,
+operator or code grew by a quarter or more. The used and unprobed ones:
+
+| Area | R13 uses | Probe uses |
+|---|---:|---:|
+| FIND / FINDSTR | 582 / 466 | 0 / 2 |
+| PRINT, HEADING, PAGE, PRINTER, HUSH | 10,572 / 190 / 159 / 90 / 80 | 0 |
+| REUSE, SUMMATION, MULS, EQS, ADDS, NES, TRIMS | 125 / 52 / 50 / 47 / 26 / 23 / 32 | 0 |
+| CLEARSELECT, READLIST, WRITELIST, GETLIST, SSELECT | 140 / 59 / 48 / 20 / 22 | 0 |
+| MATREADU, OPENPATH, READT | 69 / 35 / 15 | 0 |
+
+TIMEDATE, TIME, SLEEP and RND give no fixed output to record.
+
+- [x] 6. Multivalue functions and FIND. `multivalue-functions.b`,
+      `find-t24.b`. Fixed:
+  - REUSE works on dynamic arrays at every level: a side that runs out of
+    elements repeats its last one, and an empty element of it takes the
+    last nonempty one (`ADDS(REUSE(5:@VM:''), 1:@VM:1:@VM:1)` is
+    `6]6]6`); it worked on single values only. CATS and SPLICE too.
+  - EQS and the other comparisons compare every pair, a missing or empty
+    element as `''` (`EQS('', '')` is 1); a pair with an empty element
+    gave `''`.
+  - ANDS and ORS take `''` as false; MODS takes it as 0 and gives the
+    dividend for a zero divisor.
+  - Under prime, ADDS, SUBS, MULS and DIVS take text as 0 and a zero
+    divisor as 0 without a warning, as do `/` and `*` with REUSE; the
+    tests that expected a warning were rerun in TAFC.
+  - FIND and FINDSTR never find `''`; a target with marks matches across
+    elements (FIND from an element start to a mark, FINDSTR from inside
+    one); FINDSTR counts every match in an element, overlapping ones too
+    (`'aa'` twice in `aaa`); FIND takes an occurrence below 1 as 1, while
+    FINDSTR finds nothing.
+  - Matched: SUMMATION, TRIMS, SPLICE, IFS, LENS, NUMS, COUNTS,
+    SUBSTRINGS, FIELDS, CATS, NOTS, uneven lists at each level.
+  - Left: FIND with a text occurrence gave 1 in one TAFC run and nothing
+    in another, so the probe leaves it out.
+- [ ] 7. Output: PRINT with commas, HEADING and FOOTING options, PAGE,
+      PRINTER ON and OFF, HUSH.
+- [ ] 8. Lists: SELECT to a list variable, READLIST, WRITELIST, GETLIST,
+      SSELECT, CLEARSELECT; MATREADU.
+
 ## Next
 
-- The items left in each batch, and more of the same method on R13 or
-  R10 (`just usage-count`), whose usage is close to R12's.
+- Batches 7 and 8, then the items left in each batch.

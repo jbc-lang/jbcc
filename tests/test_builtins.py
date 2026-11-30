@@ -564,11 +564,8 @@ def test_divs_substitutes_zero_for_zero_divisors(compiler):
     assert run.stdout == expected_bytes(
         'divs-substitutes-zero-for-zero-divisors.stdout'
     )
-    warning = expected_text(
-        'divs-substitutes-zero-for-zero-divisors.stderr', source=source
-    )
-    # One warning per zero or empty divisor, as TAFC PB201214 prints them.
-    assert run.stderr == warning.encode() * 4
+    # TAFC PB201214 prints no warning (tests/tafc/multivalue-functions.b).
+    assert run.stderr == b''
 
 
 @pytest.mark.parametrize(
@@ -799,15 +796,16 @@ def test_find_diagnostics(compiler):
             )
             in run.stderr
         )
-    for case_number, keyword in enumerate(('FIND', 'FINDSTR'), 1):
+    for case_number, keyword, found in ((1, 'FIND', b'1\n'), (2, 'FINDSTR', b'')):
         source = (
             ROOT
             / 'tests/programs/find-diagnostics'
             / f'find-variant-2_{case_number}.b'
         )
-        # Occurrence 0 finds nothing, as in TAFC (tests/tafc/text-operands.b).
+        # Occurrence 0: FIND takes it as 1, FINDSTR finds nothing, as in TAFC
+        # (tests/tafc/find-t24.b, tests/tafc/text-operands.b).
         run = compiler.run_native(source)
-        assert (run.returncode, run.stdout, keyword) == (0, b'', keyword)
+        assert (run.returncode, run.stdout, keyword) == (0, found, keyword)
 
 
 def test_swap_diagnostics(compiler):
@@ -1237,21 +1235,21 @@ def test_catalogue_function_diagnostics(
 # effect, and integers do not overflow. Each program's .stdout holds TAFC's
 # output without its warning lines, which jbcc writes to stderr.
 TAFC_OBSERVED = [
-    ('adds-diagnostics/adds_1.b', True),
+    ('adds-diagnostics/adds_1.b', False),
     ('adds-diagnostics/adds_2.b', False),
     ('adds-diagnostics/adds_3.b', False),
-    ('muls-diagnostics/muls_1.b', True),
+    ('muls-diagnostics/muls_1.b', False),
     ('muls-diagnostics/muls_2.b', False),
     ('muls-diagnostics/muls_3.b', False),
-    ('subs-diagnostics/subs_1.b', True),
-    ('subs-diagnostics/subs_2.b', True),
+    ('subs-diagnostics/subs_1.b', False),
+    ('subs-diagnostics/subs_2.b', False),
     ('subs-diagnostics/subs_3.b', False),
     ('subs-diagnostics/subs_4.b', False),
-    ('divs-diagnostics/divs_1.b', True),
-    ('divs-diagnostics/divs_2.b', True),
-    ('infix-reuse-division-reports-invalid-operands/reuse_1.b', True),
-    ('infix-reuse-division-reports-invalid-operands/reuse_2.b', True),
-    ('infix-reuse-division-reports-invalid-operands/reuse_3.b', True),
+    ('divs-diagnostics/divs_1.b', False),
+    ('divs-diagnostics/divs_2.b', False),
+    ('infix-reuse-division-reports-invalid-operands/reuse_1.b', False),
+    ('infix-reuse-division-reports-invalid-operands/reuse_2.b', False),
+    ('infix-reuse-division-reports-invalid-operands/reuse_3.b', False),
     ('integer-limits/numbers_1.b', False),
     ('integer-limits/numbers_2.b', True),
     ('fmts-invalid-mask/fmts_1.b', False),
@@ -1287,8 +1285,8 @@ TAFC_OBSERVED = [
     ('bitxor-diagnostics/bitxor_1.b', False),
     ('bitxor-diagnostics/bitxor_2.b', False),
     ('delimited-bracket-assignment-diagnostics/fields_1.b', False),
-    ('divs.b', True),
-    ('infix-division-reuse.b', True),
+    ('divs.b', False),
+    ('infix-division-reuse.b', False),
 ]
 
 

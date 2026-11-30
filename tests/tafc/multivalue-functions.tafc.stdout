@@ -1,0 +1,62 @@
+1 11]22]33|-9]-18]-27|10]40]90|10]10]10
+1 reuse 11]22]33|10]40]90|-9]-18]-27
+1 cmp 0]0]0|1]1]1|1]1]1|0]0]0|110]220]330
+2 11]2]3|-9]2]3|10]0]0|10]0]0
+2 reuse 11]12]13|10]0]0|-9]-8]-7
+2 cmp 0]0]0|1]1]1|1]0]0|0]1]1|110]2]3
+Divide by zero !!
+Line    13 , Source multivalue-functions.b
+3 1]5]3|1]-5]3|0]0]0|0]0]0
+3 reuse 1]5]8|0]5]0|1]-4]-2
+3 cmp 0]0]0|1]1]1|0]1]0|1]0]1|1]5]3
+Divide by zero !!
+Line    13 , Source multivalue-functions.b
+4 11\2]23\30|-9\2]-17\-30|10\0]60\0|10\0]6.6666\0
+4 reuse 11\12]23\30|10\0]60\90|-9\-8]-17\-27
+4 cmp 0\0]0\0|1\1]1\1|1\0]1\1|0\1]0\0|110\2]320\30
+Divide by zero !!
+Line    13 , Source multivalue-functions.b
+5 11]20^32|-9]-20^-28|10]0^60|10]0^15
+5 reuse 11]20^32|10]20^60|-9]-19^-28
+5 cmp 0]0^0|1]1^1|1]1^1|0]0^0|110]20^230
+Divide by zero !!
+Line    13 , Source multivalue-functions.b
+Divide by zero !!
+Line    13 , Source multivalue-functions.b
+6 1]2|-1]-2|0]0|0]0
+6 reuse 1]2|0]0|-1]-2
+6 cmp 0]0|1]1|1]1|0]0|1]2
+text 1]0]1|0]1]0|1]0]0|1]1]0|1]1]1|0]0]1
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line    23 , Source multivalue-functions.b
+adds text 2]2
+muls blanks 4]6
+divs 0.3333]3.5
+mods 1]-1]1
+10 0 3.5 3.3
+[a b]]c^d]
+[a-x]b-y]-z]
+[a]y]z]
+[2]0\3|1]0]1|2]0]
+[bc]ef|b]]
+reuse 1 0]0]0
+reuse 2 0]0 1]0
+reuse 3 [0] [1] [1]
+reuse 4 0]0 1]0
+reuse 5 1]0]0
+reuse 6 11\20]22\23\24
+reuse 7 6]6]6]6
+reuse 8 6]6^6]8]8
+reuse 9 a1]a2]b3]b4
+reuse 10 a-1]b-2]b-3
+reuse 11 11]2 1]2
+reuse 12 11]12\3]13\13\13
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line    50 , Source multivalue-functions.b
+Divide by zero !!
+Line    50 , Source multivalue-functions.b
+Divide by zero !!
+Line    50 , Source multivalue-functions.b
+reuse 13 0]0 1
+logic 1]0 0]1 0]0]0 1]1]0
+mods null 0]5]-1]8 1]0
