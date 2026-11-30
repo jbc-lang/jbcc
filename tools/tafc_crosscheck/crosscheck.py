@@ -1,7 +1,9 @@
 """Run jBC programs through jbcc and the TAFC reference runtime and compare.
 
-The reference runtime is TAFC PB201214 in the Docker image that
-../jbc-internals/docker builds. See TAFC-CROSSCHECK.md for the setup and
+The reference runtime is TAFC PB201214 in the tafc-106034 Docker image,
+which ../jbc-internals/docker-106034 builds with TAFC baked in; --tarball
+uses the older runner from ../jbc-internals/docker, which unpacks the
+tarball on each run. See TAFC-CROSSCHECK.md for the setup and
 README.md ("Cross-check with TAFC") for the commands.
 
   guide     every code block of the jBC guide, classified
@@ -33,6 +35,8 @@ INTERNALS = ROOT.parent / 'jbc-internals'
 TARBALL = INTERNALS / 'TAFC_PB201214_LINUX_ELF_AS6_106034-unbound.tar.gz'
 DOCKER_DIR = INTERNALS / 'docker'
 IMAGE = 'jbc-internals-tafc-runner:local'
+BAKED_IMAGE = 'tafc-106034:latest'
+BAKED_BUILD = INTERNALS / 'docker-106034' / 'build-tafc-106034.sh'
 GUIDE = ROOT.parent / 'jbc-language'
 RUN_SECONDS = 10
 NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9._-]*$')
@@ -144,6 +148,15 @@ def normalize(data):
     return '\n'.join(line.rstrip() for line in text.split('\n')).strip('\n')
 
 
+def ensure_baked_image():
+    found = subprocess.run(
+        ['docker', 'image', 'inspect', BAKED_IMAGE], capture_output=True
+    )
+    if found.returncode:
+        print('Building %s with %s' % (BAKED_IMAGE, BAKED_BUILD), file=sys.stderr)
+        subprocess.run([str(BAKED_BUILD)], check=True)
+
+
 def ensure_image(docker_dir):
     found = subprocess.run(
         ['docker', 'image', 'inspect', IMAGE], capture_output=True
@@ -168,7 +181,6 @@ def run_tafc(probes, output, args, emulation):
     """Compile and run every probes/*.b with TAFC into output/."""
     output.mkdir(parents=True, exist_ok=True)
     mounts = [
-        (args.tarball, '/input/tafc.tar.gz', True),
         (HERE / 'container.sh', '/harness/container.sh', True),
         (probes, '/probes', True),
         (output, '/output', False),
@@ -191,13 +203,15 @@ def run_tafc(probes, output, args, emulation):
         '-e',
         'RUN_SECONDS=%d' % RUN_SECONDS,
     ]
+    if args.tarball:
+        mounts.append((args.tarball, '/input/tafc.tar.gz', True))
     for source, target, readonly in mounts:
         spec = 'type=bind,"source=%s",target=%s' % (
             str(Path(source).resolve()).replace('"', '""'),
             target,
         )
         command += ['--mount', spec + (',readonly' if readonly else '')]
-    command += [IMAGE, '/harness/container.sh']
+    command += [IMAGE if args.tarball else BAKED_IMAGE, '/harness/container.sh']
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode:
         sys.exit('TAFC container failed:\n' + done.stdout + done.stderr)
@@ -580,7 +594,14 @@ def main():
     parser = argparse.ArgumentParser(
         description='Compare jbcc with the TAFC reference runtime.'
     )
-    parser.add_argument('--tarball', type=Path, default=TARBALL)
+    parser.add_argument(
+        '--tarball',
+        type=Path,
+        nargs='?',
+        const=TARBALL,
+        help='use the older runner image, which unpacks this tarball '
+        '(default %s) on each run, instead of tafc-106034' % TARBALL.name,
+    )
     parser.add_argument('--docker-dir', type=Path, default=DOCKER_DIR)
     parser.add_argument(
         '--jobs',
@@ -622,9 +643,12 @@ def main():
     args = parser.parse_args()
 
     if args.command != 'recorded':
-        if not args.tarball.is_file():
+        if args.tarball is None:
+            ensure_baked_image()
+        elif not args.tarball.is_file():
             sys.exit('TAFC tarball not found: %s' % args.tarball)
-        ensure_image(args.docker_dir)
+        else:
+            ensure_image(args.docker_dir)
     handler = {
         'guide': command_guide,
         'probe': command_probe,

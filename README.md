@@ -3432,10 +3432,12 @@ Reviewed runtime assertions are recorded independently.
 
 `tools/tafc_crosscheck/` runs jBC programs through jbcc and through the
 reference runtime, TAFC PB201214, and compares their standard output.
-TAFC runs in Docker from the sibling `jbc-internals` checkout: the
-tarball `TAFC_PB201214_LINUX_ELF_AS6_106034-unbound.tar.gz` and the image
-`jbc-internals-tafc-runner:local`, which is built from
-`jbc-internals/docker` if missing. Each program runs under
+TAFC runs in Docker from the sibling `jbc-internals` checkout, in the
+image `tafc-106034:latest`, which has TAFC baked in and is built with
+`jbc-internals/docker-106034/build-tafc-106034.sh` if missing. With
+`--tarball`, `crosscheck.py` uses the older image
+`jbc-internals-tafc-runner:local`, which unpacks
+`TAFC_PB201214_LINUX_ELF_AS6_106034-unbound.tar.gz` on each run. Each program runs under
 `JBCEMULATE=prime`, as T24 does, unless a comment line near its top
 names another emulation, such as `* tafc-emulation: jbase`.
 [TAFC-CROSSCHECK.md](TAFC-CROSSCHECK.md) records the findings and the

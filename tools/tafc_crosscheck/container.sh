@@ -1,5 +1,7 @@
 #!/bin/bash
-# Runs inside the jbc-internals TAFC image (see ../jbc-internals/docker).
+# Runs inside a jbc-internals TAFC image: tafc-106034, with TAFC baked in
+# at /opt/TAFC (../jbc-internals/docker-106034), or the older runner, which
+# unpacks the tarball mounted at /input/tafc.tar.gz (../jbc-internals/docker).
 # Compiles and runs every /probes/*.b with TAFC and writes, for each NAME:
 #   NAME.clog (jcompile output), NAME.crc (jcompile status),
 #   NAME.out, NAME.err and NAME.rc (program stdout, stderr and status,
@@ -9,22 +11,28 @@
 set -eu
 unset JBCNOLICENSE LD_PRELOAD
 
-unpacked=/tmp/tafc
-mkdir -p "$unpacked"
-tar -xzf /input/tafc.tar.gz -C "$unpacked"
-release=
-for candidate in "$unpacked" "$unpacked"/*/; do
-    if [ -x "$candidate/bin/jbccom" ] && [ -x "$candidate/bin/jcompile" ]; then
-        release=${candidate%/}
+if [ -x /opt/TAFC/bin/jcompile ] && [ ! -f /input/tafc.tar.gz ]; then
+    # Baked in: its release is licensed, so take a licence from jnolicense5.
+    release=$(readlink -f /opt/TAFC)
+    JBCNOLICENSE=$(jnolicense5)
+    export JBCNOLICENSE
+else
+    unpacked=/tmp/tafc
+    mkdir -p "$unpacked"
+    tar -xzf /input/tafc.tar.gz -C "$unpacked"
+    release=
+    for candidate in "$unpacked" "$unpacked"/*/; do
+        if [ -x "$candidate/bin/jbccom" ] && [ -x "$candidate/bin/jcompile" ]; then
+            release=${candidate%/}
+        fi
+    done
+    if [ -z "$release" ]; then
+        echo 'No TAFC installation with bin/jbccom and bin/jcompile in the archive' >&2
+        exit 1
     fi
-done
-if [ -z "$release" ]; then
-    echo 'No TAFC installation with bin/jbccom and bin/jcompile in the archive' >&2
-    exit 1
+    # Generated C refers to /opt/TAFC.
+    ln -sfn "$release" /opt/TAFC
 fi
-
-# Generated C refers to /opt/TAFC.
-ln -sfn "$release" /opt/TAFC
 export JBCRELEASEDIR=$release
 export JBCGLOBALDIR=$release
 export JBCOBJECTLIST=$release/lib
@@ -36,12 +44,15 @@ mkdir -p "$HOME"
 compat=/tmp/compat
 mkdir -p "$compat"
 # libTAFCjcf.so (CREATE-FILE, COUNT, LIST and other jBASE commands) links
-# libssl.so.10 only for remote sockets; a stub library lets it load.
-printf '%s\n' 'void abort(void);' \
-    'int SSL_get_error(void) { abort(); return 0; }' \
-    'int SSL_clear(void) { abort(); return 0; }' \
-    'int SSL_shutdown(void) { abort(); return 0; }' > "$compat/ssl.c"
-cc -shared -fPIC -Wl,-soname,libssl.so.10 -o "$compat/libssl.so.10" "$compat/ssl.c"
+# libssl.so.10 only for remote sockets; without the real one (tafc-106034
+# has it), a stub library lets it load.
+if [ ! -e /usr/local/lib/libssl.so.10 ]; then
+    printf '%s\n' 'void abort(void);' \
+        'int SSL_get_error(void) { abort(); return 0; }' \
+        'int SSL_clear(void) { abort(); return 0; }' \
+        'int SSL_shutdown(void) { abort(); return 0; }' > "$compat/ssl.c"
+    cc -shared -fPIC -Wl,-soname,libssl.so.10 -o "$compat/libssl.so.10" "$compat/ssl.c"
+fi
 # jcompile links with plain cc; generated C needs sys/types.h first.
 printf '%s\n' '#!/bin/sh' 'exec /usr/bin/cc -include sys/types.h -no-pie "$@"' > "$compat/cc"
 chmod +x "$compat/cc"

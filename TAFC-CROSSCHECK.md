@@ -14,7 +14,14 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
 
 ## Reference runtime
 
-- Tarball: `../jbc-internals/TAFC_PB201214_LINUX_ELF_AS6_106034-unbound.tar.gz`,
+- Image: `tafc-106034:latest`, which `../jbc-internals/docker-106034`
+  builds with `TAFC_PB201214_LINUX_ELF_AS6_106034.tar.gz` baked in at
+  `/opt/TAFC` and a licence from `jnolicense5`. `crosscheck.py` uses it by
+  default and builds it with `build-tafc-106034.sh` if it is missing. On
+  2026-11-30 all 123 recorded probes gave the same bytes on it as on the
+  runner below; a one-probe run takes about 1.8 s against 3 s, as nothing
+  is unpacked.
+- Older runner, with `crosscheck.py --tarball[=PATH]`. Tarball: `../jbc-internals/TAFC_PB201214_LINUX_ELF_AS6_106034-unbound.tar.gz`,
   which runs without the licensed-user limit.
 - Docker: `../jbc-internals/docker/` holds the `Dockerfile` and the
   `tafc-docker-run.sh` runner (image `jbc-internals-tafc-runner:local`;
@@ -57,7 +64,8 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
 ## 0. Harness in the repository
 
 - [x] `tools/tafc_crosscheck/container.sh` runs inside the
-      jbc-internals image. It unpacks the tarball once, adds the stub
+      jbc-internals image. It uses the TAFC baked into `tafc-106034`, or
+      unpacks the tarball once in the older runner, adds the stub
       `libssl`, `ksh` and the include path, gives each program its own
       `JEDIFILEPATH`, and retries a program that fails during jBASE
       start-up. `tools/tafc_crosscheck/crosscheck.py` mounts the probes
