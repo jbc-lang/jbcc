@@ -405,6 +405,19 @@ static void limit_places(struct decimal *n, int precision)
     if (!n->places && !n->digits) n->sign = 0;
 }
 
+/* The integer a position, count or code takes from a number: TAFC PB201214
+   rounds it to the PRECISION in force and then truncates, so under
+   PRECISION 0 S[1.5] is S[2] and STR('x', 1.5) is xx (tests/tafc/
+   precision-integers.b). */
+static int64_t whole_number(struct decimal n)
+{
+    limit_places(&n, jbc_precision < 0 ? 4 : jbc_precision);
+    if (n.digits > 18) return n.sign < 0 ? INT64_MIN : INT64_MAX;
+    int64_t value = 0;
+    for (size_t i = 0; i < n.digits; ++i) value = value * 10 + (n.whole[i] - '0');
+    return n.sign * value;
+}
+
 /* Leading and trailing spaces and tabs around a number are skipped. */
 static const char *trim_blanks(const char *text)
 {
@@ -1142,8 +1155,11 @@ static const char *sum_elements(const char *source, unsigned level, const char *
         *p = '\0';
         if (*item) empty = 0;
         struct decimal n;
-        if (parse_decimal(item, &n))
-            total = add_sum_item(total, item, n, file, line, column);
+        /* Under prime blanks round a number are skipped: SUM(' 12 ') is 12
+           (tests/tafc/fuzz-batch-1.b). */
+        const char *number = jbc_emulation_prime ? trim_blanks(item) : item;
+        if (parse_decimal(number, &n))
+            total = add_sum_item(total, number, n, file, line, column);
         if (!mark || mark > level) {
             unsigned bound = mark ? mark : previous;
             if (empty && bound > level + 1) {
@@ -1871,10 +1887,7 @@ static int64_t index_value(const char *text)
     struct decimal n;
     text = trim_blanks(text);
     if (!*text || !parse_decimal(text, &n)) return 0;
-    if (n.digits > 18) return n.sign < 0 ? INT64_MIN : INT64_MAX;
-    int64_t value = 0;
-    for (size_t i = 0; i < n.digits; ++i) value = value * 10 + (n.whole[i] - '0');
-    return n.sign * value;
+    return whole_number(n);
 }
 
 const char *jbc_array(const char *s, const char **indices, int count, const char *replacement)
@@ -1911,12 +1924,14 @@ const char *jbc_array(const char *s, const char **indices, int count, const char
 const char *jbc_extract(const char *text, const char **indices, int count,
                         const char *file, int line, int column)
 {
+    (void)file, (void)line, (void)column;
     int depth = 1;
     int64_t index[3];
     for (int i = 0; i < count; ++i) {
         struct decimal number;
-        if (!parse_decimal(indices[i], &number))
-            numeric_error(file, line, column, "EXTRACT requires numeric indices");
+        /* Text as a position selects nothing (TAFC PB201214,
+           tests/tafc/fuzz-batch-1.b). */
+        if (!parse_decimal(trim_blanks(indices[i]), &number)) return "";
         /* A 0 after the field selects the element before it, whatever
            follows: EXTRACT(R, 2, 0, 1) is R<2> (TAFC PB201214,
            tests/tafc/zero-positions.b). */
@@ -3096,6 +3111,10 @@ const char *jbc_mod(const char *left, const char *right, const char *operand_err
     (void)operand_error, (void)file, (void)line, (void)column;
     if (!parse_decimal(left, &a)) parse_decimal(left = "0", &a);
     if (!parse_decimal(right, &b)) parse_decimal(right = "0", &b);
+    /* Operands round to the PRECISION first: under PRECISION 0 MOD(7, 2.5)
+       is MOD(7, 3) (tests/tafc/precision-integers.b). */
+    limit_places(&a, jbc_precision < 0 ? 4 : jbc_precision);
+    limit_places(&b, jbc_precision < 0 ? 4 : jbc_precision);
     if (!b.sign) return left;
     if (!a.sign) return "0";
 
@@ -3183,7 +3202,9 @@ static const char *array_extreme(const char *source, int maximum)
         ++elements;
         const char *value = *item ? item : "0";
         struct decimal n;
-        if (parse_decimal(value, &n)) {
+        /* Under prime a number with blanks round it counts, and comes back
+           as written: MINIMUM(' 12 ') is ' 12 ' (tests/tafc/fuzz-batch-1.b). */
+        if (parse_decimal(jbc_emulation_prime ? trim_blanks(value) : value, &n)) {
             int cmp = selected ? compare_decimals(n, best, jbc_precision) : 0;
             if (!selected || (maximum ? cmp > 0 : cmp < 0)) {
                 best = n;
@@ -3255,6 +3276,9 @@ static const char *negative_value(const char *value, const char *name,
 
 const char *jbc_neg(const char *value, const char *file, int line, int column)
 {
+    /* A dynamic array is multiplied by -1, as unary minus does: NEG(5:@FM:7)
+       is -5]0 (TAFC PB201214, tests/tafc/fuzz-batch-1.b). */
+    if (jbc_has_marks(value)) return jbc_operator('*', value, "-1", file, line, column);
     return negative_value(value, "NEG", file, line, column);
 }
 
@@ -3395,7 +3419,9 @@ static const char *convert_case(const char *text, char kind)
         int upper = kind == 'U' || (kind == 'T' && !in_word);
         if (upper && c >= 'a' && c <= 'z') c = (unsigned char)(c - 32);
         else if (!upper && c >= 'A' && c <= 'Z') c = (unsigned char)(c + 32);
-        in_word = ascii_alpha(c);
+        /* MCT starts a word after a space only: a.b.c is A.b.c and
+           world-wide World-wide (TAFC PB201214, tests/tafc/fuzz-batch-1.b). */
+        in_word = kind == 'T' ? c != ' ' : ascii_alpha(c);
         out[i] = (char)c;
     }
     out[n] = '\0';
@@ -3833,6 +3859,9 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
         if (!width && !*p) return text;
         if (!width) goto unsupported;
     }
+    /* A width of 0 leaves the value: FMT('abc', '0R') is abc
+       (tests/tafc/fuzz-batch-1.b). */
+    if (wrap && !width && !*p) return text;
     if (*p || (wrap && !width)) goto unsupported;
     if (width == SIZE_MAX) numeric_error(file, line, column, "FMT width too large");
     struct decimal n;
@@ -6002,13 +6031,15 @@ static const char *convert_array(const char *source, const char *mask, int input
 
 const char *jbc_iconvs(const char *source, const char *mask, const char *file, int line, int column)
 {
-    if (!*mask) numeric_error(file, line, column, "ICONVS requires a conversion mask");
+    /* An empty mask returns the value, as ICONV does (TAFC PB201214,
+       tests/tafc/fuzz-batch-1.b). */
+    if (!*mask) return source;
     return convert_array(source, mask, 1, file, line, column);
 }
 
 const char *jbc_oconvs(const char *source, const char *mask, const char *file, int line, int column)
 {
-    if (!*mask) numeric_error(file, line, column, "OCONVS requires a conversion mask");
+    if (!*mask) return source;
     return convert_array(source, mask, 0, file, line, column);
 }
 
@@ -6194,8 +6225,9 @@ static const char *array_sign(const char *source, int absolute, const char *file
         else if (*item && absolute) {
             /* A text element stays as it is (TAFC PB201214). */
             struct decimal n;
-            value = parse_decimal(item, &n)
-                ? absolute_value(item, "ABSS requires numeric elements", file, line, column) : item;
+            const char *number = jbc_emulation_prime ? trim_blanks(item) : item;
+            value = parse_decimal(number, &n)
+                ? absolute_value(number, "ABSS requires numeric elements", file, line, column) : item;
         }
         else if (*item)
             value = negative_value(item, "NEGS", file, line, column);
@@ -7370,7 +7402,9 @@ const char *jbc_char(const char *value, const char *file, int line, int column)
     else if (!parse_decimal(value, &n))
         numeric_error(file, line, column, "CHAR requires a number");
     /* The integer part modulo 256, as TAFC PB201214 gives it: CHAR(300) is
-       ',' and CHAR(-1) is byte 255 (tests/tafc/char-bytes.b). */
+       ',' and CHAR(-1) is byte 255 (tests/tafc/char-bytes.b), after
+       rounding to the PRECISION (tests/tafc/precision-integers.b). */
+    limit_places(&n, jbc_precision < 0 ? 4 : jbc_precision);
     unsigned int code = 0;
     for (size_t i = 0; i < n.digits; ++i)
         code = (code * 10 + (unsigned int)(n.whole[i] - '0')) % 256;
@@ -7397,8 +7431,9 @@ static int64_t truncated(const char *value, const char *file, int line, int colu
        aa (TAFC PB201214, tests/tafc/functions-t24.b). */
     value = numeric_operand(value, file, line, column);
     if (!parse_decimal(value, &n)) return 0;
-    if (!n.digits) return 0;
-    return integer(value, file, line, column);
+    /* Nineteen digits and more are read exactly, up to the 64-bit range. */
+    if (n.digits > 18) return integer(value, file, line, column);
+    return whole_number(n);
 }
 
 void jbc_exit(const char *value, const char *file, int line, int column)
@@ -7521,7 +7556,9 @@ const char *jbc_int(const char *value, const char *file, int line, int column)
         memcpy(out, value, n);
         return finish_bytes(out, n);
     }
-    int64_t n = truncated(value, file, line, column);
+    /* INT truncates the number as written: under PRECISION 0 INT(1.5) is
+       still 1 (tests/tafc/precision-integers.b). */
+    int64_t n = integer(numeric_operand(value, file, line, column), file, line, column);
     char *out = allocate(20);
     snprintf(out, 21, "%" PRId64, n);
     return out;
@@ -7604,16 +7641,11 @@ const char *jbc_dtx(const char *value, const char *file, int line, int column)
 
 const char *jbc_xtd(const char *value)
 {
-    uint32_t bits = 0;
-    for (; *value; ++value) {
-        unsigned digit;
-        if (*value >= '0' && *value <= '9') digit = *value - '0';
-        else if (*value >= 'A' && *value <= 'F') digit = *value - 'A' + 10;
-        else if (*value >= 'a' && *value <= 'f') digit = *value - 'a' + 10;
-        else break;
-        bits = (uint32_t)(UINT64_C(16) * bits + digit);
-    }
-    return signed_word_value(bits);
+    /* The leading hexadecimal number as C reads it, sign and all, in 32
+       bits: +3 is 3, -2.5 is -2, and past the range -1 (TAFC PB201214,
+       tests/tafc/fuzz-batch-1.b). */
+    unsigned long long digits = strtoull(value, NULL, 16);
+    return signed_word_value((uint32_t)digits);
 }
 
 const char *jbc_str(const char *text, const char *count, const char *file, int line, int column)
@@ -7736,6 +7768,12 @@ const char *jbc_substring(const char *text, const char *start, const char *lengt
        T[10,2] = 'XY' gives abcdef followed by three blanks and XY. */
     size_t pad = 0;
     if (start && count < 0) take = n - offset;
+    /* Read, a length of -k stops k - 1 characters short of the end:
+       ABCDEFGH[3,-2] is CDEFG (tests/tafc/substring-lengths.b). */
+    if (start && count < -1 && !replacement) {
+        uint64_t short_by = (uint64_t)(-(count + 1));
+        take = short_by >= take ? 0 : take - (size_t)short_by;
+    }
     if (start && replacement && first == 0) take = 0;
     if (start && replacement && first > 0 && (uint64_t)(first - 1) > n) {
         if ((uint64_t)(first - 1) - n > SIZE_MAX / 2) fail("substring result too large");

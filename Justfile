@@ -110,6 +110,10 @@ tafc-headers extract="../jbc-extract":
 tafc-guide *args:
     python3 tools/tafc_crosscheck/crosscheck.py "$@" guide
 
+# Random differential testing against TAFC: generated expressions, run in both (tools/tafc_crosscheck/fuzz.py).
+tafc-fuzz *args:
+    python3 tools/tafc_crosscheck/fuzz.py "$@"
+
 # Run probe files or directories through jbcc and TAFC side by side (--record saves TAFC stdout).
 tafc-probe +args:
     python3 tools/tafc_crosscheck/crosscheck.py probe "$@"

@@ -58,18 +58,13 @@ def test_delete_function_takes_text_index_as_zero(compiler):
     assert (run.returncode, run.stdout) == (0, b'a\n')
 
 
-def test_extract_rejects_nonnumeric_index(compiler):
+def test_extract_text_index_selects_nothing(compiler):
+    # TAFC PB201214 gives '' (tests/tafc/fuzz-batch-1.b).
     source = (
         ROOT / 'tests/programs/array-diagnostics/extract-nonnumeric-index.b'
     )
     run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'extract-rejects-nonnumeric-index.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
+    assert (run.returncode, run.stdout) == (0, b'\n')
 
 
 def test_del_diagnostics(compiler, subtests):
@@ -183,28 +178,11 @@ def test_unique_key_returns_distinct_uuid_strings(compiler):
         )
 
 
-def test_iconvs_empty_mask_diagnostic(compiler):
-    source = ROOT / 'tests/programs/iconvs-empty-mask.b'
-    result = compiler.run_native(source)
-    assert result.returncode != 0
-    assert (
-        expected_text(
-            'iconvs-empty-mask-diagnostic.stderr', source=source
-        ).encode()
-        in result.stderr
-    )
-
-
-def test_oconvs_empty_mask_diagnostic(compiler):
-    source = ROOT / 'tests/programs/oconvs-empty-mask.b'
-    result = compiler.run_native(source)
-    assert result.returncode != 0
-    assert (
-        expected_text(
-            'oconvs-empty-mask-diagnostic.stderr', source=source
-        ).encode()
-        in result.stderr
-    )
+def test_iconvs_and_oconvs_empty_mask_return_the_value(compiler):
+    # As ICONV and OCONV do (TAFC PB201214, tests/tafc/fuzz-batch-1.b).
+    for name in ('iconvs-empty-mask.b', 'oconvs-empty-mask.b'):
+        result = compiler.run_native(ROOT / 'tests/programs' / name)
+        assert (result.returncode, result.stdout) == (0, b'\n')
 
 
 def test_oconv_date_past_9999_keeps_four_year_digits(compiler):

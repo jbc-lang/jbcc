@@ -52,8 +52,26 @@ by uses 99.5% or more in each table. The largest gaps: PRINTER (393
 uses), GO (172), the tape statements, TRANSTART/TRANSEND/TRANSABORT,
 ITYPE, INDICES, ASCII and EBCDIC, the MB and ML codes and `FMT D`.
 
+## Random differential testing
+
+`just tafc-fuzz --seed N --programs 200` (tools/tafc_crosscheck/fuzz.py)
+generates programs of random expressions, the builtins and operators T24
+uses put to awkward values ('', numbers held as text, signs, blanks,
+1E3, numbers past 64 bits, marks), and runs them in TAFC and jbcc in one
+batch. Every expression, and every expression inside it, prints on its
+own line, so a difference is reported at the innermost expression where
+it starts. It leaves out the clock, RND, I/O and side effects (TAFC
+evaluates operands right to left); KNOWN in the script lists differences
+kept on purpose, such as text where TAFC reads a stale number. The report
+is `.cache/tafc/fuzz/report.txt`; the same seed gives the same programs.
+
+On 2026-11-30 the first runs found 5.9% of about 3,500 expressions
+different; after batch 23, 2.7% on a fresh seed.
+
 ## Where a batch comes from
 
+- The random differential tester (batch 23 on): its report groups the
+  differences by function, and each group becomes a probe.
 - Corpus usage (step 1 above): the area the T24 releases use most and the
   probes test least. R12 first, then R07, R10 and R13, whose counts
   (sections below) found what R12 did not use.
@@ -487,6 +505,28 @@ order of T24 use.
     its `STATUS()` depends on the code and the value (`OCONV('qwerty',
     'qwerty')` is 0, `OCONV('x', 'qwerty')` 1), some letters print
     correlative parser messages, and MCD of text gives garbage.
+
+- [x] 23. The first findings of the random differential tester.
+      `fuzz-batch-1.b`, `precision-integers.b`, `substring-lengths.b`.
+  - Fixed: a number used as a position, count or code is rounded to the
+    PRECISION and then truncated (under PRECISION 0, S[1.5] is S[2] and
+    STR('x', 1.5) is xx; INT still truncates); CHAR and MOD round their
+    operands the same way; a substring length of -k stops k - 1
+    characters short of the end; NEG of a dynamic array multiplies by -1;
+    MCT starts words after spaces only; a FMT width of 0 leaves the value;
+    EXTRACT with a text position gives ''; ICONVS and OCONVS with an empty
+    mask return the value; SUM, MINIMUM, MAXIMUM and ABSS read numbers
+    with blanks round them under prime; XTD reads a signed leading hex
+    number in 32 bits.
+  - Kept: text where a number is expected as a substring position, STR
+    count or CHAR code: TAFC reads a stale number, which changes from run
+    to run.
+  - Open (next batches): REPLACE, INSERT and DELETE with 0 and past-end
+    positions; FOLD of arrays; MOD and REM with a zero or empty divisor;
+    division by a zero held as text (TAFC gives 0.0inf); SDIV and DIVS by
+    text (0.0nan); CONVERT with repeated characters; INT of text that
+    looks like a number ('007', '+3'); OCONV DW of a blank; FMTS with a
+    thousands separator in the value; EQS of -0 and ''.
 
 ## Next
 

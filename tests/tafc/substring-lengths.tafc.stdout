@@ -1,0 +1,21 @@
+[0.4] |ABC|
+[0.5] |ABC|
+[0.6] |ABC|
+[1.4] H|ABC|B
+[1.5] H|ABC|B
+[1.6] H|ABC|B
+[2.5] GH|BCD|BC
+[3.5] FGH|CDE|BCD
+[-0.5] |ABC|
+[-1.5] |H|BCDEFGH
+Unknown conversion code.
+H|ABC|B
+Unknown conversion code.
+GH|BCD|BC
+len -1 CDEFGH|ABCDEFGH|GH
+len -2 CDEFG|ABCDEFG|G
+len -3 CDEF|ABCDEF|
+len -0.5 ||
+len -1.5 CDEFGH|ABCDEFGH|GH
+len 0 ||
+|FG|ABC|
