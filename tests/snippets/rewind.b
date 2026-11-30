@@ -13,3 +13,4 @@ REWIND THEN CRT 'unexpected success'
 CRT SYSTEM(0):':':STATUS()
 REWIND = 'variable'
 CRT REWIND
+* jbcc-options: --keyword-names

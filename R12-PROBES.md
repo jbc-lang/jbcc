@@ -343,6 +343,22 @@ order of T24 use.
     candidates were pure DEFFUN functions in R19 (`CHARX(13) : CHARX(10)`,
     SEQX), which give the same result in any order. T24 puts such calls in
     statements of their own, so jbcc keeps left to right.
+- [x] 16. jbccom's reserved words. jbcc accepted 29 snippets TAFC's
+      compiler rejects; 15 of them used a keyword as a name, which jbcc
+      allowed when an assignment followed. jbccom's lexer (jbc_lexer.l,
+      `key_lookup`, in ../jbc-extract) returns a keyword for every word in
+      its table, whatever follows, and TAFC rejects even `DATE = 5`. Only
+      one unit of R07, R10, R12 and R13 (about 70,000) used one, EBS.TESTING
+      (`ALL = 'N'`), which TAFC rejects too. Fixed: the 453 words are not
+      names, `--keyword-names` keeps the leniency for R19 and the unit
+      tests. That exposed a real gap: jbccom's `resultant ':'` lets a colon
+      end any expression, so `EXECUTE 'CATALOG ':F: PASSLIST L` passes L;
+      jbcc had read PASSLIST as a variable. `trailing-colon.b`. jbcc's
+      tests that check the leniency keep it with
+      `* jbcc-options: --keyword-names`.
+      Next: the other jbccom checks jbcc lacks: constant division by zero,
+      SELECT of a literal, `@COMPANYNO` and `@SYS.BELL`, and a few
+      statement forms.
 
 ## Next
 

@@ -5,13 +5,22 @@
 ### Behaviour changes
 
 Programs that ran before and now give other results, each to match TAFC
-PB201214 as its recorded probe shows (R12-PROBES.md batch 15):
+PB201214 as its recorded probe shows (R12-PROBES.md batches 15 and 16):
 
 - `RND(0)` and `RND('')` give 0, and a negative bound is taken by its
   magnitude; jbcc stopped. SYSTEM(1036) is the blocked lock count and a
   second 0 (`0^0`), SYSTEM(41) is the release and SYSTEM(1013) has TAFC's
   four memory figures, as zeros; jbcc stopped on 41 and 1013
   (`tests/tafc/system-clock-t24.b`).
+- A word jbccom reserves (453, such as KEY, DATE, PROGRAM or ALL) is no
+  longer a variable, matrix or parameter name, as in TAFC's jbccom;
+  `--keyword-names` keeps the old leniency, which R19's TAFJ code needs.
+  One unit of R07, R12 and R13 relied on it, `EBS.TESTING` with
+  `ALL = 'N'`, which TAFC rejects too.
+- A colon at the end of an expression ends it before a reserved word, as
+  in jbccom's grammar: `EXECUTE 'X': PASSLIST L` passes the list L; jbcc
+  read PASSLIST as a variable and dropped the clause (T24 EB.COMPILE;
+  `tests/tafc/trailing-colon.b`).
 
 ## 0.11.0 (2026-11-30)
 

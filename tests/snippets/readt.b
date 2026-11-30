@@ -13,3 +13,4 @@ READT Fresh ON '09' THEN CRT 'unexpected success'
 CRT '[':Fresh:'] ':SYSTEM(0):':':STATUS()
 READT = 'variable'
 CRT READT
+* jbcc-options: --keyword-names

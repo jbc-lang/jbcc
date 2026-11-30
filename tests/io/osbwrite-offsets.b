@@ -14,3 +14,4 @@ OSBWRITE '' TO F AT 4
 OSBREAD B FROM F LENGTH 2
 CRT B
 OSCLOSE F
+* jbcc-options: --keyword-names

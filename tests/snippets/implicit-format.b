@@ -23,3 +23,4 @@ LOCATE 'x' IN 'x' BY 'AL' SETTING P THEN CRT P
 FOR I = 1 TO 2
   CRT I
 NEXT I
+* jbcc-options: --keyword-names

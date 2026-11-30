@@ -17,3 +17,4 @@ CHANGE @FM TO ' / ' IN Row(2)
 PRINT Row(2)
 CHANGE = 'abc'
 PRINT CHANGE(CHANGE,'b','B')
+* jbcc-options: --keyword-names

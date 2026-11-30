@@ -1,7 +1,7 @@
 import subprocess
 
 import pytest
-from compiler_support import CLI, ROOT, expected_bytes, expected_text
+from compiler_support import header_options, CLI, ROOT, expected_bytes, expected_text
 
 
 @pytest.mark.parametrize(
@@ -550,7 +550,9 @@ def test_diagnostics_preserve_existing_output(
     )
     compiler.c.write_text('previous output')
     run = subprocess.run(
-        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], capture_output=True, text=True
+        [CLI, *header_options([source]), '--reject-unassigned-reads', source, '-o', compiler.c],
+        capture_output=True,
+        text=True,
     )
     assert run.returncode != 0
     assert str(source) + location in run.stderr
@@ -1009,3 +1011,31 @@ def test_checksum_argument_diagnostics(compiler, subtests):
     run = compiler.run_native(source)
     # Byte 0 counts as a byte, as in TAFC (tests/tafc/nul-core.b).
     assert (run.returncode, run.stdout, run.stderr) == (0, b'66\n', b'')
+
+
+@pytest.mark.parametrize(
+    'source',
+    [
+        'DATE = 5\n',
+        'KEY<1> = 2\n',
+        'DIM ABS(2)\n',
+        'SUBROUTINE S(COUNT)\nRETURN\n',
+        'COMMON /B/ PROGRAM\n',
+    ],
+)
+def test_reserved_words_are_not_names(compiler, source):
+    # jbccom's lexer returns a keyword for every reserved word, so TAFC
+    # PB201214 rejects one as a name: "syntax error near RESERVED WORD".
+    path = compiler.work / 'reserved.b'
+    path.write_text(source)
+    run = subprocess.run(
+        [CLI, path, '-o', compiler.c], capture_output=True, text=True
+    )
+    assert run.returncode != 0
+    assert 'is a reserved word and cannot be a name' in run.stderr
+    lenient = subprocess.run(
+        [CLI, '--keyword-names', path, '-o', compiler.c],
+        capture_output=True,
+        text=True,
+    )
+    assert 'reserved word' not in lenient.stderr

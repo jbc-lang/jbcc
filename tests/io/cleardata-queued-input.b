@@ -8,3 +8,4 @@ DATA 'fresh'
 INPUT FromData
 CLEARDATA = 'variable'
 CRT First:':':FromPipe:':':FromData:':':CLEARDATA
+* jbcc-options: --keyword-names

@@ -10,3 +10,4 @@ WEOF THEN CRT 'unexpected success'
 CRT SYSTEM(0):':':STATUS()
 WEOF = 'variable'
 CRT WEOF
+* jbcc-options: --keyword-names

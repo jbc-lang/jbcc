@@ -15,3 +15,4 @@ PROGRAM = 1
 PROGRAM ++
 CRT PROGRAM
 CRT 4 - -2
+* jbcc-options: --keyword-names

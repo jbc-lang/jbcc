@@ -217,7 +217,7 @@ def test_ttyset_round_trip_and_validation(compiler, request):
 def test_cleardata_discards_the_queue_and_preserves_standard_input(compiler):
     source = ROOT / 'tests/io/cleardata-queued-input.b'
     binary = compiler.work / 'cleardata'
-    subprocess.run([CLI, source, '-o', compiler.c], check=True)
+    subprocess.run([CLI, '--keyword-names', source, '-o', compiler.c], check=True)
     subprocess.run(
         [
             'cc',

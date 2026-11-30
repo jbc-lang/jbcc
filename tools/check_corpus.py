@@ -643,6 +643,9 @@ def check(
             builtin_includes=False,
             stub_void_results=stub_void_results,
             relax_access=relax_access,
+            # R19, written for TAFJ, may use a word jbccom reserves as a name;
+            # the pre-component corpora follow jbccom.
+            keyword_names=component_members is not None,
             next_warning=count_next_warning if quiet_next_warnings else None,
             api_call=record_calls(calls) if collect_apis else None,
         )
@@ -1263,7 +1266,13 @@ def main():
             calls = []
             name = str(path.relative_to(ROOT))
             try:
-                COMPILER.compile_unit(path, [], api_call=record_calls(calls))
+                COMPILER.compile_unit(
+                    path,
+                    [],
+                    api_call=record_calls(calls),
+                    # A snippet that tests TAFJ's keyword names says so.
+                    keyword_names=b"--keyword-names" in path.read_bytes(),
+                )
             except (COMPILER.Diagnostic, UnicodeError, OSError) as error:
                 coverage.fixture_scan_failures.append(
                     {"file": name, "diagnostic": str(error)}

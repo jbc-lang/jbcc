@@ -9,3 +9,4 @@ CRT 2 < 3 > 0, 2 < 3 >= 0, 2 < 3 AND 4 > 1
 LOCATE R <1,2,1> IN R <1> SETTING POS THEN CRT POS
 CRT K <1> + 3
 CRT R <1,2>
+* jbcc-options: --keyword-names
