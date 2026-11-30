@@ -8,8 +8,8 @@ CRT OCONV( ORS(A, B), 'MCP')
 A = 3 :@VM: 7
 B = 2: @SM: 7 :@VM: 4
 CRT OCONV( MODS(A, B), 'MCP' )
-* Null elements: ANDS and ORS give null for a pair of nulls, ORS gives
-* true beside a true value, and MODS gives null and 0 for a zero divisor.
+* Null elements, as TAFC PB201214 has them: ANDS and ORS take '' as
+* false, MODS takes it as 0 and gives the dividend for a zero divisor.
 CRT OCONV( ANDS('' :@VM: '' :@VM: 0, '' :@VM: 0 :@VM: ''), 'MCP' )
 CRT OCONV( ORS('' :@VM: '' :@VM: '', '' :@VM: 0 :@VM: 5), 'MCP' )
 CRT OCONV( MODS('' :@VM: 5 :@VM: -7, 3 :@VM: 0 :@VM: 3), 'MCP' )

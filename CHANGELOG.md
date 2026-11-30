@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Behaviour changes
+
+Programs that ran before and now give other results, each to match TAFC
+PB201214 as its recorded probe shows (R12-PROBES.md batch 6):
+
+- REUSE works on dynamic arrays: a REUSE side that runs out of elements at
+  any level repeats its last one, and an empty element of it takes the
+  last nonempty one; it worked on single values only.
+- EQS, NES, LTS, LES, GTS and GES compare every pair, with a missing or
+  empty element as `''`; a pair with an empty element gave `''`.
+- ANDS and ORS take an empty element as false; MODS takes it as 0 and
+  gives the dividend for a zero divisor.
+- Under prime, ADDS, SUBS, MULS and DIVS take text as 0 and a zero divisor
+  as 0 without a warning.
+- FIND and FINDSTR never find an empty target, match a target with marks
+  across elements, and FINDSTR counts each match in an element, overlapping
+  ones too; FIND takes an occurrence below 1 as 1.
+
 ## 0.9.0 (2026-11-30)
 
 ### Behaviour changes

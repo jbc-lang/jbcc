@@ -2434,12 +2434,18 @@ const char *jbc_compare_strings(const char *left, const char *right, const char 
     return order > 0 ? "1" : "0";
 }
 
-static int contains_bytes(const char *element, size_t bytes, const char *needle, size_t length)
+/* TAFC PB201214 matches FIND and FINDSTR against the rest of the array, so
+   a target with marks spans elements: FIND starts it at an element and ends
+   it at a mark, FINDSTR starts it inside one and counts each start as an
+   occurrence, overlapping ones too (tests/tafc/find-t24.b). */
+static int64_t find_matches(int substring, const char *element, size_t bytes, const char *needle, size_t length)
 {
-    if (length > bytes) return 0;
-    for (size_t i = 0; i <= bytes - length; ++i)
-        if (memcmp(element + i, needle, length) == 0) return 1;
-    return 0;
+    if (!substring)
+        return strncmp(element, needle, length) == 0 && (element[length] == '\0' || strchr("\376\375\374", element[length]));
+    int64_t found = 0;
+    for (size_t i = 0; i < bytes; ++i)
+        if (strncmp(element + i, needle, length) == 0) ++found;
+    return found;
 }
 
 int jbc_find(int substring, const char *needle, const char *source, const char *occurrence,
@@ -2449,22 +2455,28 @@ int jbc_find(int substring, const char *needle, const char *source, const char *
     (void)file;
     (void)line;
     (void)column;
-    /* TAFC PB201214 finds nothing for an occurrence of '', 0 or text that
-       is not a number (tests/tafc/text-operands.b); a fraction truncates. */
+    /* TAFC PB201214: FINDSTR finds nothing for an occurrence of '', 0 or
+       text that is not a number (tests/tafc/text-operands.b), FIND takes it
+       as 1, a fraction truncates, and an empty target is never found
+       (tests/tafc/find-t24.b). */
     int64_t remaining = index_value(occurrence);
-    if (remaining < 1) return 0;
+    if (remaining < 1) {
+        if (substring) return 0;
+        remaining = 1;
+    }
     size_t f = 1, v = 1, s = 1;
     size_t length = strlen(needle);
+    if (!length) return 0;
     for (;;) {
         size_t bytes = strcspn(source, "\376\375\374");
-        int matched = substring ? contains_bytes(source, bytes, needle, length)
-                                : bytes == length && memcmp(source, needle, bytes) == 0;
-        if (matched && --remaining == 0) {
+        int64_t matched = find_matches(substring, source, bytes, needle, length);
+        if (matched >= remaining) {
             assign_value(field, size_value(f));
             if (value) assign_value(value, size_value(v));
             if (subvalue) assign_value(subvalue, size_value(s));
             return 1;
         }
+        remaining -= matched;
         switch ((unsigned char)source[bytes]) {
             case 254: ++f; v = 1; s = 1; break;
             case 253: ++v; s = 1; break;
@@ -5452,17 +5464,19 @@ const char *jbc_field_replace(const char *s, const char *separator, const char *
     return finish_bytes(out, kept + padding + added);
 }
 
-/* REUSE of a dynamic array has no effect: its elements pair as usual
-   (TAFC PB201214: ADDS(REUSE(1:@VM:2), 3) is 4]2). */
 const char *jbc_reuse_scalar(const char *value, const char *message, const char *file, int line, int column)
 {
     (void)message, (void)file, (void)line, (void)column;
     return value;
 }
 
+/* A REUSE side that runs out of siblings repeats its last element, and an
+   empty element of it takes the last nonempty one, at every level (TAFC
+   PB201214: ADDS(REUSE(5:@VM:''), 1:@VM:1:@VM:1) is 6]6]6, and
+   ADDS(REUSE(1:@VM:2), 3) is 4]2; tests/tafc/multivalue-functions.b). */
 struct array_cursor {
-    const char *item, *end;
-    size_t length;
+    const char *item, *end, *next, *last;
+    size_t length, last_length;
     unsigned mark;
     int present;
     int reuse;
@@ -5476,29 +5490,43 @@ static int array_mark(char c)
 
 static void read_array_item(struct array_cursor *cursor, const char *item)
 {
-    cursor->item = item;
     size_t length = 0;
     while (item + length < cursor->end && !array_mark(item[length])) ++length;
-    cursor->length = length;
     cursor->mark = item + length < cursor->end ? (unsigned char)item[length] : 256;
+    cursor->next = item + length + 1;
+    if (cursor->reuse && !length && cursor->last) {
+        cursor->item = cursor->last;
+        cursor->length = cursor->last_length;
+        return;
+    }
+    cursor->item = item;
+    cursor->length = length;
+    if (length) {
+        cursor->last = item;
+        cursor->last_length = length;
+    }
 }
 
 static struct array_cursor array_cursor(const char *text, int reuse, int present)
 {
     struct array_cursor cursor = {0};
     cursor.present = present;
+    cursor.reuse = reuse;
     cursor.end = text + jbc_size(text);
     read_array_item(&cursor, text);
-    cursor.reuse = reuse && cursor.mark == 256;
     return cursor;
 }
 
-/* The higher-level mark waits while the other side visits its siblings. */
+/* The higher-level mark waits while the other side visits its siblings;
+   a REUSE side keeps its element meanwhile. */
 static void advance_array_item(struct array_cursor *cursor, unsigned mark)
 {
-    if (cursor->reuse) return;
-    cursor->present = cursor->mark == mark;
-    if (cursor->present) read_array_item(cursor, cursor->item + cursor->length + 1);
+    if (cursor->mark == mark) {
+        cursor->present = 1;
+        read_array_item(cursor, cursor->next);
+    } else if (!cursor->reuse) {
+        cursor->present = 0;
+    }
 }
 
 /* Run once to size the result, then again to fill it. A side that reaches
@@ -5761,9 +5789,10 @@ static const char *prime_element(const char *item, const char *file, int line, i
     struct decimal n;
     const char *value = trim_blanks(item);
     if (!*value) return "0";
-    if (parse_decimal(value, &n)) return value;
-    fprintf(stderr, "%s:%d:%d: warning: Non-numeric value -- ZERO USED\n", file, line, column);
-    return "0";
+    (void)file, (void)line, (void)column;
+    /* TAFC PB201214 takes text as 0 without a warning here
+       (tests/tafc/multivalue-functions.b). */
+    return parse_decimal(value, &n) ? value : "0";
 }
 
 static const char *array_arithmetic(char op, int warn_on_zero_divisor, const char *left, const char *right,
@@ -5787,7 +5816,10 @@ static const char *array_arithmetic(char op, int warn_on_zero_divisor, const cha
                warns and is 0 (TAFC PB201214, tests/snippets/adds.b). */
             const char *x = prime_element(lhs.present ? a : "", file, line, column);
             const char *y = prime_element(rhs.present ? b : "", file, line, column);
-            item = arithmetic(op, x, y, 1, file, line, column);
+            /* A zero divisor gives 0 without a warning. */
+            struct decimal divisor;
+            item = op == '/' && parse_decimal(y, &divisor) && !divisor.sign
+                       ? "0" : arithmetic(op, x, y, 0, file, line, column);
         } else if (op == '-') {
             const char *minuend = lhs.present && *a ? a : "0";
             const char *subtrahend = rhs.present && *b ? b : "0";
@@ -5906,13 +5938,15 @@ static int array_pair_matches(const char *left, const char *right, unsigned orde
 }
 
 static const char *compare_array_items(const char *left, const char *right, int reuse_left,
-                                       int reuse_right, unsigned orders, char unmatched)
+                                       int reuse_right, unsigned orders)
 {
     struct array_cursor lhs = array_cursor(left, reuse_left, 1);
     struct array_cursor rhs = array_cursor(right, reuse_right, 1);
-    if (lhs.mark == 256 && rhs.mark == 256)
-        return !jbc_size(left) || !jbc_size(right) ? ""
-               : (array_pair_matches(left, right, orders) ? "1" : "0");
+    /* TAFC PB201214 compares every pair, a missing element as '':
+       EQS('', '') is 1 and EQS(1:@VM:'', '':@VM:5) is 0]0]0
+       (tests/tafc/multivalue-functions.b). */
+    if (lhs.mark == 256 && rhs.mark == 256 && !reuse_left && !reuse_right)
+        return array_pair_matches(left, right, orders) ? "1" : "0";
 
     size_t marks = 0;
     char *a = split_array_items(left, &marks);
@@ -5920,13 +5954,9 @@ static const char *compare_array_items(const char *left, const char *right, int 
     if (marks > (SIZE_MAX - 1) / 2) fail("array comparison result too large");
     char *out = allocate(2 * marks + 1), *write = out;
     for (;;) {
-        if (unmatched && (!lhs.present || !rhs.present)) {
-            *write++ = unmatched;
-        } else if ((!lhs.present || lhs.length) && (!rhs.present || rhs.length)) {
-            const char *value_left = lhs.present ? cursor_value(&lhs, left, a) : "";
-            const char *value_right = rhs.present ? cursor_value(&rhs, right, b) : "";
-            *write++ = array_pair_matches(value_left, value_right, orders) ? '1' : '0';
-        }
+        const char *value_left = lhs.present ? cursor_value(&lhs, left, a) : "";
+        const char *value_right = rhs.present ? cursor_value(&rhs, right, b) : "";
+        *write++ = array_pair_matches(value_left, value_right, orders) ? '1' : '0';
         unsigned mark = lhs.mark < rhs.mark ? lhs.mark : rhs.mark;
         if (mark == 256) break;
         *write++ = (char)mark;
@@ -5941,32 +5971,32 @@ static const char *compare_array_items(const char *left, const char *right, int 
 
 const char *jbc_eqs(const char *left, const char *right, int reuse_left, int reuse_right)
 {
-    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_EQUAL, '0');
+    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_EQUAL);
 }
 
 const char *jbc_nes(const char *left, const char *right, int reuse_left, int reuse_right)
 {
-    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_LESS | ARRAY_GREATER, '1');
+    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_LESS | ARRAY_GREATER);
 }
 
 const char *jbc_les(const char *left, const char *right, int reuse_left, int reuse_right)
 {
-    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_LESS | ARRAY_EQUAL, 0);
+    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_LESS | ARRAY_EQUAL);
 }
 
 const char *jbc_lts(const char *left, const char *right, int reuse_left, int reuse_right)
 {
-    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_LESS, 0);
+    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_LESS);
 }
 
 const char *jbc_ges(const char *left, const char *right, int reuse_left, int reuse_right)
 {
-    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_GREATER | ARRAY_EQUAL, 0);
+    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_GREATER | ARRAY_EQUAL);
 }
 
 const char *jbc_gts(const char *left, const char *right, int reuse_left, int reuse_right)
 {
-    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_GREATER, 0);
+    return compare_array_items(left, right, reuse_left, reuse_right, ARRAY_GREATER);
 }
 
 const char *jbc_fields(const char *source, const char *separator, const char *start,
@@ -11541,29 +11571,19 @@ static const char *pair_elements(const char *left, const char *right,
     return out;
 }
 
-/* ANDS: a missing element is false; two nulls give null; a null beside a
-   false value is false. A null beside a true value gives null, as in
-   UniVerse (provisional). */
+/* ANDS and ORS: a missing or empty element is false (TAFC PB201214:
+   ANDS('':@VM:1, 1:@VM:'') is 0]0, ORS('', 0) is 0;
+   tests/tafc/multivalue-functions.b). */
 static const char *and_pair(const char *a, const char *b, const void *context)
 {
     (void)context;
-    if (!a || !b) return "0";
-    if (!*a && !*b) return "";
-    if ((*a && !jbc_truth(a)) || (*b && !jbc_truth(b))) return "0";
-    if (!*a || !*b) return "";
-    return "1";
+    return a && b && *a && *b && jbc_truth(a) && jbc_truth(b) ? "1" : "0";
 }
 
-/* ORS: a missing element is false; a null beside a false value or another
-   null gives null, and a null beside a true value gives true. */
 static const char *or_pair(const char *a, const char *b, const void *context)
 {
     (void)context;
-    if (!a) a = "0";
-    if (!b) b = "0";
-    if ((*a && jbc_truth(a)) || (*b && jbc_truth(b))) return "1";
-    if (!*a || !*b) return "";
-    return "0";
+    return (a && *a && jbc_truth(a)) || (b && *b && jbc_truth(b)) ? "1" : "0";
 }
 
 struct source_location {
@@ -11571,15 +11591,16 @@ struct source_location {
     int line, column;
 };
 
-/* MODS: X - INT(X / Y) * Y, with 0 for a missing element or a zero
-   divisor and null when either element is null. */
+/* MODS: X - INT(X / Y) * Y, with '' and a missing element as 0, and the
+   dividend for a zero divisor (TAFC PB201214: MODS('':@VM:5, 3:@VM:0) is
+   0]5; tests/tafc/multivalue-functions.b). */
 static const char *mod_pair(const char *a, const char *b, const void *context)
 {
     const struct source_location *at = context;
-    if (!a || !b) return "0";
-    if (!*a || !*b) return "";
+    if (!a || !*a) a = "0";
+    if (!b || !*b) b = "0";
     struct decimal divisor;
-    if (parse_decimal(b, &divisor) && !divisor.sign) return "0";
+    if (parse_decimal(b, &divisor) && !divisor.sign) return a;
     return jbc_mod(a, b, "MODS requires numeric elements", at->file, at->line, at->column);
 }
 
