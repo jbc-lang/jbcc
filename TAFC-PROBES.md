@@ -521,13 +521,69 @@ order of T24 use.
   - Kept: text where a number is expected as a substring position, STR
     count or CHAR code: TAFC reads a stale number, which changes from run
     to run.
-  - Open (next batches): REPLACE, INSERT and DELETE with 0 and past-end
-    positions; FOLD of arrays; MOD and REM with a zero or empty divisor;
-    division by a zero held as text (TAFC gives 0.0inf); SDIV and DIVS by
-    text (0.0nan); CONVERT with repeated characters; INT of text that
-    looks like a number ('007', '+3'); OCONV DW of a blank; FMTS with a
-    thousands separator in the value; EQS of -0 and ''.
+  - Open: the work list below.
+
+## Work list
+
+What the random differential tester found and is still open, from fresh
+seeds 11 and 12 (200 programs each, about 3,700 expressions per seed,
+2.6 to 2.7% different). Each item gives an example as `expression`:
+TAFC / jbcc.
+
+An item is done when a probe for it is recorded in `tests/tafc/`, jbcc
+matches it, and the item's group shows no difference outside KNOWN on two
+fresh seeds of 200 programs; or when TAFC's result turns out to be
+garbage (a stale number, uninitialised bytes) and the case is added to
+KNOWN in `tools/tafc_crosscheck/fuzz.py` with its reason. The list is
+done when three fresh seeds of 200 programs show no difference outside
+KNOWN.
+
+Tester:
+
+- [ ] W0. Report a stop by jbcc against KNOWN too; add `--functions` to
+      spend a run on one group; add TAFC's garbage cases to KNOWN (MX and
+      MCXD of text, DTX of text or arrays).
+
+Runtime:
+
+- [ ] W1. jbcc stops or crashes where TAFC runs on: `2[1.5]` crashes
+      with no message; `CHAR('x')`, `INT('99999999999999999999')`,
+      `INT('.5'['2'])`, `STR(x, '99999999999999999999')` and
+      `SPACE('-123456789012345678901')` stop.
+- [ ] W2. REPLACE, INSERT and DELETE positions: 0 prepends
+      (`REPLACE('2', 0, 1, 'x'; '20')`: 220 / 2), past the end, negative
+      and text positions (`INSERT('007', 1, 'x', 100; 'a':@FM:'b')`:
+      007 then marks / a]b]007), `DELETE(100, 1, -0.5, 1)`: '' / 100.
+- [ ] W3. Zero, empty and text divisors: `MOD('a.b.c', 0)`: a.b.c / 0;
+      `REM(' 12 ', 0)`: ' 12' / 0; `REM('0.000001', '')`: 0.0nan /
+      0.000001; `'-0' / '-0'`: 0.0nan / 0; `DIVS(x, 'x')`: 0.0nan / 0;
+      `SDIV(1:@VM:2, ...)` element counts.
+- [ ] W4. FOLD of dynamic arrays: `FOLD(5:@FM:'':@FM:7, '')`: 5 and four
+      marks then 7 / 5]]7.
+- [ ] W5. Text where a count or position is expected, when TAFC's result
+      is not garbage: `LEFT('x':@FM, 'x')`: x] / ''; `RIGHT('007',
+      5:@FM:'':@FM:7)`: 07 / ''; `FIELD(2, ',', 'b':@VM:'a')`: '' / 2;
+      `X<2, 'x'>`: '' / y; `EXTRACT(@FM:'y', 2, '')`: y / ''. Probe
+      first: some may be stale numbers (KNOWN).
+- [ ] W6. INT and DROUND keep text that looks like a number as written:
+      `INT('+3')`: +3 / 3; `INT('007')`: 007 / 7; `DROUND('+3', 100)`:
+      +3 / 3.
+- [ ] W7. Element comparisons with '', -0 and blanks:
+      `NES('':@FM:'x', '-0')`: 0]1 / 1]1; `LTS('':@FM:'x', ' ')`: 0]0 /
+      1]0; `GTS(-1, MINIMUM('ABC def'))`: 0 / 1.
+- [ ] W8. Conversions: `ICONV('1E3', 'MTS')`: 3780 / 60; `OCONV('1,234',
+      'MD2')`: 12.34 / 1,234; `OCONVS(' ', 'MR2,$')`: $0.00 / '';
+      `FMTS(' ', '5R2')`: ' 0.00' / ''; `OCONV(CHAR(0), 'MTH')`: 12:00AM /
+      ''; MCT after digits (`12abc`: 12Abc / 12abc); `OCONV(' ', 'DW')`:
+      7 / ''.
+- [ ] W9. CONVERT with marks and repeated characters:
+      `CONVERT('b':@VM:'a', 'x':@FM, '10':@VM:'9')`: 109 / 10]9;
+      `CONVERT('a b  c', '1E3', ' 12 ')`: 12 / E12E.
+- [ ] W10. ABSS of text: `ABSS(SQUOTE('-1'))`: 0 / '-1'; batch 18 kept
+      text as it is, so probe which text becomes 0.
+- [ ] W11. INDEX with an empty search and a negative occurrence:
+      `INDEX(x, '', -1)`: 1 / 0.
 
 ## Next
 
-- The items left in each batch.
+- The work list above, then fresh seeds for what it does not cover.
