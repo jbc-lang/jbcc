@@ -2,8 +2,10 @@
 
 A release publishes jbcc to PyPI and then moves three other repositories
 to it: the playground, the guide's Run buttons and the organisation front
-page. Do the steps in order; each repository change goes through a pull
-request. Replace `X.Y.Z` with the new version.
+page. A release is done only when all five steps are: the site, the guide
+and the front page otherwise keep naming and running the old version. Do
+the steps in order; each repository change goes through a pull request.
+Replace `X.Y.Z` with the new version.
 
 ## 1. Prepare the release in jbcc
 
@@ -13,7 +15,8 @@ On a branch such as `release/jbcc-X.Y.Z`:
    should print it.
 2. In `CHANGELOG.md`, rename `## Unreleased` to `## X.Y.Z (YYYY-MM-DD)`
    and tidy the entries into `### Added` and `### Changed`, most important
-   first.
+   first. Changes that make existing programs print something else stay
+   under `### Behaviour changes`.
 3. Add a dated entry at the top of `NEWS.md` that links to
    `https://pypi.org/project/jbcc/X.Y.Z/`.
 4. If the tested corpora changed, update the sentence in `README-PYPI.md`,
@@ -92,7 +95,7 @@ On a branch such as `runnable-X.Y.Z`:
    with the previous version: a block should lose its button only for a
    reason you can explain.
 3. Update the count in `README.md` ("In <month>, with jbcc X.Y.Z, N of
-   the 1,016 blocks qualified").
+   the 1,018 blocks qualified").
 4. Open a pull request against `master` and merge it.
 
 ## 5. Update the organisation front page (jbc-lang/.github)
