@@ -32,17 +32,19 @@ maintains the site, browser tests, and local development commands.
 On a 10-core Apple M5 Mac with eight workers, the
 [corpus checker](#check-a-local-source-corpus) scanned each extract,
 translated its source units to C, and syntax-checked the output with
-Apple Clang. These runs used the documented corpus compatibility options,
+Apple Clang, against the runtime compiled once (2026-11-30; checking the
+whole runtime with every unit took about 2.3 times as long). These runs
+used the documented corpus compatibility options,
 including in-memory source fixes, the R07 include stub, the R13
 local-routine exclusion and, for R19, the
 [T24 corpus flags](#t24-corpus-flags).
 
 | T24 release | Files scanned | Source units translated and checked | Wall time |
 | --- | ---: | ---: | ---: |
-| R10 | 22,474 | 17,332 | 2 min 18 s |
-| R12 | 24,390 | 18,789 | 3 min 14 s |
-| R07 | 18,362 | 15,030 | 2 min 2 s |
-| R13 | 25,374 | 19,536 | 2 min 53 s |
+| R10 | 22,474 | 17,332 | 1 min 19 s |
+| R12 | 24,390 | 18,788 | 1 min 27 s |
+| R07 | 18,362 | 15,029 | 1 min 21 s |
+| R13 | 25,374 | 19,535 | 1 min 35 s |
 | R19 | 39,675 | 39,669 | 4 min 59 s |
 
 The R07, R10, R12 and R13 file totals also count headers and include
@@ -3090,6 +3092,12 @@ errors. Different argument counts for one target produce a
 each call against its target's actual parameter list.
 For indirect calls and exit callbacks it checks the dispatch code using the
 current unit. Native tests exercise lookup across multiple linked units.
+With Clang the runtime is compiled once per set of feature macros, into an
+object and a precompiled header in `.cache/corpus-runtime`
+(`tools/runtime_object.py`, as the native tests and `run_tuts.py` use it),
+so each unit's check parses only its own code under the same flags; this
+roughly halves a scan. `--no-runtime-object` checks every unit with the
+whole runtime in its C, as before.
 Additional include directories can be supplied with `-I`.
 Legacy T24 sources include `JBC.h`, `jportB.h` and `jimiB.h` from the
 PB201214 installation. A sibling `jbc-extract` checkout holds that
