@@ -21,6 +21,15 @@ Found by the new random differential tester and matched to TAFC PB201214
   MAXIMUM and ABSS take numbers with blanks round them under prime; XTD
   reads a signed leading hexadecimal number in 32 bits.
 
+- Dividing by a number that is 0 at the PRECISION, such as `12 /
+  '0.000001'` at the default PRECISION 4, never ended; it is a division by
+  zero, which gives 0 with a warning under prime, as in TAFC
+  (`tests/tafc/no-stops.b`).
+- A number past 64 bits used as a count, position or character code no
+  longer stops the program: it is the most negative integer, as in TAFC,
+  so STR and SPACE give '' and CHAR byte 0. INT of such a number, or of
+  `'.5'`, keeps the text's sign and digits; CHAR of text is byte 0.
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential

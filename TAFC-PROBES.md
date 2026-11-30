@@ -552,16 +552,25 @@ Tester:
 
 Runtime:
 
-- [ ] W1. jbcc stops or crashes where TAFC runs on: `2[1.5]` crashes
-      with no message; `CHAR('x')`, `INT('99999999999999999999')`,
-      `INT('.5'['2'])`, `STR(x, '99999999999999999999')` and
-      `SPACE('-123456789012345678901')` stop. Also `CHAR` of a number past
-      64 bits: TAFC gives byte 0, jbcc 255.
+- [x] W1. jbcc stops or crashes where TAFC runs on (`no-stops.b`).
+      The "crash" of `2[1.5]` was a hang elsewhere in its program:
+      dividing by a number that is 0 at the PRECISION (`12 / '0.000001'`
+      at the default 4) never ended in jbcc's long division; it is now a
+      division by zero, 0 under prime, as in TAFC. A number past 64 bits
+      used as a count, position or code is the most negative integer, as
+      in TAFC: STR and SPACE give '', CHAR byte 0. INT with no whole
+      digits or past 64 bits keeps the text's sign and digits (`INT('.5')`
+      is ''). CHAR of text is byte 0 (TAFC's value is garbage, KNOWN).
+      Moved to W3: with a PRECISION statement anywhere in the program,
+      TAFC reads divisors at that PRECISION even after a lower one.
+      A date past 64 bits stops jbcc; TAFC crashes there (KNOWN).
 - [ ] W2. REPLACE, INSERT and DELETE positions: 0 prepends
       (`REPLACE('2', 0, 1, 'x'; '20')`: 220 / 2), past the end, negative
       and text positions (`INSERT('007', 1, 'x', 100; 'a':@FM:'b')`:
       007 then marks / a]b]007), `DELETE(100, 1, -0.5, 1)`: '' / 100.
-- [ ] W3. Zero, empty and text divisors: `MOD('a.b.c', 0)`: a.b.c / 0;
+- [ ] W3. Zero, empty and text divisors (and a computed 0: `Y = 0.00001
+      + 0 ; 1 / Y` is 0.0inf in TAFC, 0 in jbcc; and the PRECISION a
+      program states anywhere sets how TAFC reads divisors): `MOD('a.b.c', 0)`: a.b.c / 0;
       `REM(' 12 ', 0)`: ' 12' / 0; `REM('0.000001', '')`: 0.0nan /
       0.000001; `'-0' / '-0'`: 0.0nan / 0; `DIVS(x, 'x')`: 0.0nan / 0;
       `SDIV(1:@VM:2, ...)` element counts.
@@ -582,7 +591,9 @@ Runtime:
       'MD2')`: 12.34 / 1,234; `OCONVS(' ', 'MR2,$')`: $0.00 / '';
       `FMTS(' ', '5R2')`: ' 0.00' / ''; `OCONV(CHAR(0), 'MTH')`: 12:00AM /
       ''; MCT after digits (`12abc`: 12Abc / 12abc); `OCONV(' ', 'DW')`:
-      7 / ''.
+      7 / ''; dates before year 1, which TAFC writes with the year's
+      magnitude in five digits (`OCONV(-1000000, 'D4')`: 02 FEB 00771) and
+      jbcc stops on.
 - [ ] W9. CONVERT with marks and repeated characters:
       `CONVERT('b':@VM:'a', 'x':@FM, '10':@VM:'9')`: 109 / 10]9;
       `CONVERT('a b  c', '1E3', ' 12 ')`: 12 / E12E.

@@ -585,10 +585,13 @@ static void jbc_hush(const char *value, const char *file, int line, int column)
 
 static int64_t integer(const char *s, const char *file, int line, int column)
 {
+    (void)file, (void)line, (void)column;
     errno = 0;
     intmax_t n = strtoimax(s, NULL, 10);
-    if (errno || n > INT64_MAX || n < INT64_MIN)
-        numeric_error(file, line, column, "integer operand out of range");
+    /* Past 64 bits TAFC PB201214 runs on with the most negative integer,
+       as an x86 conversion gives it: STR('x', 99999999999999999999) is ''
+       and CHAR of such a number byte 0 (tests/tafc/no-stops.b). */
+    if (errno == ERANGE || n > INT64_MAX || n < INT64_MIN) return INT64_MIN;
     return (int64_t)n;
 }
 
@@ -763,6 +766,12 @@ static char *digits_multiply(const char *a, size_t na, const char *b, size_t nb,
 /* Truncated quotient of two digit strings, divisor nonzero. */
 static char *digits_divide(const char *a, size_t na, const char *b, size_t nb, size_t *n)
 {
+    /* A zero divisor would subtract nothing forever; callers check for it
+       first, so this only guards against a slip. */
+    if (digits_compare(b, nb, "0", 1) == 0) {
+        *n = 1;
+        return strcpy(allocate(1), "0");
+    }
     char *out = allocate(na ? na : 1);
     char *rest = allocate(nb + 1);
     size_t used = 0;
@@ -1066,6 +1075,15 @@ static const char *arithmetic(char op, const char *left, const char *right,
     right = numeric_operand(right, file, line, column);
     parse_decimal(left, &lhs);
     parse_decimal(right, &rhs);
+    /* The divisor is read at the PRECISION: under the default 4,
+       '0.000001' is 0 and 12 / '0.000001' a division by zero (TAFC
+       PB201214, tests/tafc/no-stops.b). jbcc's long division would never
+       end on it. */
+    if (op == '/' && rhs.sign) {
+        struct exact divisor;
+        exact_operand(right, jbc_precision < 0 ? 4 : jbc_precision, &divisor);
+        if (!divisor.length) rhs.sign = 0;
+    }
     /* A zero divisor warns and gives 0, and execution continues, as TAFC
        does under prime; under jbase TAFC enters its debugger, which ends a
        program that has no terminal, so jbcc stops there. */
@@ -7398,9 +7416,10 @@ const char *jbc_char(const char *value, const char *file, int line, int column)
 {
     struct decimal n;
     /* CHAR('') is byte 0 (TAFC PB201214, tests/tafc/literals-and-trim.b). */
-    if (!*value) parse_decimal("0", &n);
-    else if (!parse_decimal(value, &n))
-        numeric_error(file, line, column, "CHAR requires a number");
+    /* '' is byte 0, and so is text, which TAFC PB201214 reads as a stale
+       number: CHAR(' ') is byte 0 (tests/tafc/no-stops.b). */
+    (void)file, (void)line, (void)column;
+    if (!*value || !parse_decimal(trim_blanks(value), &n)) parse_decimal("0", &n);
     /* The integer part modulo 256, as TAFC PB201214 gives it: CHAR(300) is
        ',' and CHAR(-1) is byte 255 (tests/tafc/char-bytes.b), after
        rounding to the PRECISION (tests/tafc/precision-integers.b). */
@@ -7409,6 +7428,9 @@ const char *jbc_char(const char *value, const char *file, int line, int column)
     for (size_t i = 0; i < n.digits; ++i)
         code = (code * 10 + (unsigned int)(n.whole[i] - '0')) % 256;
     if (n.sign < 0) code = (256 - code) % 256;
+    /* Past 64 bits the number is the most negative integer, byte 0
+       (tests/tafc/no-stops.b). */
+    if (n.digits > 18 && integer(trim_blanks(value), file, line, column) == INT64_MIN) code = 0;
     char *out = allocate(1);
     ((unsigned char *)out)[0] = (unsigned char)code;
     return finish_bytes(out, 1);
@@ -7546,7 +7568,10 @@ const char *jbc_int(const char *value, const char *file, int line, int column)
 {
     struct decimal d;
     if (!*value) return "0";
-    if (!parse_decimal(value, &d)) {
+    /* With no whole digits or more than 64 bits hold, INT keeps the text's
+       leading sign and digits too: INT('.5') is '' and a 20-digit number
+       comes back as written (TAFC PB201214, tests/tafc/no-stops.b). */
+    if (!parse_decimal(value, &d) || !d.digits || d.digits > 18) {
         /* TAFC PB201214 (tests/tafc/int-text.b): INT of text that is not a
            number keeps its leading sign and digits, so INT('12abc') is 12
            and INT('abc') is ''; INT('') is 0. */
