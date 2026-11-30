@@ -28,16 +28,6 @@ from compiler_support import header_options, CLI, ROOT, expected_bytes, expected
             id='invalid-4-begin-case-end-case',
         ),
         pytest.param(
-            'invalid_5.b',
-            'diagnostics-preserve-existing-output_4.stderr',
-            id='invalid-5-crt-1-equ-x-to-2',
-        ),
-        pytest.param(
-            'invalid_6.b',
-            'diagnostics-preserve-existing-output_5.stderr',
-            id='invalid-6-crt-1-equ-x-to-crt-2',
-        ),
-        pytest.param(
             'invalid_7.b',
             'diagnostics-preserve-existing-output_6.stderr',
             id='invalid-7-call-f-1',
@@ -98,11 +88,6 @@ from compiler_support import header_options, CLI, ROOT, expected_bytes, expected
             id='invalid-18-crt-done',
         ),
         pytest.param(
-            'invalid_19.b',
-            'diagnostics-preserve-existing-output_18.stderr',
-            id='invalid-19-dim-a-2',
-        ),
-        pytest.param(
             'invalid_20.b',
             'diagnostics-preserve-existing-output_19.stderr',
             id='invalid-20-program',
@@ -148,11 +133,6 @@ from compiler_support import header_options, CLI, ROOT, expected_bytes, expected
             id='invalid-28-crt-unknown.function-3',
         ),
         pytest.param(
-            'invalid_29.b',
-            'diagnostics-preserve-existing-output_26.stderr',
-            id='invalid-29-input-x',
-        ),
-        pytest.param(
             'invalid_30.b',
             'diagnostics-preserve-existing-output_27.stderr',
             id='invalid-30-id-1',
@@ -196,16 +176,6 @@ from compiler_support import header_options, CLI, ROOT, expected_bytes, expected
             'invalid_38.b',
             'diagnostics-preserve-existing-output_35.stderr',
             id='invalid-38-crt-muls-1-2-3',
-        ),
-        pytest.param(
-            'invalid_39.b',
-            'diagnostics-preserve-existing-output_36.stderr',
-            id='invalid-39-crt-reuse-2-3',
-        ),
-        pytest.param(
-            'invalid_40.b',
-            'diagnostics-preserve-existing-output_37.stderr',
-            id='invalid-40-crt-2-reuse-3-4',
         ),
         pytest.param(
             'invalid_41.b',
@@ -748,18 +718,11 @@ def test_preprocessor_conditional_diagnostics(
     assert str(include) + location in result.stderr
 
 
-def test_duplicate_package_reports_its_source_location(compiler):
+def test_duplicate_package_keeps_the_first(compiler):
+    # jpp takes a second $PACKAGE too (TAFC PB201214).
     source = ROOT / 'tests/programs/duplicate-package.b'
-    run = subprocess.run(
-        [CLI, source, '-o', compiler.c], capture_output=True, text=True
-    )
-    assert (run.returncode, run.stderr) == (
-        1,
-        expected_text(
-            'duplicate-package-reports-its-source-location.stderr',
-            source=source,
-        ),
-    )
+    run = compiler.run_native(source)
+    assert (run.returncode, run.stdout) == (0, b'unreachable\n')
 
 
 def test_source_encoding_preserves_legacy_and_utf8_literal_bytes(compiler):

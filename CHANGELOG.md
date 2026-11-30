@@ -27,6 +27,26 @@ does (R12-PROBES.md batch 18, `tests/tafc/math-domains.b`,
   (`FMT(42, 'R%')` is 2), a width of 0 leaves the text, and characters it
   cannot read take the place of the result (`FMT(42, 'R2Q')` is Q).
 
+Programs jbcc refused to compile and now compiles, as TAFC PB201214 does
+(R12-PROBES.md batch 19, `tests/tafc/tafc-compiles.b`,
+`tests/tafc/reuse-scalars.b`):
+
+- ASSIGNED and UNASSIGNED of any expression, REUSE of a value outside a
+  REUSE operation, compound assignment to a substring (`Text[1] += 1`),
+  MATREAD with a LOCKED clause, a second `$PACKAGE`, `EQU X TO` with
+  nothing after it, `INPUT X _` and a select-list number past 10.
+- DEL, `++`, `--` and REMOVE of an unassigned variable warn at runtime,
+  as other reads do, unless `--reject-unassigned-reads` is given.
+
+Programs that ran before and now give other results
+(`tests/tafc/array-operators.b`):
+
+- `+`, `-`, `*`, `/`, their assignment forms, `++`, `--`, unary minus, MOD
+  and REM work element by element on a dynamic array, as ADDS does under
+  prime, under both emulations: `(1:@VM:2) + 10` is `11]2`; jbcc warned
+  and took the array as 0. REUSE works with `+` and `-` too, and
+  `array / REUSE(0)` gives 0 without a warning.
+
 ## 0.12.0 (2026-11-30)
 
 ### Behaviour changes

@@ -533,7 +533,7 @@ def test_increment_and_decrement_diagnostics(compiler, subtests):
                 / fixture_name
             )
             result = subprocess.run(
-                [CLI, source, '-o', compiler.c], text=True, capture_output=True
+                [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
             )
             assert result.returncode != 0
             assert (
@@ -1590,11 +1590,6 @@ def test_for_reads_without_an_initializer_are_compile_errors(
             'probe_1.b',
             'assignment-probe-does-not-initialize.stderr',
             id='probe-1',
-        ),
-        pytest.param(
-            'probe_2.b',
-            'assignment-probe-does-not-initialize_2.stderr',
-            id='probe-2',
         ),
         pytest.param(
             'probe_3.b',

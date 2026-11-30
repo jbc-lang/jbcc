@@ -81,7 +81,7 @@ def test_del_diagnostics(compiler, subtests):
         with subtests.test(source=name):
             source = ROOT / 'tests/programs/array-diagnostics' / name
             run = subprocess.run(
-                [CLI, source, '-o', compiler.c], capture_output=True, text=True
+                [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], capture_output=True, text=True
             )
             assert run.returncode != 0
             assert str(source) + diagnostic in run.stderr
@@ -358,24 +358,6 @@ def test_concatenation_requires_a_left_operand(compiler):
     assert result.stderr == expected_text(
         'concatenation-requires-a-left-operand.stderr', source=source
     )
-
-
-def test_single_index_substring_assignment_diagnostics(compiler):
-    source = ROOT / 'tests/programs/substring-invalid-assignment.b'
-    result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
-    )
-    assert result.returncode != 0
-    assert (
-        expected_text(
-            'single-index-substring-assignment-diagnostics_2.stderr',
-            source=source,
-        )
-        in result.stderr
-    )
-
-
-
 
 
 def test_ordered_array_comparisons(compiler):
@@ -782,7 +764,7 @@ def test_remove_expression_diagnostics(compiler, fixture_name, message_fixture):
         ROOT / 'tests/programs/remove-expression-diagnostics' / fixture_name
     )
     result = subprocess.run(
-        [CLI, source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
     )
     assert result.returncode != 0
     assert str(source) + message in result.stderr

@@ -1052,6 +1052,13 @@ const char *jbc_arithmetic(char op, const char *left, const char *right,
     return arithmetic(op, left, right, 0, file, line, column);
 }
 
+/* A number as it is, or 0 for text, without a warning. */
+const char *jbc_quiet_number(const char *value)
+{
+    struct decimal n;
+    return parse_decimal(trim_blanks(value), &n) ? value : "0";
+}
+
 const char *jbc_div(const char *dividend, const char *divisor,
                     const char *file, int line, int column)
 {
@@ -1196,6 +1203,9 @@ int jbc_callj(const char *class_name, const char *method, const char *argument,
 }
 
 static jbc_variable select_lists[12];
+/* SELECT TO 11 and the like: TAFC PB201214 compiles a list number past 10
+   and cannot change the constant, so the list goes nowhere. */
+jbc_variable jbc_constant_list;
 static jbc_variable jbc_record_id = {"", 0, 0};
 static jbc_variable jbc_record = {"", 0, 0};
 static jbc_variable jbc_filename = {"", 0, 0};
@@ -2970,10 +2980,19 @@ const char *jbc_rnd(const char *value, const char *file, int line, int column)
     return size_value(sample % bound);
 }
 
+static const char *array_arithmetic(char op, int warn_on_zero_divisor, const char *left, const char *right,
+                                     int reuse_left, int reuse_right,
+                                     const char *file, int line, int column);
+int jbc_has_marks(const char *value);
+const char *jbc_operator(char op, const char *left, const char *right,
+                         const char *file, int line, int column);
+
 const char *jbc_mod(const char *left, const char *right, const char *operand_error,
                     const char *file, int line, int column)
 {
     struct decimal a, b;
+    if (operand_error && (jbc_has_marks(left) || jbc_has_marks(right)))
+        return array_arithmetic('R', 0, left, right, 0, 0, file, line, column);
     /* Text that is not a number is 0 (TAFC PB201214, tests/tafc/mod-text.b:
        T24 code takes MOD(DATE[1,4], 4) of unset dates). */
     (void)operand_error, (void)file, (void)line, (void)column;
@@ -3144,6 +3163,8 @@ const char *jbc_neg(const char *value, const char *file, int line, int column)
 const char *jbc_negate(const char *value, const char *file, int line, int column)
 {
     struct decimal n;
+    /* TAFC PB201214 multiplies a dynamic array by -1: -(5:@VM:6) is -5]0. */
+    if (jbc_has_marks(value)) return jbc_operator('*', value, "-1", file, line, column);
     if (strchr(value, '.') && parse_decimal(value, &n) &&
         (jbc_precision >= 0 || n.places <= 15))
         return negate_decimal(n);
@@ -5917,6 +5938,10 @@ static const char *array_arithmetic(char op, int warn_on_zero_divisor, const cha
                                      int reuse_left, int reuse_right,
                                      const char *file, int line, int column)
 {
+    /* The + - * / operators and MOD take elements as ADDS does under prime,
+       under both emulations; op is then upper case: P S M D R. */
+    int operator = op >= 'A' && op <= 'Z';
+    if (operator) op = op == 'P' ? '+' : op == 'S' ? '-' : op == 'M' ? '*' : op == 'D' ? '/' : '%';
     struct array_cursor lhs = array_cursor(left, reuse_left, 1);
     struct array_cursor rhs = array_cursor(right, reuse_right, 1);
     char *left_items = split_array_items(left, NULL);
@@ -5929,14 +5954,15 @@ static const char *array_arithmetic(char op, int warn_on_zero_divisor, const cha
         const char *a = left_items + (lhs.item - left);
         const char *b = right_items + (rhs.item - right);
         const char *item = "";
-        if (jbc_emulation_prime) {
+        if (operator || jbc_emulation_prime) {
             /* Prime: a missing or empty element is 0, and a nonnumeric one
                warns and is 0 (TAFC PB201214, tests/snippets/adds.b). */
             const char *x = prime_element(lhs.present ? a : "", file, line, column);
             const char *y = prime_element(rhs.present ? b : "", file, line, column);
             /* A zero divisor gives 0 without a warning. */
             struct decimal divisor;
-            item = op == '/' && parse_decimal(y, &divisor) && !divisor.sign
+            if (op == '%') item = jbc_mod(x, y, NULL, file, line, column);
+            else item = op == '/' && parse_decimal(y, &divisor) && !divisor.sign
                        ? "0" : arithmetic(op, x, y, 0, file, line, column);
         } else if (op == '-') {
             const char *minuend = lhs.present && *a ? a : "0";
@@ -6003,6 +6029,33 @@ const char *jbc_divide_reuse(const char *left, const char *right, int reuse_left
                              const char *file, int line, int column)
 {
     return array_arithmetic('/', 0, left, right, reuse_left, reuse_right, file, line, column);
+}
+
+/* An arithmetic operator with REUSE on either side (TAFC PB201214,
+   tests/tafc/array-operators.b). */
+const char *jbc_reuse_operator(char op, const char *left, const char *right, int reuse_left,
+                               int reuse_right, const char *file, int line, int column)
+{
+    char mode = op == '+' ? 'P' : op == '-' ? 'S' : op == '*' ? 'M' : 'D';
+    return array_arithmetic(mode, 0, left, right, reuse_left, reuse_right, file, line, column);
+}
+
+int jbc_has_marks(const char *value)
+{
+    for (const unsigned char *p = (const unsigned char *)value; *p; ++p)
+        if (*p >= 252 && *p <= 254) return 1;
+    return 0;
+}
+
+/* TAFC PB201214 applies + - * / to a dynamic array element by element, a
+   missing, empty or text element being 0 and a zero divisor giving 0:
+   (1:@VM:2) + 10 is 11]2 (tests/tafc/array-operators.b). */
+const char *jbc_operator(char op, const char *left, const char *right,
+                         const char *file, int line, int column)
+{
+    if (jbc_has_marks(left) || jbc_has_marks(right))
+        return jbc_reuse_operator(op, left, right, 0, 0, file, line, column);
+    return arithmetic(op, left, right, 0, file, line, column);
 }
 
 static const char *array_sign(const char *source, int absolute, const char *file, int line, int column)
