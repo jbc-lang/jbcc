@@ -37,6 +37,21 @@ TAFC's runtime errors. Each batch below says where it came from.
    translator or runtime changed. A change to the output of an existing
    program goes under "Behaviour changes" in CHANGELOG.md.
 
+## Coverage
+
+`just coverage > /tmp/coverage.md` (tools/probe_coverage.py) counts the
+statements, functions, operators and OCONV/ICONV/FMT code classes R07,
+R10, R12 and R13 use, and which of them TAFC has confirmed: a recorded
+probe, a TAFC_OBSERVED program or a guide block the same in both uses it.
+It gives the share of items and of uses covered and lists the uncovered
+items by uses. Covered means run in TAFC at least once, not every edge.
+
+On 2026-11-30, after batch 22: statements 113 of 144 (78.5%), functions
+126 of 141 (89.4%), operators 41 of 42, code classes 24 of 35 (68.6%);
+by uses 99.5% or more in each table. The largest gaps: PRINTER (393
+uses), GO (172), the tape statements, TRANSTART/TRANSEND/TRANSABORT,
+ITYPE, INDICES, ASCII and EBCDIC, the MB and ML codes and `FMT D`.
+
 ## Where a batch comes from
 
 - Corpus usage (step 1 above): the area the T24 releases use most and the
@@ -455,6 +470,23 @@ order of T24 use.
     error in jbcc. CLOSESEQ or OSCLOSE of a variable that holds no file
     as the last statement of a program does nothing in TAFC, which ends
     first; jbcc stops.
+
+- [x] 22. The guide's six remaining runtime differences. `hex-codes.b`,
+      `os-files.b`, `footing-only.b`, `closeseq-last.b`.
+  - Fixed: FOOTING with nothing printed; OSWRITE's WRITE_ERROR and the
+    system error number in `STATUS()` after OSREAD and OSWRITE; IOCTL
+    with a command jbcc does not know; CLOSESEQ or OSCLOSE as the last
+    statement (TAFC reports it when the next statement starts). Found on
+    the way: MCD and MCX, TAFC's short MCDX and MCXD, which jbcc did not
+    know, and ICONV turning the hexadecimal codes round.
+  - Kept: PWR's digits past double precision. TAFC's `PWR(2, 31.5)` is
+    3037000499.97605001714..., off from the true 3037000499.97604969...
+    in the eighth decimal, and matches neither a correctly rounded double
+    nor decimal arithmetic at any precision, so there is no rule to copy;
+    jbcc gives the closest value. OCONV with a code TAFC does not know:
+    its `STATUS()` depends on the code and the value (`OCONV('qwerty',
+    'qwerty')` is 0, `OCONV('x', 'qwerty')` 1), some letters print
+    correlative parser messages, and MCD of text gives garbage.
 
 ## Next
 

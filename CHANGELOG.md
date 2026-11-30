@@ -35,6 +35,16 @@ Runtime errors as TAFC PB201214 reports them (TAFC-PROBES.md batch 21,
 - A matrix subscript out of range prints ARRAY_SUBS and ends with 99.
 - INPUT and IN at the end of the input print STDIN and end with status 6;
   INPUT gave ''.
+- An OSWRITE that cannot write, without ON ERROR, prints WRITE_ERROR with
+  the system's error number and ends with 99; after OSREAD or OSWRITE
+  cannot open a file, `STATUS()` is that number (2 for a missing file),
+  not 128 (`tests/tafc/os-files.b`).
+- IOCTL with a command jbcc has no backend for returns 0 instead of
+  stopping. MCD and MCX work as MCDX and MCXD, which no longer stop on
+  text, negative or fractional values; ICONV turns them round
+  (`tests/tafc/hex-codes.b`).
+- A program that prints nothing ends with its FOOTING; a CLOSESEQ of a
+  variable that holds no file as the last statement does not stop.
 - CLOSESEQ takes ON ERROR. INPUT `@(x,y)` writes its cursor move only when
   standard input is a terminal, as it does the prompt.
 

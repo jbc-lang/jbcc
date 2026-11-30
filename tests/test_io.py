@@ -573,15 +573,15 @@ def test_ioctl_filename_for_sequential_handle(compiler):
     )
 
 
-def test_ioctl_unsupported_command_diagnostic(compiler):
+def test_ioctl_unsupported_command(compiler):
+    # A command jbcc has no backend for gives 0, with TAFC PB201214's tape
+    # warning for a variable that holds no file (tests/tafc/os-files.b).
     source = ROOT / 'tests/io/ioctl-unsupported-command.b'
     run = compiler.run_native(source)
-    assert (run.returncode, run.stdout, run.stderr) == (
-        1,
-        b'',
-        expected_text(
-            'ioctl-unsupported-command-diagnostic.stderr', source=source
-        ).encode(),
+    assert (run.returncode, run.stdout) == (
+        0,
+        b' ** Warning [ TAPE_NOATT ] **\n'
+        b'No tape drive assigned for channel 0\n0\n',
     )
 
 

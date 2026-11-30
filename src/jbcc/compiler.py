@@ -3537,6 +3537,15 @@ class Compiler:
         else:
             self.emit(f"{call};")
 
+    def at_program_end(self):
+        """Whether only END and line ends are left in the source."""
+        for token in (self.current, *self.tokens):
+            if token.kind == 'eof':
+                return True
+            if token.kind != 'newline' and token.word != 'END':
+                return False
+        return True
+
     def file_failed(self, opening):
         """A failed file statement without ON ERROR: TAFC PB201214 stops with
         NOT_FILE_VAR when the variable holds no file (tests/tafc/
@@ -3876,6 +3885,11 @@ class Compiler:
                 self.emit("}")
             elif self.word in ('THEN', 'ELSE'):
                 self.conditional_arms(opening, call)
+            elif self.at_program_end():
+                # TAFC PB201214 reports a failed CLOSESEQ when the next
+                # statement starts, so one that ends the program is silent
+                # (tests/tafc/closeseq-last.b).
+                self.emit(f"{call};")
             else:
                 self.emit(f'if (!{call}) {self.file_failed(opening)}')
             return
