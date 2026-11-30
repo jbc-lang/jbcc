@@ -17,4 +17,4 @@ READ R FROM '1' THEN STOP ELSE CRT 'default cleared'
 OPENPATH 'missing' TO F SETTING S ELSE CRT S
 WRITE 'x' ON F, '1' THEN STOP ELSE CRT 'descriptor cleared'
 OPENPATH 'DICT', PATH TO D ELSE CRT 'no dictionary'
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

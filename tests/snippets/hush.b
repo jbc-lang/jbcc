@@ -15,3 +15,4 @@ IF 1 THEN HUSH ELSE NULL
 CRT 'hidden'
 HUSH
 CRT 'after toggle'
+* jbcc-options: --tafj-syntax

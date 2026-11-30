@@ -5,7 +5,6 @@ IF REM(10, 4) THEN CRT 'nonzero'
 CRT REM(-12.34, 0.5)
 CRT REM('0004.50', 0)
 CRT REM(17,
-    REM this comment falls between arguments
     REM(9, 5))
 PRECISION 2
 CRT REM(3.456, 1)

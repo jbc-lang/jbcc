@@ -22,4 +22,4 @@ REPEAT
 BAD = 'F'
 SSELECT BAD TO L SETTING STATUS ON ERROR CRT 'bad file ':STATUS
 READNEXT KEY FROM L ELSE CRT 'cleared'
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

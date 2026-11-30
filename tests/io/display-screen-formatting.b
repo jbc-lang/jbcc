@@ -6,4 +6,4 @@ DISPLAY
 DISPLAY:
 PRINT 'printer'
 PRINTER CLOSE
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

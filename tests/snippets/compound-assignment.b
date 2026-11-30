@@ -17,4 +17,4 @@ READV * = 3
 CRT READV
 done:* = comment after label
 CRT '+ = : = *='
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

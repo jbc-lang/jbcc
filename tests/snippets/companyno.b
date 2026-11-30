@@ -9,3 +9,4 @@ STOP
 Reset:
    @COMPANYNO = ''
 RETURN
+* jbcc-options: --tafj-syntax

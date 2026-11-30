@@ -262,21 +262,33 @@ probes are in `tests/tafc/` ([TAFC-CROSSCHECK.md](TAFC-CROSSCHECK.md),
 section 1). Other rules in this README follow the guide's prime-emulation
 examples unless they say otherwise.
 
-## Reserved words
+## Syntax as jbccom takes it
 
-jbcc takes names as TAFC's compiler, jbccom, does: its lexer returns a
-keyword for each of the 453 words in its reserved-word table, whatever
-follows, so none of them can be a variable, matrix, COMMON member or
-parameter name. `DATE = 5`, `KEY<1> = 2` and `DIM ABS(2)` stop with
-`'KEY' is a reserved word and cannot be a name`, as TAFC PB201214 stops
-with "syntax error near RESERVED WORD". For the same reason a colon can end
-any expression, and a reserved word after it starts the next clause:
-`EXECUTE 'CATALOG ':F: PASSLIST L` passes the list L
-(`tests/tafc/trailing-colon.b`).
+jbcc accepts what TAFC's compiler, jbccom, accepts, with its lexer and
+grammar (`jbc_lexer.l` and `jbc_parser.y` in `../jbc-extract`) as the
+reference:
 
-T24 R19 was written for TAFJ, which takes some of these words as names.
-`--keyword-names` accepts them, and the R19 scan (`--t24-component-calls`)
-and unit tests (`*.tut`) use it.
+- A word in jbccom's reserved-word table (453, such as KEY, DATE, PROGRAM
+  or ALL) is never a variable, matrix, COMMON member or parameter name:
+  `DATE = 5` stops with `'DATE' is a reserved word and cannot be a name`,
+  as TAFC stops with "syntax error near RESERVED WORD".
+- A colon can end any expression (`resultant ':'`), and a reserved word
+  after it starts the next clause: `EXECUTE 'CATALOG ':F: PASSLIST L`
+  passes the list L (`tests/tafc/trailing-colon.b`).
+- A division whose operands are number literals, folded, and whose divisor
+  is 0 is refused: `1 / 0` and `1 / (2 - 2)` stop with `constant expression
+  divides by 0`; `X / 0` and `1 / '0'` divide at runtime.
+- SELECT takes a variable, not an expression; HUSH takes ON, OFF or an
+  expression; a tape statement's channel follows ON or FROM, not TO; a
+  label starts a line, not a statement after `;`; REM starts a comment
+  only at the start of a statement.
+- `@COMPANYNO`, and the spellings `@SYS_BELL` and `@USER_NO`, are not
+  known; `@SYS.BELL` and `@USER.NO` are.
+
+T24 R19 was written for TAFJ, which takes more. `--tafj-syntax` accepts
+the names, SELECT of an expression, HUSH alone, TO, a label after `;` and
+those @ names; the R19 scan (`--t24-component-calls`) and unit tests
+(`*.tut`) use it.
 
 ## Implemented subset
 
@@ -817,8 +829,8 @@ is unset or empty.
 [@TERMTYPE](https://jbc-lang.org/pages/@termtype.html),
 [jBASE terminal type](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/TERMINAL_TYPE.htm).
 
-`@SYS.BELL` and the reference compiler spelling `@SYS_BELL` return
-the bell sequence. jbcc provisionally uses the ASCII BEL byte
+`@SYS.BELL` returns the bell sequence; the spelling `@SYS_BELL`, which
+TAFC PB201214 does not know, needs `--tafj-syntax`. jbcc provisionally uses the ASCII BEL byte
 (`CHAR(7)`) for both spellings. jBASE obtains the sequence from the
 terminal's `bel` capability.
 [jBASE terminfo capabilities](https://static.zumasys.com/jbase/r99/knowledgebase/howto/general/common/CreateTerminfo/usage.htm).

@@ -11,4 +11,4 @@ A(1)[1] : = '+'
 CRT Text:':':PROGRAM:':':R<2>:':':A(1)
 CRT ('a' : 'b') = 'ab'
 CRT ': ='
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

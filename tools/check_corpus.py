@@ -645,7 +645,7 @@ def check(
             relax_access=relax_access,
             # R19, written for TAFJ, may use a word jbccom reserves as a name;
             # the pre-component corpora follow jbccom.
-            keyword_names=component_members is not None,
+            tafj_syntax=component_members is not None,
             next_warning=count_next_warning if quiet_next_warnings else None,
             api_call=record_calls(calls) if collect_apis else None,
         )
@@ -1270,8 +1270,8 @@ def main():
                     path,
                     [],
                     api_call=record_calls(calls),
-                    # A snippet that tests TAFJ's keyword names says so.
-                    keyword_names=b"--keyword-names" in path.read_bytes(),
+                    # A snippet that tests TAFJ's syntax says so.
+                    tafj_syntax=b"--tafj-syntax" in path.read_bytes(),
                 )
             except (COMPILER.Diagnostic, UnicodeError, OSError) as error:
                 coverage.fixture_scan_failures.append(

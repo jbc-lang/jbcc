@@ -1,1 +1,1 @@
-WRITET 'data' TO 10 ELSE CRT 'unexpected branch'
+WRITET 'data' ON 10 ELSE CRT 'unexpected branch'

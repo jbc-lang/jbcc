@@ -3,4 +3,4 @@ PROGRAM 'quoted; name'
 PROGRAM = 1
 PROGRAM += 2
 CRT PROGRAM
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax
