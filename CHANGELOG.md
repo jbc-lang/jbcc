@@ -11,6 +11,21 @@ PB201214 as its recorded probe shows (R12-PROBES.md, snippet sweep):
   limit (`FOR I = 1 TO 3` leaves I at 3), and a FOR loop that does not run
   leaves its counter as it was; NEXT adds the STEP as it is then, so a body
   that changes the STEP changes the loop (`tests/tafc/for-step.b`).
+- COL1() and COL2() follow FIELDS too, and with an empty delimiter COL2()
+  is the length plus one; FIELD and GROUP with a delimiter of more than
+  one byte and a count above 1 split on its first byte, as TAFC does
+  (`FIELD('a::b::c', '::', 2, 2)` is `:b`) (`tests/tafc/field-columns.b`).
+- Assigning to a delimited substring uses the first byte of the
+  delimiter, and a field past the end or an empty last field gets a
+  delimiter after the value (`E = ''; E['*', 3, 1] = 'v'` gives `**v*`)
+  (`tests/tafc/delimited-assignment.b`).
+- A 0 position after the field: EXTRACT, DELETE and DEL take the field
+  (`DELETE(R, 1, 0, 1)` deletes field 1), INSERT inserts a field, and an
+  assignment takes the 0 as 1, as REPLACE does. DEL rewinds REMOVE even
+  when it deletes nothing. DIV takes `''` and text as 0, and a zero divisor
+  gives 0, without a warning. `COMPARE(a, b, 'R')` ranks a longer string
+  above a right-aligned shorter one (`COMPARE('x', ' x', 'R')` is -1)
+  (`tests/tafc/zero-positions.b`).
 
 ## 0.10.0 (2026-11-30)
 

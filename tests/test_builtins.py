@@ -1028,46 +1028,18 @@ def test_division_by_zero(compiler):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name, diagnostic_fixture',
-    [
-        pytest.param(
-            'div_1.b',
-            'div-requires-nonzero-numeric-operands.stderr',
-            id='div-1',
-        ),
-        pytest.param(
-            'div_2.b',
-            'div-requires-nonzero-numeric-operands_2.stderr',
-            id='div-2',
-        ),
-        pytest.param(
-            'div_3.b',
-            'div-requires-nonzero-numeric-operands_2.stderr',
-            id='div-3',
-        ),
-    ],
-)
-def test_div_requires_nonzero_numeric_operands(
-    compiler, fixture_name, diagnostic_fixture
-):
-    diagnostic = expected_text(diagnostic_fixture)
+@pytest.mark.parametrize('fixture_name', ['div_1.b', 'div_2.b', 'div_3.b'])
+def test_div_takes_text_and_zero_divisors_as_zero(compiler, fixture_name):
     source = (
         ROOT
         / 'tests/programs/div-requires-nonzero-numeric-operands'
         / fixture_name
     )
     run = compiler.run_native(source)
-    # TAFC warns and continues (TAFC-CROSSCHECK.md section 3).
-    assert run.returncode == 0
-    assert (
-        expected_text(
-            'div-requires-nonzero-numeric-operands_3.stderr',
-            source=source,
-            diagnostic=diagnostic,
-        ).encode()
-        in run.stderr
-    )
+    # TAFC PB201214 gives 0 for text without a warning
+    # (tests/tafc/zero-positions.b); for DIV(7, 0.0) it prints 0.0inf,
+    # for which jbcc gives 0.
+    assert (run.returncode, run.stdout, run.stderr) == (0, b'0\n', b'')
 
 
 def test_compound_division_by_zero(compiler):

@@ -1,0 +1,32 @@
+* tafc-emulation: prime
+* COL1() and COL2() after FIELD, FIELDS, GROUP and a delimited substring,
+* each read in a statement of its own (in TAFC PB201214, COL1() and COL2()
+* in the same expression as the FIELD read the columns before it).
+CRT 'start ' : COL1() : ':' : COL2()
+S = 'ABC/DEF/QWE/XYZ'
+X = FIELD(S, '/', 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD(S, '/', 2, 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = S['/', 3, 2] ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('ab--cd--ef', '--', 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELDS('x/y', '/', 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a//b/', '/', 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a//b/', '/', 4) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a//b/', '/', 5) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('whole', '/', 1) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('whole', '/', 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('whole', '', 1) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a.b.c', '.', 1) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a.b.c', '.', 3) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a.b.c', '.', 0) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a.b.c', '.', 2, 0) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('', '.', 1) ; CRT X : ':' : COL1() : ':' : COL2()
+V = 'a::b::c::'
+X = GROUP(V, '::', 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = GROUP(V, '::', 2, 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = GROUP(V, '::', 4) ; CRT '[' : X : ']:' : COL1() : ':' : COL2()
+X = GROUP(V, '::', 5) ; CRT '[' : X : ']:' : COL1() : ':' : COL2()
+X = GROUP('a::b::c', '::', 2, 20) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a::b::c', '::', 2, 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a--b--c', '--', 1, 2) ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELDS('ab/cd' : @VM : 'x/yz', '/', 2) ; CONVERT @VM TO ']' IN X ; CRT X : ':' : COL1() : ':' : COL2()
+X = FIELD('a//b/', '//', 1, 2) ; CRT X : ':' : COL1() : ':' : COL2()
