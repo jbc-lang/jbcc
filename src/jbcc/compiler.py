@@ -335,7 +335,6 @@ SYSTEM_CONSTANTS = {
     'LOCALE': '""',
     'USER.THREAD': '""',
     'CALLSTACK': '""',
-    'DATA': '""',
 }
 
 
@@ -629,6 +628,23 @@ def lex_line(line, n, path, words, parentheses, *, source_line=False):
         ):
             break
         kind = match.lastgroup
+        if word == '.' and not words and DOTS_LINE.fullmatch(line, match.start()):
+            # A line of dots is a label named by its dots, as a lone period
+            # is: TAFC PB201214 rejects ..... twice in a program
+            # (tests/tafc/source-lines.b).
+            words.append(
+                Token(line.strip(), 'line_label', n, match.start() + 1, path)
+            )
+            break
+        if (
+            word == '.'
+            and words
+            and len(words) == statement_start
+            and DOTS_LINE.fullmatch(line, match.start())
+        ):
+            # Dots in place of a statement are skipped, not a continuation:
+            # TAFC PB201214 runs CRT 'a' ; ... and the next line apart.
+            break
         if (
             source_line
             and word in ('\\', '.')
@@ -721,6 +737,15 @@ DIRECTIVE_SYMBOL = re.compile(rf"[ \t]+({NAME_PATTERN})")
 PACKAGE_DIRECTIVE = re.compile(
     r"^[ \t]*\$(PACKAGE|USING)\b", re.IGNORECASE | re.ASCII
 )
+# jpp ends the source at a line that starts with a $ directive it does not
+# know, such as $TAFC_HOME/config/policy.all in the guide, and drops the
+# rest (TAFC PB201214, tests/tafc/source-lines.b).
+UNKNOWN_DOLLAR_DIRECTIVE = re.compile(
+    r"^[ \t]*\$(?!(?:INSERT|INCLUDE|OPTIONS|PACKAGE|USING)\b)",
+    re.IGNORECASE | re.ASCII,
+)
+# A run of dots alone, the guide's mark for code left out.
+DOTS_LINE = re.compile(r"[ \t]*\.+[ \t]*$")
 PACKAGE_ARGUMENT = re.compile(
     r"[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)"
     r"[ \t]*(?:;[ \t]*(?:(?:[*!]|REM\b).*)?)?",
@@ -791,7 +816,9 @@ class Preprocessor:
         expansion_steps=None,
         builtin_includes=True,
         builtin_used=None,
+        tafj_syntax=False,
     ):
+        self.tafj_syntax = tafj_syntax
         self.builtin_includes = builtin_includes
         self.builtin_used = set() if builtin_used is None else builtin_used
         self.include_depth = include_depth
@@ -1011,6 +1038,9 @@ class Preprocessor:
                 continue
             if conditions and not conditions[-1].active:
                 continue
+            if not words and not self.tafj_syntax:
+                if UNKNOWN_DOLLAR_DIRECTIVE.match(line):
+                    break
             package = PACKAGE_DIRECTIVE.match(line)
             if package and not words:
                 self.package_directive(package, line, path, n)
@@ -1722,6 +1752,11 @@ class Compiler:
                 self.needs_arguments = True
                 self.advance()
                 return self.postfix("jbc_para_sentence()", locate_source)
+            if self.word == 'DATA':
+                # @DATA takes what DATA queued, a newline after each item,
+                # and empties the queue (TAFC PB201214, tests/tafc/data-stack.b).
+                self.advance()
+                return self.postfix(self.temporary("jbc_take_data()"), locate_source)
             if self.word not in SYSTEM_CONSTANTS:
                 if self.current.kind in ('name', 'system_name'):
                     self.error(f"unsupported system variable '@{self.word}'")
@@ -3674,11 +3709,7 @@ class Compiler:
             'TO',
             'SETTING',
         ):
-            if (
-                not sorted_selection
-                or self.word != 'ON'
-                or self.following.word != 'ERROR'
-            ):
+            if self.word != 'ON' or self.following.word != 'ERROR':
                 # jbccom's SELECT takes a variable (ident_options), not an
                 # expression: SELECT '10' TO L is a syntax error in TAFC.
                 if not self.tafj_syntax and self.current.kind != 'name':
@@ -3692,7 +3723,10 @@ class Compiler:
             )
             return
         call = f"jbc_select({source}, {dest}, {setting})"
-        if setting == 'NULL':
+        if self.word == 'ON':
+            # TAFC PB201214 takes ON ERROR after SELECT too.
+            self.file_error_arm(opening, call, setting)
+        elif setting == 'NULL':
             self.emit(
                 f'if (!{call}) numeric_error({self.location(opening)}, "SELECT requires an open default file");'
             )
@@ -4905,7 +4939,11 @@ class Compiler:
         # Only the rank must agree: the storage resizes a local matrix and
         # keeps a COMMON matrix's first dimensions (jbc_matrix_storage).
         if len(matrix.shape) != len(shape):
-            self.error(message, token)
+            if block_name is not None:
+                self.error(message, token)
+            # A local DIM can change the number of dimensions; the code after
+            # it takes the new ones (TAFC PB201214, tests/tafc/matrix-shapes.b).
+            self.matrices[token.word] = matrix._replace(shape=shape)
         if None not in shape and matrix.shape == shape:
             return
 
@@ -5045,8 +5083,10 @@ class Compiler:
                 f'if ({rank} != {len(subscripts)}) numeric_error({self.location(token)}, '
                 '"COMMON matrix subscript count is unsupported");'
             )
-        elif len(subscripts) != rank:
+        elif len(subscripts) > rank:
             self.error(f"expected {rank} subscripts for '{token.word}'", token)
+        # Fewer subscripts take the rest as 1: V(1,2) of DIM V(2,3,4) is
+        # V(1,2,1) (TAFC PB201214, tests/tafc/matrix-shapes.b).
         index = f"index_{self.temporaries}"
         self.temporaries += 1
         self.emit(
@@ -5743,6 +5783,15 @@ class Compiler:
                     limit = self.expression(
                         colon_stops=OUTPUT_END | {'FOR', '_'}
                     )
+                    if self.word == ',':
+                        # The fill characters of the input field, as in
+                        # INPUT @(17,2):X,50,'_..':_ (TAFC PB201214 compiles
+                        # it); jbcc reads the line without drawing them.
+                        self.advance()
+                        fill = self.expression(
+                            colon_stops=OUTPUT_END | {'FOR', '_'}
+                        )
+                        self.emit(f"(void){fill};")
                 suppress = self.omitted_concatenations != omitted_before
                 if self.word in CONCATENATION:
                     suppress = True
@@ -6667,6 +6716,7 @@ def compile_unit(
         expansion_steps=250_000 if browser else None,
         builtin_includes=builtin_includes,
         builtin_used=builtin_used,
+        tafj_syntax=tafj_syntax,
     )
     tokens = list(preprocessor.read(path))
     if preprocessor.package:

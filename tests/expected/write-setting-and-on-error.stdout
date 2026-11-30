@@ -4,6 +4,6 @@ then
 else
 32768	-2
 no record
-bad 128
-128
+bad 32768
+32768
 updated

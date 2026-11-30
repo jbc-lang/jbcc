@@ -222,6 +222,20 @@ void jbc_cleardata(void)
     while (input_data) drop_input_chunk();
 }
 
+const char *jbc_take_data(void)
+{
+    size_t length = 0;
+    for (const struct input_chunk *chunk = input_data; chunk; chunk = chunk->next)
+        length += chunk->length - chunk->offset;
+    char *out = allocate(length), *write = out;
+    while (input_data) {
+        memcpy(write, input_data->bytes + input_data->offset, input_data->length - input_data->offset);
+        write += input_data->length - input_data->offset;
+        drop_input_chunk();
+    }
+    return finish_bytes(out, length);
+}
+
 void jbc_data(const char *text)
 {
     size_t length = jbc_size(text);
@@ -415,6 +429,9 @@ int jbc_truth(const char *value)
 
 static int compare_decimals(struct decimal a, struct decimal b, int precision)
 {
+    /* From PRECISION 16 TAFC PB201214 compares every digit
+       (tests/tafc/compare-precision.b). */
+    if (precision >= 16) precision = -1;
     limit_places(&a, precision);
     limit_places(&b, precision);
     if (a.sign != b.sign) return a.sign - b.sign;
@@ -1428,6 +1445,14 @@ static struct jbc_slots *matrix_storage(struct jbc_slots *previous, const char *
         if (!s->bounds) fail("out of memory");
         memcpy(s->bounds, bounds, bytes);
         s->rank = rank;
+    } else if (s->rank != rank && !key && !mismatch) {
+        /* A local DIM can change the number of dimensions too, keeping the
+           elements in their linear order (TAFC PB201214,
+           tests/tafc/matrix-shapes.b). */
+        int *grown = realloc(s->bounds, bytes);
+        if (!grown) fail("out of memory");
+        s->bounds = grown;
+        return resize_storage(s, rank, bounds, count);
     } else if (s->rank != rank) {
         if (!mismatch) mismatch = key ? "incompatible COMMON matrix dimensions"
                                       : "incompatible local matrix dimensions";
@@ -2289,6 +2314,16 @@ static int record_missing(void)
     return 128;
 }
 
+/* A file statement given a variable that holds no open file takes ON
+   ERROR with 32768 in its SETTING variable and STATUS() -1 (TAFC PB201214,
+   tests/tafc/not-a-file.b). */
+static int not_a_file(jbc_variable *setting)
+{
+    if (setting) assign_value(setting, "32768");
+    last_file_status = -1;
+    return 32768;
+}
+
 static int file_succeeded(int status)
 {
     return file_result(status) == 0;
@@ -2296,6 +2331,7 @@ static int file_succeeded(int status)
 
 static const char *file_status_value(int status)
 {
+    if (status == -1) return "-1";
     return status == JBC_LOCKED ? "-2" : size_value((size_t)status);
 }
 
@@ -6557,6 +6593,9 @@ int jbc_select(const char *source, jbc_variable *list, jbc_variable *setting)
 int jbc_sselect(const char *source, jbc_variable *list, jbc_variable *setting)
 {
     struct memory_file *f = file_for(source ? source : jbc_default_file.value);
+    /* SSELECT of a dynamic array sorts it into the list (TAFC PB201214,
+       tests/tafc/data-stack.b). */
+    if (!f && source) return jbc_select(jbc_sort(source), list, setting);
     const char *value = "";
     size_t count = 0, length = 0;
     for (struct memory_record *r = f ? f->records : NULL; r; r = r->next) {
@@ -6877,8 +6916,8 @@ static struct memory_record **record_link(struct memory_file *f, const char *key
 int jbc_clear_file(const char *handle, jbc_variable *setting)
 {
     struct memory_file *file = file_for(handle);
-    if (setting) assign_value(setting, file ? "" : "128");
-    if (!file) return file_result(128);
+    if (!file) return not_a_file(setting);
+    if (setting) assign_value(setting, "");
     if (has_foreign_record_lock(file)) {
         /* Keep the original error status unless a LOCKED arm handles it. */
         if (setting) assign_value(setting, "32768");
@@ -6894,8 +6933,8 @@ int jbc_clear_file(const char *handle, jbc_variable *setting)
 int jbc_filelock(const char *handle, jbc_variable *setting)
 {
     struct memory_file *file = file_for(handle);
-    if (setting) assign_value(setting, file ? "0" : "128");
-    if (!file) return file_result(128);
+    if (!file) return not_a_file(setting);
+    if (setting) assign_value(setting, "0");
     if (has_foreign_record_lock(file)) {
         if (setting) assign_value(setting, "32768");
         file_result(32768);
@@ -6908,7 +6947,7 @@ int jbc_filelock(const char *handle, jbc_variable *setting)
 int jbc_fileunlock(const char *handle)
 {
     struct memory_file *file = file_for(handle);
-    if (!file) return file_succeeded(128);
+    if (!file) return !not_a_file(NULL);
     file->file_locked = 0;
     return file_succeeded(0);
 }
@@ -6924,8 +6963,8 @@ int jbc_delete_record(const char *handle, const char *key, jbc_variable *setting
         return file_result(0);
     }
 #endif
-    if (setting) assign_value(setting, f ? "0" : "128");
-    if (!f) return file_result(128);
+    if (!f) return not_a_file(setting);
+    if (setting) assign_value(setting, "0");
     struct record_lock *lock = find_lock(f, key);
     if (lock && lock->foreign) {
         if (setting) assign_value(setting, "32768");
@@ -7000,7 +7039,11 @@ const char *jbc_trans(const char *filename, const char *keys, const char *field,
 int jbc_read_record(const char *handle, const char *key, jbc_variable *out, jbc_variable *setting)
 {
     struct memory_file *f = file_for(handle);
-    struct memory_record *r = f ? *record_link(f, key) : NULL;
+    if (!f) {
+        assign_value(out, "");
+        return not_a_file(setting);
+    }
+    struct memory_record *r = *record_link(f, key);
     assign_value(out, r ? copy_value(r->value) : "");
     if (setting) assign_value(setting, r ? "" : "128");
     if (r) count_userstat(&record_read_count);
@@ -7033,10 +7076,7 @@ int jbc_release_lock(const char *handle, const char *key)
 static int lock_for_update(struct memory_file *f, const char *key, jbc_variable *setting,
                            int shared)
 {
-    if (!f) {
-        if (setting) assign_value(setting, "32768");
-        return 32768;
-    }
+    if (!f) return not_a_file(setting);
     struct record_lock *lock = find_lock(f, key);
     if (lock && lock->foreign) {
         if (blocked_record_locks < SIZE_MAX) ++blocked_record_locks;
@@ -7056,7 +7096,10 @@ static int read_locked(const char *handle, const char *key, jbc_variable *out, j
                        int shared)
 {
     struct memory_file *f = file_for(handle);
-    if (!f) assign_value(out, "");
+    if (!f) {
+        assign_value(out, "");
+        return not_a_file(setting);
+    }
     int status = lock_for_update(f, key, setting, shared);
     if (status) return file_result(status);
     return jbc_read_record(handle, key, out, setting);
@@ -7075,7 +7118,9 @@ int jbc_readl(const char *handle, const char *key, jbc_variable *out, jbc_variab
 
 int jbc_recordlocku(const char *handle, const char *key, jbc_variable *setting)
 {
-    int status = lock_for_update(file_for(handle), key, setting, 0);
+    struct memory_file *f = file_for(handle);
+    if (!f) return not_a_file(setting);
+    int status = lock_for_update(f, key, setting, 0);
     if (!status && setting) assign_value(setting, "");
     return file_result(status);
 }
@@ -7086,6 +7131,7 @@ int jbc_matread(const char *handle, const char *key, jbc_variable *dest, int ran
     /* A record that is not there leaves INMAT() as it was (TAFC PB201214,
        tests/tafc/group1-files.b). */
     struct memory_file *f = file_for(handle);
+    if (!f) return not_a_file(setting);
     if (update) {
         int status = lock_for_update(f, key, setting, 0);
         if (status) return file_result(status);
@@ -7122,8 +7168,11 @@ int jbc_read_field(const char *handle, const char *key, const char *field, jbc_v
         numeric_error(file, line, column, update ? "READVU requires a numeric field number"
                                                  : "READV requires a numeric field number");
     struct memory_file *f = file_for(handle);
+    if (!f) {
+        assign_value(out, "");
+        return not_a_file(setting);
+    }
     if (update) {
-        if (!f) assign_value(out, "");
         int status = lock_for_update(f, key, setting, update == 2); /* 2: READVL */
         if (status) return file_result(status);
     }
@@ -7154,7 +7203,7 @@ static int write_record_status(const char *handle, const char *key, const char *
        to such files, as LOG.WRITE does). */
     if (!f) return 0;
 #endif
-    if (!f) return 128;
+    if (!f) return -1;
     struct record_lock *lock = find_lock(f, key);
     if (lock && lock->foreign) return 32768;
     struct memory_record **link = record_link(f, key);
@@ -7183,6 +7232,7 @@ int jbc_write_record(const char *handle, const char *key, const char *value,
                      jbc_variable *setting, int keep_lock)
 {
     int status = write_record_status(handle, key, value, 0, keep_lock);
+    if (status == -1) return !not_a_file(setting);
     if (setting) assign_value(setting, status ? size_value((size_t)status) : "");
     return file_succeeded(status);
 }
@@ -7196,6 +7246,7 @@ int jbc_write_field(const char *handle, const char *key, const char *field, cons
                                                     : "WRITEV requires a positive integer field number");
     int64_t position = integer(field, file, line, column);
     int status = write_record_status(handle, key, value, position, keep_lock);
+    if (status == -1) return !not_a_file(setting);
     if (setting) assign_value(setting, status ? size_value((size_t)status) : "");
     return file_succeeded(status);
 }
@@ -7209,6 +7260,7 @@ int jbc_matwrite(const char *handle, const char *key, const jbc_variable *src, i
     if (jbc_emulation_prime && src[0].value && *src[0].value)
         record = jbc_concat(jbc_concat(record, "\376"), src[0].value);
     int status = write_record_status(handle, key, record, 0, keep_lock);
+    if (status == -1) return not_a_file(setting);
     if (setting) {
         const char *result = status == 128 ? "128" : "32768";
         assign_value(setting, status ? result : jbc_dcount(record, "\376"));
@@ -7685,9 +7737,10 @@ const char *jbc_pwr(const char *left, const char *right, const char *file, int l
     struct decimal base, exponent;
     if (!parse_decimal(left, &base) || !parse_decimal(right, &exponent))
         numeric_error(file, line, column, "PWR requires numeric operands");
+    /* TAFC PB201214 gives NaN, as C does (tests/tafc/data-stack.b). */
     if (base.sign < 0 && exponent.places) {
-        fprintf(stderr, "%s:%d:%d: negative base with fractional exponent in PWR\n", file, line, column);
-        return "0";
+        long double whole = strtold(right, NULL);
+        if (whole != floorl(whole)) return "0.0nan";
     }
     if (!base.sign && exponent.sign < 0) return "0.0inf";
 
@@ -8011,6 +8064,8 @@ void jbc_chain(const char *command, const char *file, int line, int column)
 #ifdef JBC_SLEEP
 static void pause_for(struct timespec delay, const char *failure, const char *file, int line, int column)
 {
+    /* What was printed shows before the pause, as TAFC PB201214 writes it. */
+    fflush(stdout);
     while (delay.tv_sec || delay.tv_nsec) {
         struct timespec remaining;
         if (nanosleep(&delay, &remaining) == 0) break;
@@ -8551,6 +8606,8 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
     if (!jbc_compare(code, "1027", -1) || !jbc_compare(code, "1029", -1) ||
         !jbc_compare(code, "1039", -1) || !jbc_compare(code, "2090", -1))
         return "";
+    /* 26: the INPUT prompt (TAFC PB201214, tests/tafc/data-stack.b). */
+    if (!jbc_compare(code, "26", -1)) return jbc_input_prompt;
     if (jbc_compare(code, "14", -1))
         numeric_error(file, line, column, jbc_concat("unsupported SYSTEM key ", code));
     fflush(stdout);
@@ -8577,6 +8634,7 @@ const char *jbc_cursor(const char *col, const char *row, const char *file, int l
             "\033[m\017", "\033[5i", "\033[4i", "\033[C", "\n",
         };
         int64_t code = truncated(col, file, line, column);
+        if (code == -128) return "\033[m\017";
         if (code < 0) return -code < (int64_t)(sizeof codes / sizeof *codes) ? codes[-code] : "";
         if (!code) return "\r";
         char *out = allocate(24);
@@ -8740,7 +8798,9 @@ static int render_banner(struct report *r, const struct report_banner *banner, c
     int pending_line = 0;
     int no_pause = 0;
     while (*p) {
-        if (*p == '\'' || *p == '"') {
+        /* Only single quotes hold options: "P" is text (TAFC PB201214,
+           tests/tafc/heading-quotes.b). */
+        if (*p == '\'') {
             char quote = *p++;
             if (*p == quote) {
                 report_char(r, *p++);
@@ -8986,6 +9046,8 @@ void jbc_output(int channel, const char *text, const char *file, int line, int c
 void jbc_printerr(const char *value, const char *file, int line, int column)
 {
     (void)file, (void)line, (void)column;
+    /* TAFC PB201214 prints nothing for an empty id (tests/tafc/data-stack.b). */
+    if (!*value) return;
     const char *fields = value, *id = take_field(&fields, 254);
     const char *argument = fields ? take_field(&fields, 254) : "";
     const char *text = known_error_text(id, argument);

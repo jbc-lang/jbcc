@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+### Behaviour changes
+
+Programs that give other results, to match TAFC PB201214 on the jBC
+guide's examples (R12-PROBES.md batch 20):
+
+- A record or file statement (READ, WRITE, DELETE, MATREAD, MATWRITE,
+  CLEARFILE, FILELOCK and the others) given a variable that holds no open
+  file takes ON ERROR, sets SETTING to 32768 and `STATUS()` to -1; jbcc
+  gave 128 and READ and MATWRITE skipped ON ERROR
+  (`tests/tafc/not-a-file.b`).
+- `@DATA` takes what DATA queued and empties the queue; it was ''.
+  SYSTEM(26) is the INPUT prompt; jbcc stopped. SSELECT of a dynamic
+  array sorts it into the list; jbcc failed (`tests/tafc/data-stack.b`).
+- From PRECISION 16 comparisons take every digit
+  (`tests/tafc/compare-precision.b`).
+- HEADING and FOOTING read options only in single quotes: `"P"` is text
+  (`tests/tafc/heading-quotes.b`).
+- PWR and `^` of a negative base with a fractional exponent give `0.0nan`
+  without a message; `@(-128)` ends attributes; PRINTERR of '' prints
+  nothing; MSLEEP and SLEEP show what was printed before they pause.
+
+### Changed
+
+Programs jbcc refused to compile and now compiles, as TAFC does
+(`tests/tafc/source-lines.b`, `tests/tafc/matrix-shapes.b`):
+
+- A line of dots is a label named by its dots, and dots after `;` an
+  empty statement. A line that starts with a `$` directive jpp does not
+  know ends the source.
+- A matrix element with fewer subscripts than dimensions takes the rest as
+  1, and a local DIM can change the number of dimensions.
+- SELECT takes ON ERROR, and INPUT takes fill characters after the length
+  (`INPUT @(17,2):X,50,'_..':_`).
+
 ## 0.13.0 (2026-11-30)
 
 ### Behaviour changes

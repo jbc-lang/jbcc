@@ -17,7 +17,7 @@ MATREAD B FROM 'id' ELSE STOP
 PRINT B(1,1),B(2,2)
 Bad = 'EXPLICIT'
 MATWRITE B ON Bad,'id' SETTING N ON ERROR
-   PRINT 'unexpected I/O error'
+   PRINT 'not a file ':STATUS()
 END
 PRINT N
 MATWRITE A TO F,'id'

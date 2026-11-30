@@ -4,6 +4,6 @@ gone 3
 retained
 default cleared
 reused
-error 128
-128
+error 32768
+32768
 reused
