@@ -3023,19 +3023,21 @@ static const char *join_sorted_elements(struct sort_element *elements, size_t co
     return finish_bytes(out, (size_t)(write - out));
 }
 
+/* SORT splits at field, value and subvalue marks; a text mark stays in
+   its element (TAFC PB201214, tests/tafc/sort-selecte.b). */
 const char *jbc_sort(const char *source)
 {
     size_t count = 1, length = jbc_size(source);
     const char *limit = source + length;
     for (const char *p = source; p < limit; ++p)
-        if ((unsigned char)*p >= 249) ++count;
+        if ((unsigned char)*p >= 252 && (unsigned char)*p <= 254) ++count;
     if (count == 1) return source;
 
     struct sort_element *elements = calloc(count, sizeof *elements);
     if (!elements) fail("out of memory");
     const char *start = source, *end = source;
     for (size_t i = 0; i < count; ++i) {
-        while (end < limit && (unsigned char)*end < 249) ++end;
+        while (end < limit && ((unsigned char)*end < 252 || (unsigned char)*end > 254)) ++end;
         elements[i] = (struct sort_element){start, (size_t)(end - start)};
         if (end < limit) start = ++end;
     }
@@ -6424,8 +6426,12 @@ void jbc_selecte(jbc_variable *list, jbc_variable *setting)
 {
     jbc_variable *dest = list_slot(list);
     if (setting) assign_value(setting, "0");
-    if (select_lists[0].value) *dest = select_lists[0];
-    else assign_value(dest, "");
+    /* The copy starts at the beginning of the default list, whatever
+       READNEXT has taken from it (TAFC PB201214, tests/tafc/sort-selecte.b). */
+    if (select_lists[0].value) {
+        *dest = select_lists[0];
+        if (!dest->array_list || *dest->value) dest->remove_offset = 0;
+    } else assign_value(dest, "");
     file_result(0);
 }
 

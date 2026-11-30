@@ -299,6 +299,18 @@ order of T24 use.
   `period-label` ones now match TAFC. Left: MATBUILD and MATPARSE with
   element 0 of a two-dimensional matrix, and REUSE of a power, which TAFC
   does not broadcast.
+- [x] 13. The rest of the sweep. `sort-selecte.b`. Fixed: SORT splits at
+      FM, VM and SM only; SELECTE copies the default list from its start.
+      Left, as rare in T24 or TAFC's own faults: evaluation order inside
+      one expression (COL1(), REMOVE with its delimiter variable); EXECUTE
+      of shell commands, which TAFC runs without a shell; FOLD, SOUNDEX,
+      the bit functions, the two-digit FMT mask with commas, DTX and XTD
+      past 32 bits, SSUB and SDIV precision arguments, PWR of a huge
+      exponent, MAKETIMESTAMP with a fraction, `@()` past 32 bits, NUL
+      bytes in SORT; and the snippets on which TAFC crashed
+      (`float-arithmetic`, `single-index-substring-assignment`).
+      TAFC rejects 29 snippets: jbcc's extensions or syntax it does not
+      take.
 
 ## Next
 

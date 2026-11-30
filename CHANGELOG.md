@@ -34,6 +34,9 @@ PB201214 as its recorded probe shows (R12-PROBES.md, snippet sweep):
   too (`SPLICE('', '+', '')` is `+`). COUNTS gives `''` for an empty last
   element. SEQS, CHARS and STRS treat an empty element as SEQ, CHAR and STR
   do, and `CHAR('')` is byte 0 (`tests/tafc/literals-and-trim.b`).
+- SORT splits at field, value and subvalue marks only; a text or item
+  mark stays inside its element. SELECTE copies the default list from its
+  start, not from where READNEXT has reached (`tests/tafc/sort-selecte.b`).
 
 ## 0.10.0 (2026-11-30)
 
