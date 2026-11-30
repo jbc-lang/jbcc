@@ -8,9 +8,9 @@ ELSE
     CRT 'unit ':SYSTEM(0)
 END
 * The reference generator uses UNIT when both operands are present.
-REWIND UNIT(0) ON 1 / 0 ELSE CRT 'unit override ':SYSTEM(0)
+REWIND UNIT(0) ON 1 / '0' ELSE CRT 'unit override ':SYSTEM(0)
 REWIND THEN CRT 'unexpected success'
 CRT SYSTEM(0):':':STATUS()
 REWIND = 'variable'
 CRT REWIND
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

@@ -3,9 +3,9 @@ CRT '[':@ID:']'
 ID = 'local'
 @ID = 'seed-':(1+2)
 CRT ID:':':@ID[6,1]
-SELECT 'ordinary'
+SEL.D = 'ordinary' ; SELECT SEL.D
 READNEXT Key THEN CRT Key:':':@ID ELSE STOP
-SELECT 'one':@FM:'two' TO Keys
+SEL.D = 'one':@FM:'two' ; SELECT SEL.D TO Keys
 READNEXT @ID, Position FROM Keys SETTING Status THEN CRT @ID:':':Position:':':Status ELSE STOP
 LOOP WHILE READNEXT @ID FROM Keys DO
     CRT @ID

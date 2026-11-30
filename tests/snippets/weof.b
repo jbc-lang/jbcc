@@ -5,9 +5,9 @@ WEOF FROM 2 + 3
 ELSE
     CRT 'from ':SYSTEM(0)
 END
-WEOF UNIT(3) ON 1 / 0 ELSE CRT 'unit ':SYSTEM(0)
+WEOF UNIT(3) ON 1 / '0' ELSE CRT 'unit ':SYSTEM(0)
 WEOF THEN CRT 'unexpected success'
 CRT SYSTEM(0):':':STATUS()
 WEOF = 'variable'
 CRT WEOF
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

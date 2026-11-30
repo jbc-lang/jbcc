@@ -350,15 +350,24 @@ order of T24 use.
       its table, whatever follows, and TAFC rejects even `DATE = 5`. Only
       one unit of R07, R10, R12 and R13 (about 70,000) used one, EBS.TESTING
       (`ALL = 'N'`), which TAFC rejects too. Fixed: the 453 words are not
-      names, `--keyword-names` keeps the leniency for R19 and the unit
+      names, `--tafj-syntax` keeps the leniency for R19 and the unit
       tests. That exposed a real gap: jbccom's `resultant ':'` lets a colon
       end any expression, so `EXECUTE 'CATALOG ':F: PASSLIST L` passes L;
       jbcc had read PASSLIST as a variable. `trailing-colon.b`. jbcc's
       tests that check the leniency keep it with
-      `* jbcc-options: --keyword-names`.
-      Next: the other jbccom checks jbcc lacks: constant division by zero,
-      SELECT of a literal, `@COMPANYNO` and `@SYS.BELL`, and a few
-      statement forms.
+      `* jbcc-options: --tafj-syntax`.
+- [x] 17. jbccom's other checks, each from `jbc_parser.y` and a TAFC
+      run: constant division by zero (jbccom folds number literals: `1 / 0`,
+      `1 / (2 - 2)` and `1 ** -1 / 0` are refused, `X / 0`, `1 / '0'`,
+      MOD and DIV are not); SELECT of an expression (`opt_select_fdsc` is
+      `ident_options`); HUSH alone; a tape channel after TO (`on_from` is ON
+      or FROM, and R13 has `READT X FROM U`); a label after `;`; REM as a
+      comment at the start of a continued line; `@COMPANYNO`, `@SYS_BELL`,
+      `@USER_NO`, the only @ names jbcc knows that TAFC does not (T24
+      uses `@SYS.BELL` and `@USER.NO`, which TAFC knows). The option
+      `--keyword-names` became `--tafj-syntax`, which covers them all but
+      the constant division and REM. Snippets that divided by `0` to force
+      a runtime error now divide by `'0'`, which TAFC accepts.
 
 ## Next
 

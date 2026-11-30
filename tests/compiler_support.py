@@ -48,7 +48,7 @@ class NativeCompiler:
 
 def header_options(sources):
     """jbcc options a test program asks for in a comment line, as
-    the TAFC probes do: "* jbcc-options: --keyword-names"."""
+    the TAFC probes do: "* jbcc-options: --tafj-syntax"."""
     options = []
     for source in sources:
         try:

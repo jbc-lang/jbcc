@@ -7,4 +7,4 @@ IF FLAG THEN CRT 'wrong' ELSE CRT 'no'
 CRT K; EQU K TO 8; * updated for the next line
 CRT K
 N = 1; EQU = N + 1; CRT EQU
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

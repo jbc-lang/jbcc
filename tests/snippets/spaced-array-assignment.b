@@ -13,4 +13,4 @@ CRT M(1)<1>
 PAGE <1> = 4
 CRT PAGE<1>
 CRT A < 1 >= 0, A <= 2, A <> 5
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

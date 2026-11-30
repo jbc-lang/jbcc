@@ -1034,8 +1034,31 @@ def test_reserved_words_are_not_names(compiler, source):
     assert run.returncode != 0
     assert 'is a reserved word and cannot be a name' in run.stderr
     lenient = subprocess.run(
-        [CLI, '--keyword-names', path, '-o', compiler.c],
+        [CLI, '--tafj-syntax', path, '-o', compiler.c],
         capture_output=True,
         text=True,
     )
     assert 'reserved word' not in lenient.stderr
+
+
+@pytest.mark.parametrize(
+    'expression, rejected',
+    [
+        ('1 / 0', True),
+        ('1 / (2 - 2)', True),
+        ('1 ** -1 / 0', True),
+        ('X / 0', False),
+        ("1 / '0'", False),
+        ('MOD(1, 0)', False),
+    ],
+)
+def test_constant_division_by_zero(compiler, expression, rejected):
+    # jbccom folds number literals and refuses a constant zero divisor,
+    # "Constant expression divides by 0"; anything else divides at runtime.
+    path = compiler.work / 'divide.b'
+    path.write_text(f'X = 4\nY = {expression}\nCRT "ok"\n')
+    run = subprocess.run(
+        [CLI, path, '-o', compiler.c], capture_output=True, text=True
+    )
+    assert ('constant expression divides by 0' in run.stderr) == rejected
+    assert (run.returncode != 0) == rejected

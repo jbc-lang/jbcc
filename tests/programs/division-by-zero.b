@@ -1,1 +1,1 @@
-PRINT 7 / 0
+PRINT 7 / '0'

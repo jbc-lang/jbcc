@@ -1,6 +1,7 @@
 """Translate a subset of jBC to standalone C99."""
 
 import argparse
+from fractions import Fraction
 import math
 import os
 import re
@@ -305,6 +306,10 @@ SESSION_VARIABLES = {
     'COMPANYNO': 'jbc_company_no',
 }
 
+# @ names jbcc takes from the guide or from TAFJ that TAFC PB201214's jbccom
+# does not know ("Unknown @ system constant"); R19 and unit tests keep them.
+TAFJ_SYSTEM_NAMES = {'COMPANYNO', 'SYS_BELL', 'USER_NO'}
+
 
 SYSTEM_CONSTANTS = {
     'TRUE': '"1"',
@@ -403,6 +408,39 @@ RESERVED_WORDS = frozenset({
     'WRITEU', 'WRITEV', 'WRITEVU', 'WRITEX', 'WRITEXML', 'WRITEXMLU', 'WRITEXU', 'XLATE',
     'XML.ADD.NODE', 'XML.ADD.TEXT', 'XML.GET.TAG.VALUE', 'XML.VALIDATE', 'XMLTODYN', 'XMLTOXML', 'XTD',
 })
+
+class NumericConstant(str):
+    """The C text of an expression made only of number literals, with its
+    value, so a division by a constant 0 can be refused as jbccom refuses
+    it: "Constant expression divides by 0" for 1 / 0 or 1 / (2 - 2), not for
+    X / 0 or 1 / '0' (TAFC PB201214, tests/test_diagnostics.py)."""
+
+    def __new__(cls, text, value):
+        constant = super().__new__(cls, text)
+        constant.value = value
+        return constant
+
+
+def fold_constants(op, left, right):
+    """The value of left op right when both are NumericConstant, or None."""
+    if not (isinstance(left, NumericConstant) and isinstance(right, NumericConstant)):
+        return None
+    a, b = left.value, right.value
+    try:
+        if op == '+':
+            return a + b
+        if op == '-':
+            return a - b
+        if op == '*':
+            return a * b
+        if op == '/':
+            return a / b
+        if op in ('^', '**') and b.denominator == 1 and abs(b) <= 64 and (a or b >= 0):
+            return a ** int(b)
+    except ZeroDivisionError:
+        return None
+    return None
+
 
 OUTPUT_END = {";", "\n", "ELSE", "WHILE", "UNTIL", "REPEAT", "NEXT"}
 FORMAT_BOUNDARIES = OUTPUT_END | {
@@ -566,9 +604,10 @@ def lex_line(line, n, path, words, parentheses, *, source_line=False):
         # (tests/tafc/slash-comments.b).
         if word == '/' and line.startswith('/', offset):
             break
-        if len(words) in (first_on_line, statement_start) and (
-            word.startswith('*') or word in ('!', 'REM')
-        ):
+        if (
+            len(words) in (first_on_line, statement_start)
+            and (word.startswith('*') or word == '!')
+        ) or (word == 'REM' and len(words) == statement_start):
             # A comma continues the expression onto this physical line.
             # jpp's leading REM comment rule requires whitespace or end of line.
             if not (
@@ -1276,7 +1315,7 @@ class Compiler:
         emulation='prime',
         stub_c_functions=False,
         tafj_literals=False,
-        keyword_names=False,
+        tafj_syntax=False,
     ):
         if emulation not in EMULATIONS:
             raise Diagnostic(f"unknown emulation '{emulation}'")
@@ -1293,8 +1332,8 @@ class Compiler:
         # keeps it as written.
         self.tafj_literals = tafj_literals
         # R19 scans and unit tests only: TAFJ, for which R19 was written,
-        # may take a word jbccom reserves as a name.
-        self.keyword_names = keyword_names
+        # takes some syntax jbccom refuses (--tafj-syntax).
+        self.tafj_syntax = tafj_syntax
         self.path = path
         self.unit = unit
         self.encoding = encoding
@@ -1389,6 +1428,7 @@ class Compiler:
     def advance(self):
         if self.recording is not None:
             self.recording.append(self.current)
+        self.previous = getattr(self, "current", None)
         self.current = self.tokens.popleft()
 
     def recorded_expression(self):
@@ -1436,10 +1476,15 @@ class Compiler:
             or matrix.common_block is not None
         )
 
+    def known_system_name(self):
+        """Reject an @ name TAFC PB201214 does not know, as jbccom does."""
+        if not self.tafj_syntax and self.word in TAFJ_SYSTEM_NAMES:
+            self.error(f"unknown @ system constant '@{self.word}'")
+
     def reserved_name(self, name, token=None):
         """Reject a word jbccom reserves as a variable, matrix or parameter
         name, as TAFC PB201214 does (RESERVED_WORDS)."""
-        if not self.keyword_names and name in RESERVED_WORDS:
+        if not self.tafj_syntax and name in RESERVED_WORDS:
             self.error(f"'{name}' is a reserved word and cannot be a name", token)
 
     def variable(self, name):
@@ -1532,9 +1577,12 @@ class Compiler:
             )
             if word == '+':
                 return operand
-            return self.temporary(
+            negated = self.temporary(
                 f"jbc_negate({operand}, {self.location(operator)})"
             )
+            if isinstance(operand, NumericConstant):
+                return NumericConstant(negated, -operand.value)
+            return negated
         if word == '(':
             self.advance()
             value = self.expression()
@@ -1543,6 +1591,7 @@ class Compiler:
         elif word == '@':
             target = self.current
             self.advance()
+            self.known_system_name()
             if self.word == '(':
                 return self.postfix(
                     self.cursor_expression(target), locate_source
@@ -2105,7 +2154,10 @@ class Compiler:
             if dot and self.tafj_literals:
                 fraction = fraction.rstrip('0')
                 word = (whole.lstrip('0') or '0') + (dot + fraction if fraction else '')
-            value = c_string(word if dot else (whole.lstrip('0') or '0'))
+            value = NumericConstant(
+                c_string(word if dot else (whole.lstrip('0') or '0')),
+                Fraction(word if word[0] != '.' else '0' + word),
+            )
         elif self.current.kind == 'string':
             value = long_string(word[1:-1], self.encoding)
         else:
@@ -2277,7 +2329,7 @@ class Compiler:
         # a reserved word after one, not called, starts the next clause:
         # EXECUTE 'X': PASSLIST L passes L (T24 EB.COMPILE).
         if (
-            not self.keyword_names
+            not self.tafj_syntax
             and self.current.kind == 'name'
             and self.word in RESERVED_WORDS
             and self.following.word != '('
@@ -2365,10 +2417,24 @@ class Compiler:
             elif operator in ('^', '**'):
                 self.uses_math = True
                 call = f"jbc_pwr({left}, {right}, {self.location(token)})"
+                folded = fold_constants(operator, left, right)
+                if folded is not None:
+                    left = NumericConstant(self.temporary(call), folded)
+                    continue
             elif concatenating:
                 call = f"jbc_concat({left}, {right})"
             else:
+                if (
+                    operator == '/'
+                    and isinstance(left, NumericConstant)
+                    and isinstance(right, NumericConstant)
+                    and right.value == 0
+                ):
+                    self.error("constant expression divides by 0", token)
+                folded = fold_constants(operator, left, right)
                 left = self.arithmetic(token, left, right, operator)
+                if folded is not None:
+                    left = NumericConstant(left, folded)
                 continue
             left = self.temporary(call)
         return left
@@ -3078,7 +3144,11 @@ class Compiler:
             call = f"jbc_readt(&{slot}, {channel}, {self.location(opening)})"
         elif opening.word == 'WRITET':
             record = self.temporary(self.expression())
-            channel = self.tape_channel(unit, ('ON', 'TO', 'FROM'))
+            # jbccom's tape channel is ON or FROM (on_from); the guide's TO
+            # is TAFJ syntax.
+            channel = self.tape_channel(
+                unit, ('ON', 'TO', 'FROM') if self.tafj_syntax else ('ON', 'FROM')
+            )
             call = f"jbc_writet({record}, {channel}, {self.location(opening)})"
         else:
             channel = self.tape_channel(unit)
@@ -3583,6 +3653,10 @@ class Compiler:
                 or self.word != 'ON'
                 or self.following.word != 'ERROR'
             ):
+                # jbccom's SELECT takes a variable (ident_options), not an
+                # expression: SELECT '10' TO L is a syntax error in TAFC.
+                if not self.tafj_syntax and self.current.kind != 'name':
+                    self.error(f"{opening.word} takes a variable, not '{self.word}'")
                 source = self.expression()
         dest = self.select_list('TO')
         setting = self.file_setting()
@@ -5425,6 +5499,9 @@ class Compiler:
                 state = '"1"' if self.word == 'ON' else '"0"'
                 self.advance()
             elif not self.word or self.word in OUTPUT_END or self.word in stops:
+                # jbccom's HUSH takes ON, OFF or an expression.
+                if not self.tafj_syntax:
+                    self.error("HUSH requires ON, OFF or an expression", opening)
                 state = 'NULL'
             else:
                 state = self.expression()
@@ -5690,6 +5767,7 @@ class Compiler:
             or self.following.word in SESSION_VARIABLES
         ):
             self.advance()
+            self.known_system_name()
             slot = RECORD_VARIABLES.get(self.word) or SESSION_VARIABLES[
                 self.word
             ]
@@ -5849,6 +5927,16 @@ class Compiler:
                 self.advance()
                 continue
             if is_label(self.current, self.following):
+                # jbccom takes a label only at the start of a line, not after
+                # a semicolon (TAFC PB201214: X = 1; L: Y = 2 is an error).
+                before = getattr(self, 'previous', None)
+                if (
+                    not self.tafj_syntax
+                    and before is not None
+                    and before.word == ';'
+                    and before.line == self.current.line
+                ):
+                    self.error("a label must start a line")
                 token = self.local_label()
                 if token.word in self.labels:
                     self.error("duplicate label", token)
@@ -6519,7 +6607,7 @@ def compile_unit(
     emulation='prime',
     stub_c_functions=False,
     tafj_literals=False,
-    keyword_names=False,
+    tafj_syntax=False,
 ):
     encoding = SOURCE_ENCODINGS[source_encoding]
     unit = Compiler(
@@ -6537,7 +6625,7 @@ def compile_unit(
         emulation=emulation,
         stub_c_functions=stub_c_functions,
         tafj_literals=tafj_literals,
-        keyword_names=keyword_names,
+        tafj_syntax=tafj_syntax,
     )
     preprocessor = Preprocessor(
         directories,
@@ -6615,7 +6703,7 @@ def compile_program(
     # jbccom reserves as a name; so may the routines it is built with.
     unit_options = dict(unit_options or {})
     if any(str(path).endswith('.tut') for path in paths):
-        unit_options.setdefault('keyword_names', True)
+        unit_options.setdefault('tafj_syntax', True)
     for i, path in enumerate(paths):
         unit = compile_unit(
             path,
@@ -7111,13 +7199,14 @@ def main(argv=None):
     )
     diagnostics = cli.add_argument_group('diagnostics')
     diagnostics.add_argument(
-        '--keyword-names',
+        '--tafj-syntax',
         action='store_true',
         help=option_help(
             """
-            Accept a word jbccom reserves, such as KEY, DATE or PROGRAM, as a
-            variable, matrix or parameter name, as TAFJ does. By default jbcc
-            rejects it, as TAFC's jbccom does.
+            Accept what TAFJ, for which T24 R19 was written, takes and TAFC's
+            jbccom refuses: a reserved word such as KEY, DATE or PROGRAM as a
+            name, SELECT of an expression, and @COMPANYNO, @SYS_BELL and
+            @USER_NO. By default jbcc refuses them, as jbccom does.
             """
         ),
     )
@@ -7204,7 +7293,7 @@ def main(argv=None):
             defer_unassigned_reads=not args.reject_unassigned_reads,
             builtin_includes=args.builtin_includes,
             emulation=args.emulation,
-            unit_options={'keyword_names': True} if args.keyword_names else None,
+            unit_options={'tafj_syntax': True} if args.tafj_syntax else None,
         )
         if args.exe or args.run:
             destination = (

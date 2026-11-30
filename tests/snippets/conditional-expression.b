@@ -1,6 +1,6 @@
-V = IF 1 THEN 'yes' ELSE (1 / 0)
+V = IF 1 THEN 'yes' ELSE (1 / '0')
 CRT V
-CRT IF 0 THEN 1 / 0 ELSE 'no'
+CRT IF 0 THEN 1 / '0' ELSE 'no'
 CRT IF 1 THEN 2 ELSE 3 + 10
 CRT IF 0 THEN 2 ELSE (3 + 10)
 CRT IF 1 THEN 2 ELSE 3 ^ 2

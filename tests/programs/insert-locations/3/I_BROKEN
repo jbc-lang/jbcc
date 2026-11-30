@@ -1,1 +1,1 @@
-EQU BAD TO 1 / 0
+EQU BAD TO 1 / '0'

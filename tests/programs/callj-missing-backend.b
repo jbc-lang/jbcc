@@ -7,4 +7,4 @@ END
 CRT CALLJ
 CALLJ 'example.Tools', 'format', CALLJ:'!' SETTING Response ON ERROR CRT 'handler'
 CRT Response
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

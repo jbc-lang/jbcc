@@ -5,7 +5,7 @@
 ### Behaviour changes
 
 Programs that ran before and now give other results, each to match TAFC
-PB201214 as its recorded probe shows (R12-PROBES.md batches 15 and 16):
+PB201214 as its recorded probe shows (R12-PROBES.md batches 15 to 17):
 
 - `RND(0)` and `RND('')` give 0, and a negative bound is taken by its
   magnitude; jbcc stopped. SYSTEM(1036) is the blocked lock count and a
@@ -14,13 +14,21 @@ PB201214 as its recorded probe shows (R12-PROBES.md batches 15 and 16):
   (`tests/tafc/system-clock-t24.b`).
 - A word jbccom reserves (453, such as KEY, DATE, PROGRAM or ALL) is no
   longer a variable, matrix or parameter name, as in TAFC's jbccom;
-  `--keyword-names` keeps the old leniency, which R19's TAFJ code needs.
+  `--tafj-syntax` keeps the old leniency, which R19's TAFJ code needs.
   One unit of R07, R12 and R13 relied on it, `EBS.TESTING` with
   `ALL = 'N'`, which TAFC rejects too.
 - A colon at the end of an expression ends it before a reserved word, as
   in jbccom's grammar: `EXECUTE 'X': PASSLIST L` passes the list L; jbcc
   read PASSLIST as a variable and dropped the clause (T24 EB.COMPILE;
   `tests/tafc/trailing-colon.b`).
+- As in jbccom: a division by a constant 0 (`1 / 0`, `1 / (2 - 2)`) is
+  refused when compiled; SELECT takes a variable; HUSH takes ON, OFF or an
+  expression; WRITET's channel follows ON or FROM, not TO; a label starts a
+  line; REM starts a comment only at the start of a statement, not of a
+  continued line; `@COMPANYNO`, `@SYS_BELL` and `@USER_NO` are unknown
+  (`@SYS.BELL` and `@USER.NO` are known).
+  `--tafj-syntax` (the option above) accepts all of these but the first
+  and the REM rule.
 
 ## 0.11.0 (2026-11-30)
 

@@ -5,4 +5,4 @@ RANDOMIZE(RANDOMIZE / 0)
 N = RND(50)
 IF N < 0 OR N >= 50 THEN ABORT
 CRT RANDOMIZE:':':RND(1)
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax

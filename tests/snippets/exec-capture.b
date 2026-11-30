@@ -5,4 +5,4 @@ CRT Result
 CRT @SYSTEM.RETURN.CODE
 EXEC "printf 'visible\n'"
 CRT @SYSTEM.RETURN.CODE
-* jbcc-options: --keyword-names
+* jbcc-options: --tafj-syntax
