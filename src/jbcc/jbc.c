@@ -1908,8 +1908,49 @@ static int64_t index_value(const char *text)
     return whole_number(n);
 }
 
+/* Updates TAFC PB201214 makes its own way (tests/tafc/replace-positions.b):
+   - <f,0,s> with s not 0 reads the field as subvalues alone, value marks
+     and all: <1,0,1> of a]b is all of a]b, and <f,0,-1> adds a subvalue
+     at the end of the field;
+   - <0,v,s> builds the element as in an empty field 1 and puts it before
+     the array with no mark: <0,3,2> = N of a is ]]\Na.
+   NULL when neither applies. */
+static const char *special_update(const char *s, const int64_t *index, int count,
+                                  const char *replacement)
+{
+    if (index[0] == 0) {
+        int64_t inner[3] = {1, count > 1 ? index[1] : 0, count > 2 ? index[2] : 0};
+        int depth = count;
+        while (depth > 1 && inner[depth - 1] == 0) --depth;
+        for (int i = 1; i < depth; ++i)
+            if (inner[i] == 0) inner[i] = 1;
+        if (depth > 1 && inner[1] < 0) inner[1] = -1;
+        if (depth > 2 && inner[2] < 0) inner[2] = -1;
+        return jbc_concat(array_part("", 0, inner, depth, 0, replacement, 0), s);
+    }
+    if (count == 3 && index[1] == 0 && index[2] != 0 && index[0] != 0) {
+        size_t len = jbc_size(s);
+        int64_t field[1] = {index[0]};
+        const char *text = array_part(s, len, field, 1, 0, NULL, 0);
+        int64_t sub[3] = {0, 0, index[2] < 0 ? -1 : index[2]};
+        const char *updated = array_part(text, jbc_size(text), sub, 3, 2, replacement, 0);
+        return array_part(s, len, field, 1, 0, updated, 0);
+    }
+    return NULL;
+}
+
 const char *jbc_array(const char *s, const char **indices, int count, const char *replacement)
 {
+    if (replacement) {
+        int64_t raw[3];
+        for (int i = 0; i < count; ++i) {
+            raw[i] = index_value(indices[i]);
+            if (raw[i] == INT64_MIN || raw[i] == INT64_MAX) raw[i] = 0;
+            if (raw[i] < -1) raw[i] = -1;
+        }
+        const char *special = raw[0] >= 0 ? special_update(s, raw, count, replacement) : NULL;
+        if (special) return special;
+    }
     int64_t index[3];
     for (int i = 0; i < count; ++i) {
         int64_t n = index_value(indices[i]);
@@ -1988,12 +2029,19 @@ static const char *delete_component(const char *text, const char **indices, int 
         /* Text that is not a number, such as '', is position 0, which
            deletes nothing, as in TAFC PB201214 (tests/tafc/text-operands.b). */
         if (!parse_decimal(indices[i], &number)) parse_decimal("0", &number);
+        /* A position is the number rounded at the PRECISION and truncated:
+           under PRECISION 0 DELETE(R, 1.5) is DELETE(R, 2), and '.5' is 0
+           (tests/tafc/replace-positions.b). */
+        /* Past 64 bits a position is 0, as for REPLACE and INSERT. */
+        int64_t rounded = number.digits > 18 ? 0 : whole_number(number);
+        if (!rounded) number.sign = 0;
         /* A 0 after the field deletes the element before it: DELETE(R, 1,
            0, 1) deletes field 1 (TAFC PB201214, tests/tafc/zero-positions.b). */
         if (omit_trailing_zeros && i > 0 && !number.sign) break;
         if (omit_trailing_zeros && number.sign) depth = i + 1;
         /* An oversized position lies beyond the end of any stored array. */
-        position[i] = number.sign > 0 ? strtoumax(number.whole, NULL, 10) : 0;
+        position[i] = number.sign > 0 ? (number.digits > 18 ? strtoumax(number.whole, NULL, 10)
+                                                             : (uintmax_t)rounded) : 0;
     }
 
     size_t length = jbc_size(text);
@@ -7512,8 +7560,35 @@ const char *jbc_update_array(const char *source, const char *value, const char *
 {
     int64_t index[3];
     int appended = 0;
+    int64_t raw[3];
     for (int i = 0; i < count; ++i) {
-        index[i] = truncated(indices[i], file, line, column);
+        raw[i] = truncated(indices[i], file, line, column);
+        /* Past 64 bits a position is 0, either sign (TAFC PB201214,
+           tests/tafc/replace-positions.b). */
+        if (raw[i] == INT64_MIN || raw[i] == INT64_MAX) raw[i] = 0;
+        if (raw[i] < -1) raw[i] = -1;
+    }
+    if (inserting) {
+        /* INSERT into '' at field -1 is the value alone; <0,0,s> is
+           <1,1,s> for s not 0; and past the last field <f,0,s> pads
+           subvalues as REPLACE does (TAFC PB201214,
+           tests/tafc/replace-positions.b). */
+        if (!jbc_size(source) && raw[0] == -1) return value;
+        if (count == 3 && raw[0] == 0 && raw[1] == 0 && raw[2] != 0) raw[0] = raw[1] = 1;
+        if (count == 3 && raw[0] != 0 && raw[1] == 0 && raw[2] >= 2) {
+            size_t len = jbc_size(source);
+            int64_t fields = len ? 1 : 0;
+            for (size_t i = 0; i < len; ++i) fields += (unsigned char)source[i] == 254;
+            /* Field -1 is a new field after the last. */
+            int64_t at[3] = {raw[0] < 0 ? fields + 1 : raw[0], 0, raw[2]};
+            if (at[0] > fields) return special_update(source, at, count, value);
+        }
+    } else if (raw[0] >= 0) {
+        const char *special = special_update(source, raw, count, value);
+        if (special) return special;
+    }
+    for (int i = 0; i < count; ++i) {
+        index[i] = raw[i];
         if (index[i] < 0) {
             index[i] = appended ? 1 : -1;
             appended = 1;

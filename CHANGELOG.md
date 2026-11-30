@@ -30,6 +30,13 @@ Found by the new random differential tester and matched to TAFC PB201214
   so STR and SPACE give '' and CHAR byte 0. INT of such a number, or of
   `'.5'`, keeps the text's sign and digits; CHAR of text is byte 0.
 
+- REPLACE, INSERT and DELETE positions follow TAFC (TAFC-PROBES.md W2,
+  `tests/tafc/replace-positions.b` and three position grids): `<f,0,s>`
+  reads the field as subvalues alone; field 0 builds the element as in an
+  empty field 1 and puts it first, in assignment too; INSERT `<0,0,s>` is
+  `<1,1,s>` and pads subvalues past the last field; a position past 64
+  bits is 0; DELETE rounds its positions at the PRECISION.
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential

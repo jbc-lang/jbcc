@@ -1,0 +1,46 @@
+R B 1,0,1 N
+R B 1,0,-1 a]b\N
+R B 1,0,2 a]b\N
+R C 2,0,1 a^N\d
+R C 2,0,2 a^b]c\N
+R C 2,0,-1 a^b]c\d\N
+R A 0,0,0 Na
+R A 0,3,0 ]]Na
+R A 0,3,2 ]]\Na
+R C 0,2,0 ]Na^b]c\d
+R C 0,-1,0 Na^b]c\d
+I A 0,0,-1 a\N
+I C 0,0,-1 a\N^b]c\d
+I C 2,0,-1 a^N^b]c\d
+I C 1,0,-1 N^a^b]c\d
+I E -1,3,0 N
+I E -1,3,2 N
+I A -1,3,0 a^]]N
+I E 2,3,0 ^]]N
+A B 1,0,1 N
+A C 2,0,-1 a^b]c\d\N
+A A 0,3,0 ]]Na
+A C 2,0,2 a^b]c\N
+I C 2,0,2 a^N^b]c\d
+I C 2,0,3 a^N^b]c\d
+I C 1,0,2 N^a^b]c\d
+I C 3,0,2 a^b]c\d^\N
+I C 4,0,2 a^b]c\d^^\N
+I C 3,0,1 a^b]c\d^N
+I C 3,0,-1 a^b]c\d^N
+I A 0,0,2 a\N
+I A 0,0,1 N\a
+I A 0,2,0 a]N
+I A 0,2,2 a]\N
+R A huge,0,3 \\Na
+R A -huge,2,0 ]Na
+I A huge,0,0 N^a
+D 1.5 a
+D 2,1.5 a^b
+ABC def^\-1|1^\^y|-0^\\10|n
+5^7
+5^7
+5^7
+5^7
+N1.5|N^a|N
+[|]

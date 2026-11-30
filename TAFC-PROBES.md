@@ -564,10 +564,28 @@ Runtime:
       Moved to W3: with a PRECISION statement anywhere in the program,
       TAFC reads divisors at that PRECISION even after a lower one.
       A date past 64 bits stops jbcc; TAFC crashes there (KNOWN).
-- [ ] W2. REPLACE, INSERT and DELETE positions: 0 prepends
-      (`REPLACE('2', 0, 1, 'x'; '20')`: 220 / 2), past the end, negative
-      and text positions (`INSERT('007', 1, 'x', 100; 'a':@FM:'b')`:
-      007 then marks / a]b]007), `DELETE(100, 1, -0.5, 1)`: '' / 100.
+- [x] W2. REPLACE, INSERT and DELETE positions (`replace-positions.b`
+      and three 240-case grids, `replace-grid.b`, `insert-grid.b`,
+      `delete-grid.b`). `<f,0,s>` with s not 0 reads the field as
+      subvalues alone (`<1,0,1>` of a]b is all of it); field 0 builds the
+      element as in an empty field 1 and prepends it (`<0,3,2>` = N of a is
+      ]]\Na), for assignment too; INSERT `<0,0,s>` is `<1,1,s>`, and past
+      the last field, or at -1, `<f,0,s>` pads subvalues; INSERT into ''
+      at -1 is the value alone; a literal position past 64 bits is 0;
+      DELETE rounds positions at the PRECISION, so '.5' is 0. Text or an
+      array as a position, and a position past 64 bits from arithmetic,
+      give TAFC garbage (KNOWN, now judged from TAFC's value of the
+      argument, at any depth). Left to W12: positions that come from
+      division.
+- [ ] W12. TAFC keeps the kind of a number: the result of a division, or
+      of arithmetic on a number held as text, is floating point and rounds
+      to the nearest integer as a count or position, while an exact decimal
+      truncates. `SPACE((80 - LEN('Title')) / 2)`: 38 spaces / 37;
+      `STR('x', 7 / 2)`: xxxx / xxx; `'ABCDEFGH'[1, 7 / 2]`: ABCD / ABC;
+      `FIELD('a.b.c.d', '.', 5 / 2)`: c / b; but `SPACE(5 * 0.5)`: 2 / 2.
+      Also, under PRECISION 4, `A = 3 - 0.000001` prints 3 but is 2 as a
+      position. jbcc keeps every value as text, so matching this needs the
+      runtime to carry the kind with the value.
 - [ ] W3. Zero, empty and text divisors (and a computed 0: `Y = 0.00001
       + 0 ; 1 / Y` is 0.0inf in TAFC, 0 in jbcc; and the PRECISION a
       program states anywhere sets how TAFC reads divisors): `MOD('a.b.c', 0)`: a.b.c / 0;
