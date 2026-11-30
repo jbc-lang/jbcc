@@ -290,6 +290,15 @@ order of T24 use.
   - Left: COL1() and COL2() in the same expression as the FIELD read the
     columns before it in TAFC; jbcc reads them after. DIV(7, 0) prints
     `0.0inf` in TAFC; jbcc gives 0.
+- [x] 12. Literals and string functions. `literals-and-trim.b`. Fixed:
+  number literals with a point keep their spelling; under prime TRIM F, E
+  and D, TRIMFS and TRIMBS trim blanks only; SPLICE joins every pair;
+  COUNTS gives '' for an empty last element; SEQS, CHARS, STRS and CHAR of
+  ''. Snippets `trim`, `trim-array-ends`, `splice`, `splice-reuse`,
+  `counts-delimiters`, `array-character-functions` and the three
+  `period-label` ones now match TAFC. Left: MATBUILD and MATPARSE with
+  element 0 of a two-dimensional matrix, and REUSE of a power, which TAFC
+  does not broadcast.
 
 ## Next
 

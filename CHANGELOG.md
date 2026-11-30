@@ -26,6 +26,14 @@ PB201214 as its recorded probe shows (R12-PROBES.md, snippet sweep):
   gives 0, without a warning. `COMPARE(a, b, 'R')` ranks a longer string
   above a right-aligned shorter one (`COMPARE('x', ' x', 'R')` is -1)
   (`tests/tafc/zero-positions.b`).
+- A number literal with a point keeps its spelling, as TAFC keeps it:
+  `X = 1.50; CRT X` prints `1.50` and `.5` prints `.5`; it printed `1.5`
+  and `0.5`. Integer literals still drop leading zeros.
+- Under prime, TRIM modes F, E and D, TRIMFS and TRIMBS trim blanks only,
+  not tabs. SPLICE joins every pair, empty elements and an empty separator
+  too (`SPLICE('', '+', '')` is `+`). COUNTS gives `''` for an empty last
+  element. SEQS, CHARS and STRS treat an empty element as SEQ, CHAR and STR
+  do, and `CHAR('')` is byte 0 (`tests/tafc/literals-and-trim.b`).
 
 ## 0.10.0 (2026-11-30)
 

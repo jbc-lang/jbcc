@@ -5008,7 +5008,9 @@ const char *jbc_trim(const char *text, const char *character, const char *mode,
        TRIM(X, '}}', 'T') trims '}' (tests/tafc/trim-string.b). */
     char first[2] = {*character ? *character : ' ', 0};
     const char *set = first;
-    if (strchr("FED", *mode)) set = " \t";
+    /* F, E and D trim white space; under prime TAFC PB201214 takes that to
+       be the blank alone, as TRIMFS and TRIMBS do (tests/tafc/literals-and-trim.b). */
+    if (strchr("FED", *mode)) set = jbc_emulation_prime ? " " : " \t";
 
     size_t length = jbc_size(text);
     char *out = allocate(length);
@@ -5018,7 +5020,7 @@ const char *jbc_trim(const char *text, const char *character, const char *mode,
 const char *jbc_trim_array(const char *source, char mode)
 {
     char *out = strcpy(allocate(strlen(source)), source);
-    const char *set = mode == 'R' ? " " : " \t";
+    const char *set = mode == 'R' || jbc_emulation_prime ? " " : " \t";
     char *write = out, *item = out;
     for (;;) {
         char *end = item + strcspn(item, "\376\375\374");
@@ -5606,9 +5608,9 @@ static size_t join_array_elements(const char *left, const char *separator, const
     for (;;) {
         size_t a = lhs.present ? lhs.length : 0;
         size_t b = rhs.present ? rhs.length : 0;
-        /* SPLICE propagates a paired empty element. CATS has no
-           separator and concatenates the available bytes at every position. */
-        if (!width || !(lhs.present && rhs.present && (!a || !b))) {
+        /* SPLICE joins every pair, empty elements too, as TAFC PB201214
+           does (tests/tafc/literals-and-trim.b); CATS has no separator. */
+        {
             if (a > SIZE_MAX - used || width > SIZE_MAX - used - a ||
                 b > SIZE_MAX - used - a - width) fail("array concatenation result too large");
             if (out) {
@@ -5640,7 +5642,6 @@ static const char *join_arrays(const char *left, const char *separator, const ch
 const char *jbc_splice(const char *left, const char *separator, const char *right,
                        int reuse_left, int reuse_right)
 {
-    if (!jbc_size(separator) || (!jbc_size(left) && !jbc_size(right))) return "";
     return join_arrays(left, separator, right, reuse_left, reuse_right);
 }
 
@@ -5759,8 +5760,11 @@ const char *jbc_counts(const char *source, const char *needle)
         const char *end = item_end(source, items, item);
         char mark = source[end - items];
         size_t available = capacity - (size_t)(write - out) + 1;
-        write += snprintf(write, available, "%zu",
-                          count_matches(item_value(source, item, end), needle));
+        /* An empty last element gives '', not 0 (TAFC PB201214,
+           tests/tafc/literals-and-trim.b). */
+        if (mark || end != item)
+            write += snprintf(write, available, "%zu",
+                              count_matches(item_value(source, item, end), needle));
         *write++ = mark;
         if (!mark) break;
         item = end + 1;
@@ -7103,7 +7107,9 @@ int jbc_matwrite(const char *handle, const char *key, const jbc_variable *src, i
 const char *jbc_char(const char *value, const char *file, int line, int column)
 {
     struct decimal n;
-    if (!parse_decimal(value, &n))
+    /* CHAR('') is byte 0 (TAFC PB201214, tests/tafc/literals-and-trim.b). */
+    if (!*value) parse_decimal("0", &n);
+    else if (!parse_decimal(value, &n))
         numeric_error(file, line, column, "CHAR requires a number");
     /* The integer part modulo 256, as TAFC PB201214 gives it: CHAR(300) is
        ',' and CHAR(-1) is byte 255 (tests/tafc/char-bytes.b). */
@@ -11852,9 +11858,11 @@ const char *jbc_ifs(const char *condition, const char *when_true, const char *wh
     return out;
 }
 
+/* SEQS, CHARS and STRS treat an empty element as SEQ, CHAR and STR do:
+   0, byte 0 and '' (TAFC PB201214, tests/tafc/literals-and-trim.b). */
 static const char *seq_element(const char *item)
 {
-    return *item ? jbc_seq(item) : "";
+    return jbc_seq(item);
 }
 
 const char *jbc_seqs(const char *source)
@@ -11862,7 +11870,6 @@ const char *jbc_seqs(const char *source)
     return map_elements(source, seq_element);
 }
 
-/* CHARS and STRS keep null elements null. */
 const char *jbc_chars(const char *source, const char *file, int line, int column)
 {
     char *items = split_array_items(source, NULL);
@@ -11870,7 +11877,7 @@ const char *jbc_chars(const char *source, const char *file, int line, int column
     for (const char *item = items;;) {
         const char *end = item + strlen(item);
         char mark[2] = {source[end - items], '\0'};
-        if (*item) out = jbc_concat(out, jbc_char(item, file, line, column));
+        out = jbc_concat(out, jbc_char(item, file, line, column));
         out = jbc_concat(out, mark);
         if (!*mark) break;
         item = end + 1;
@@ -11882,7 +11889,6 @@ const char *jbc_chars(const char *source, const char *file, int line, int column
 const char *jbc_strs(const char *source, const char *count, const char *file, int line, int column)
 {
     if (!*count) numeric_error(file, line, column, "STRS requires a numeric repeat count");
-    if (truncated(count, file, line, column) <= 0) return "";
     char *items = split_array_items(source, NULL);
     const char *out = "";
     for (const char *item = items;;) {

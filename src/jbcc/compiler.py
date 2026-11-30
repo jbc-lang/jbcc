@@ -2017,11 +2017,10 @@ class Compiler:
             )
         elif self.current.kind == 'number':
             whole, dot, fraction = word.partition('.')
-            fraction = fraction.rstrip('0')
-            value = c_string(
-                (whole.lstrip('0') or '0')
-                + (dot + fraction if fraction else '')
-            )
+            # TAFC PB201214 keeps a literal with a point as written (.5,
+            # 1.50) and writes an integer without leading zeros (007 is 7)
+            # (tests/tafc/literals-and-trim.b).
+            value = c_string(word if dot else (whole.lstrip('0') or '0'))
         elif self.current.kind == 'string':
             value = long_string(word[1:-1], self.encoding)
         else:
