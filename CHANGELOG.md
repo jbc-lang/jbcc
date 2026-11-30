@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Behaviour changes
+
+Found by the new random differential tester and matched to TAFC PB201214
+(TAFC-PROBES.md batch 23, `tests/tafc/fuzz-batch-1.b`,
+`tests/tafc/precision-integers.b`, `tests/tafc/substring-lengths.b`):
+
+- A number used as a substring position, count, field number or character
+  code is rounded to the PRECISION before it is truncated, as are MOD's
+  operands; INT still truncates. This changes results only under low
+  PRECISION, such as `S[1.5]` under PRECISION 0.
+- A substring length of -k stops k - 1 characters short of the end:
+  `'ABCDEFGH'[3, -2]` is `CDEFG`; jbcc read every negative length as -1.
+- NEG of a dynamic array multiplies it by -1 element by element; MCT
+  starts a word only after a space (`A.b.c`); FMT with a width of 0 leaves
+  the value; EXTRACT with a text position gives ''; ICONVS and OCONVS with
+  an empty mask return the value instead of stopping; SUM, MINIMUM,
+  MAXIMUM and ABSS take numbers with blanks round them under prime; XTD
+  reads a signed leading hexadecimal number in 32 bits.
+
+### Added
+
+- `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential
+  testing against TAFC, reporting each difference at the innermost
+  expression where it starts.
+
 ## 0.14.1 (2026-11-30)
 
 ### Behaviour changes
