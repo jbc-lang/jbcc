@@ -8262,6 +8262,12 @@ int jbc_input(jbc_variable *out, const char *cursor, const char *limit_text, int
     size_t length = 0, capacity = 0;
     while (discard_excess || !limit_text || length < (uint64_t)limit) {
         int c = stream_input_byte();
+        /* Nothing left to read stops, as natively and in TAFC PB201214
+           (tests/tafc/runtime-errors-input.b). */
+        if (c == EOF && !length && !ferror(stdin)) {
+            free(text);
+            jbc_input_ended("INPUT", file, line, column);
+        }
         if (c == EOF || c == '\n') break;
         if (discard_excess && length == (uint64_t)limit) continue;
         if (length == capacity) {
