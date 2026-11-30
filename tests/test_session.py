@@ -774,11 +774,13 @@ def test_userstats_execute_and_input_counters(compiler):
             proc.stdin.close()
             proc.stdin = None
             output, errors = proc.communicate(timeout=5)
-            assert (proc.returncode, output, errors) == (
-                0,
+            # INPUT at the end of the input stops with status 6, as TAFC
+            # PB201214 does (tests/tafc/runtime-errors*.b).
+            assert (proc.returncode, output) == (
+                6,
                 expected_bytes('userstats-execute-and-input-counters_2.stdout'),
-                b'',
             )
+            assert errors.endswith(b'INPUT reached the end of input\n')
         finally:
             if proc.poll() is None:
                 proc.kill()

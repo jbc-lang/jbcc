@@ -818,7 +818,7 @@ def test_remove_checks_conditionally_assigned_source(
 # effect, and integers do not overflow. Each program's .stdout holds TAFC's
 # output without its warning lines, which jbcc writes to stderr.
 TAFC_OBSERVED = [
-    # jbcc stopped on these and TAFC PB201214 runs on (R12-PROBES.md
+    # jbcc stopped on these and TAFC PB201214 runs on (TAFC-PROBES.md
     # batch 18, tests/tafc/math-domains.b, tests/tafc/fmt-odd-masks.b).
     ('compare-invalid-justification.b', False),
     ('abss-diagnostics.b', False),

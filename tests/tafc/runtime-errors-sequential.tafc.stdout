@@ -1,0 +1,3 @@
+pending
+ ** Error [ NOT_FILE_VAR ] ** 
+Variable is not an opened file descriptor , Line     7 , Source runtime-errors-sequential.b

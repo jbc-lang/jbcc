@@ -1,0 +1,7 @@
+on error 32768
+pending
+seq on error
+before
+ ** Error [ NOT_FILE_VAR ] ** 
+Variable is not an opened file descriptor ,
+Var F , Line    12 , Source runtime-errors.b

@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 8: select lists as T24 uses them: SELECT and SSELECT
+* TAFC-PROBES.md batch 8: select lists as T24 uses them: SELECT and SSELECT
 * of a file and of a dynamic array, to the default list and to a list
 * variable, READNEXT, READLIST, FORMLIST, WRITELIST, GETLIST, DELETELIST,
 * CLEARSELECT and CLEARSELECT ALL, @SELECTED and SYSTEM(11), and STATUS()

@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 5: under prime, MATREAD keeps the fields past the
+* TAFC-PROBES.md batch 5: under prime, MATREAD keeps the fields past the
 * last element in element 0, and MATWRITE writes element 0 after the rest;
 * MAT A = x leaves element 0 alone.
 * jbcc-options: --memory-file PROBE.F

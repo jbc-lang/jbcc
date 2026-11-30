@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 7: HEADING and FOOTING with the options T24 uses
+* TAFC-PROBES.md batch 7: HEADING and FOOTING with the options T24 uses
 * ('P', 'PN', 'L', 'LL', 'N'), PAGE, a partial line at a page break, an
 * empty heading, CRT on a paged screen and the end of the program.
 CRT 'start'

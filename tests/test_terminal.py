@@ -459,16 +459,20 @@ def test_input_from_pipe(compiler):
     run = subprocess.run(
         [binary], input=first + b'\n\nlast', capture_output=True, timeout=5
     )
-    assert run.returncode == 0, run.stderr
+    # INPUT at the end of the input stops with status 6, as TAFC PB201214
+    # does (tests/tafc/runtime-errors*.b).
+    assert run.returncode == 6, run.stderr
     assert run.stdout == expected_bytes('input-from-pipe.stdout')
     run = subprocess.run(
         [binary], input=b'a\0b\n', capture_output=True, timeout=5
     )
     # Byte 0 is kept, as in TAFC (tests/tafc/nul-input.b).
-    assert (run.returncode, run.stdout[:5]) == (0, b'"a\x00b"'), run.stderr
+    assert (run.returncode, run.stdout[:5]) == (6, b'"a\x00b"'), run.stderr
 
 
-def test_positioned_input_writes_cursor_before_prompt(compiler):
+def test_positioned_input_from_pipe_writes_no_cursor(compiler):
+    # Without a terminal INPUT writes neither the prompt nor the cursor
+    # move (TAFC PB201214, tests/tafc/runtime-errors-input.b).
     source = ROOT / 'tests/io/input-positioned.b'
     binary = compiler.work / 'input'
     subprocess.run([CLI, '--exe', source, '-o', binary], check=True)
@@ -477,7 +481,7 @@ def test_positioned_input_writes_cursor_before_prompt(compiler):
     )
     assert (run.returncode, run.stdout, run.stderr) == (
         0,
-        expected_bytes('positioned-input-writes-cursor-before-prompt.stdout'),
+        b'[first]\n[second]\n',
         b'',
     )
 

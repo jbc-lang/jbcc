@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 4: INDEX, COUNT and DCOUNT at their edges: empty
+* TAFC-PROBES.md batch 4: INDEX, COUNT and DCOUNT at their edges: empty
 * strings, overlapping matches, occurrences 0 and negative, trailing
 * delimiters and multi-byte delimiters.
 CRT INDEX('abcabc', 'bc', 2) : INDEX('abcabc', 'bc', 3) : INDEX('abcabc', 'bc', 0) : INDEX('abcabc', 'bc', -1)

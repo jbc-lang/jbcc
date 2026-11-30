@@ -457,16 +457,29 @@ def test_timeout_on_regular_sequential_file(compiler):
 
 
 @pytest.mark.parametrize(
+    'fixture_name, line', [('timeout_1.b', 1), ('timeout_3.b', 3)]
+)
+def test_timeout_without_a_file(compiler, fixture_name, line):
+    # TAFC PB201214 stops with NOT_FILE_VAR (tests/tafc/runtime-errors*.b).
+    (compiler.work / 'data').write_bytes(b'line\n')
+    source = ROOT / 'tests/io/timeout-diagnostics' / fixture_name
+    result = compiler.run_native(source, cwd=compiler.work)
+    assert result.returncode == 99
+    assert result.stdout.endswith(
+        b' ** Error [ NOT_FILE_VAR ] **\nVariable is not an opened file '
+        b'descriptor , Line '
+        + f'{line:5d}'.encode()
+        + b' , Source '
+        + fixture_name.encode()
+        + b'\n'
+    )
+
+
+@pytest.mark.parametrize(
     'fixture_name, line, message_fixture',
     [
         pytest.param(
-            'timeout_1.b', 1, 'timeout-diagnostics.stderr', id='timeout-1'
-        ),
-        pytest.param(
             'timeout_2.b', 2, 'timeout-diagnostics.stderr', id='timeout-2'
-        ),
-        pytest.param(
-            'timeout_3.b', 3, 'timeout-diagnostics.stderr', id='timeout-3'
         ),
         pytest.param(
             'timeout_4.b', 2, 'timeout-diagnostics_2.stderr', id='timeout-4'
@@ -1526,10 +1539,13 @@ def test_matread(compiler):
     )
     assert run.returncode != 0
     assert expected_text('matread.stderr', source=source) in run.stderr
-    # MATREAD takes no lock, so its LOCKED clause never runs (TAFC PB201214).
+    # MATREAD takes no lock, so its LOCKED clause never runs; with no default
+    # file open it stops with NOT_FILE_VAR (TAFC PB201214,
+    # tests/tafc/runtime-errors*.b).
     source = ROOT / 'tests/io/matread/matread-variant-2.b'
     run = compiler.run_native(source)
-    assert (run.returncode, run.stdout) == (0, b'')
+    assert run.returncode == 99
+    assert run.stdout.startswith(b' ** Error [ NOT_FILE_VAR ] **')
 
 
 def test_matreadu(compiler):

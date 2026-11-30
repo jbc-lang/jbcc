@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* Group 1 (R12-PROBES.md batch 14): file keywords T24 uses and no probe
+* Group 1 (TAFC-PROBES.md batch 14): file keywords T24 uses and no probe
 * had: CLOSE, INMAT after MATREAD and MATPARSE, FILEINFO, READVU, WRITEU,
 * and a function declared with DEFFUN. A READ after CLOSE traps in TAFC,
 * and FILEINFO(F, 1) gives system details, so they are left out.

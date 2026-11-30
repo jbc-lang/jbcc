@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* Group 1 (R12-PROBES.md batch 14): keywords T24 uses and no probe had:
+* Group 1 (TAFC-PROBES.md batch 14): keywords T24 uses and no probe had:
 * MATCHES with a parenthesized pattern, UNASSIGNED and ASSIGNED, LOWCASE,
 * the word operators with parenthesized operands, BREAK in a loop,
 * PRINTERR of the messages 200 to 203, and ABORT with one at the end.

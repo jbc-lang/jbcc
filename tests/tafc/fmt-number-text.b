@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 2: FMT and MD keep a number as written: leading
+* TAFC-PROBES.md batch 2: FMT and MD keep a number as written: leading
 * zeros, a minus sign on zero; a plus sign makes it text; prime skips
 * blanks before it, not after it; $ before the minus; # widths truncate.
 M = 'R2' : @FM : 'R0' : @FM : 'R0,' : @FM : 'L2' : @FM : '8R2' : @FM : 'R2#10' : @FM : 'R2,$#12' : @FM : '6R0,' : @FM : 'R2Z' : @FM : 'MD2' : @FM : 'R4'

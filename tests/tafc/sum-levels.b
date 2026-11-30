@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 4: SUM drops an empty total with its mark only when
+* TAFC-PROBES.md batch 4: SUM drops an empty total with its mark only when
 * the mark is two or more levels above the one summed; MAXIMUM and MINIMUM
 * ignore a last empty element and keep the element as written.
 DIM T(8)

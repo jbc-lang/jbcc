@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 2: ICONV MT reads loosely: groups split by any
+* TAFC-PROBES.md batch 2: ICONV MT reads loosely: groups split by any
 * separator, one group alone as MM, HMM or HMMSS, AM and PM in capitals.
 * Each result shows STATUS() with STATUS() 0, then 1, before it.
 V = '12:34 AM' : @FM : '12:34AM' : @FM : '12:00 AM' : @FM : '1:00 PM' : @FM : '12:34 am' : @FM : '12:99' : @FM : '12:30:60'

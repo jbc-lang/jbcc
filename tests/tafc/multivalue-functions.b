@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 6: the multivalue functions R13 uses most, with
+* TAFC-PROBES.md batch 6: the multivalue functions R13 uses most, with
 * REUSE, uneven lists, empty elements, text, zero divisors and marks of
 * each level.
 DIM A(6), B(6)

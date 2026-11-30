@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* R12-PROBES.md batch 2: the date codes T24 uses most, OCONV D-, D,
+* TAFC-PROBES.md batch 2: the date codes T24 uses most, OCONV D-, D,
 * D4/E, D2/E, D4/, D2/, DE, DD, DM, DY4 and ICONV DE, D4/E, D, D2/E. Each
 * result shows STATUS() after the conversion with STATUS() 0, then 1, before it.
 C = 'D-' : @FM : 'D' : @FM : 'D4/E' : @FM : 'D2/E' : @FM : 'D4/' : @FM : 'D2/' : @FM : 'DE'

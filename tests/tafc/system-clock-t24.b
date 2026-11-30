@@ -1,5 +1,5 @@
 * tafc-emulation: prime
-* Group 2 (R12-PROBES.md batch 15): the SYSTEM keys, clock functions, RND,
+* Group 2 (TAFC-PROBES.md batch 15): the SYSTEM keys, clock functions, RND,
 * GETENV and PUTENV T24 uses most. Keys with fixed values show them; the
 * clock and RND show their shape and range; the port, user and command
 * line depend on the environment and are left out.
