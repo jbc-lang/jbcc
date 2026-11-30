@@ -287,6 +287,10 @@ KNOWN = [
         re.compile(r"\bCHAR\('|\bCHAR\(\("),
         "CHAR of text or an array: TAFC reads a stale number",
     ),
+    (
+        re.compile(r"\b[IO]CONVS?\('?-?\d{19,}'?, 'D"),
+        "a date past 64 bits: TAFC crashes or gives garbage",
+    ),
 ]
 # A literal TAFC reads as a whole decimal or hexadecimal number.
 DECIMAL_LITERAL = re.compile(r"^'?[-+]?\d+'?$")
