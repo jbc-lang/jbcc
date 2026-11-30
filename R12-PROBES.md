@@ -311,6 +311,16 @@ order of T24 use.
       (`float-arithmetic`, `single-index-substring-assignment`).
       TAFC rejects 29 snippets: jbcc's extensions or syntax it does not
       take.
+- [x] 14. Group 1: keywords T24 uses that no probe had.
+      `group1-functions.b`, `group1-files.b`. Matched: MATCHES with a
+      parenthesized pattern, UNASSIGNED, ASSIGNED, LOWCASE, the word
+      operators with parenthesized operands, BREAK, CLOSE, INMAT after
+      MATREAD and MATPARSE, FILEINFO(F, 0), READVU, WRITEU, DEFFUN with a
+      FUNCTION. Fixed: STOP and ABORT statuses and messages, PRINTERR 200,
+      202 and 203, INMAT after a missing record. Left: ASCII and EBCDIC
+      do not link in TAFC; FOLD; FILEINFO(F, 1), system details; a READ
+      after CLOSE traps in TAFC. LOCKED was already probed
+      (`file-io-t24.b`).
 
 ## Next
 

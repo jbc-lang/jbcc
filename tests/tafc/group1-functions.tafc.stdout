@@ -1,0 +1,20 @@
+11111111
+11011
+0110
+10
+abc 1|ABC||Äb
+101101101
+0
+break 3
+for break 2
+ ** Error [ 200 ] ** 
+What is the file name ??
+ ** Error [ 201 ] ** 
+Unable to open file F
+ ** Error [ 202 ] ** 
+Record K is not on file
+ ** Error [ 203 ] ** 
+What is the record name ??
+before abort
+ ** Error [ 201 ] ** 
+Unable to open file GONE
