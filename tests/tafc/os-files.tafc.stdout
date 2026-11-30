@@ -1,0 +1,9 @@
+else 2
+error 2
+ ** Warning [ TAPE_NOATT ] ** 
+No tape drive assigned for channel 0
+ioctl 0
+ ** Error [ WRITE_ERROR ] ** 
+WRITE operation failed , error number 2  on file 
+Line    14 , Source os-files.b
+Press C to continue

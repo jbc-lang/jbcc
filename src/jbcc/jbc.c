@@ -2365,6 +2365,17 @@ void jbc_file_failed(const char *variable, const char *message, const char *file
     if (last_file_status == -1)
         tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", variable,
                            file, line, column);
+    if (!strcmp(message, "OSWRITE failed") && last_file_status > 0 && last_file_status < 128) {
+        /* TAFC PB201214 reports the system's error number and enters its
+           debugger (tests/tafc/os-files.b). */
+        const char *source = strrchr(file, '/');
+        printf(" ** Error [ WRITE_ERROR ] **\nWRITE operation failed , error number %d  on file\n"
+               "Line %5d , Source %s\nPress C to continue\n",
+               last_file_status, line, source ? source + 1 : file);
+        fflush(stdout);
+        fprintf(stderr, "%s:%d:%d: %s\n", file, line, column, message);
+        jbc_terminate(99);
+    }
     numeric_error(file, line, column, message);
 }
 
@@ -3420,15 +3431,27 @@ static const char *mc_conversion(const char *text, const char *mask, const char 
         if (strchr(with, code[1])) return NULL;
         return change_substrings(text, search, with, -1, 1);
     }
-    if (!strcmp(code, "DX") || !strcmp(code, "XD")) {
-        int from_hex = code[0] == 'X';
-        if (!*text || strspn(text, from_hex ? "0123456789ABCDEFabcdef" : "0123456789") != strlen(text)
-            || strlen(text) > 15)
-            numeric_error(file, line, column, from_hex ? "MCXD requires hexadecimal digits"
-                                                       : "MCDX requires a nonnegative integer");
-        unsigned long long value = strtoull(text, NULL, from_hex ? 16 : 10);
+    /* MCDX (or MCD) gives the hexadecimal of a 32-bit integer and MCXD (or
+       MCX) the decimal of hexadecimal digits, reading what leads the text
+       as C does: '1.5' is 1, -5 is FFFFFFFB, 1G is 1, a number past 32 bits
+       is 80000000 and hexadecimal past them -1 (TAFC PB201214,
+       tests/tafc/hex-codes.b). TAFC gives garbage for text; jbcc gives 0. */
+    if (!strcmp(code, "DX") || !strcmp(code, "D") || !strcmp(code, "XD") || !strcmp(code, "X")) {
+        (void)file, (void)line, (void)column;
         char *out = allocate(24);
-        snprintf(out, 25, from_hex ? "%llu" : "%llX", value);
+        if (code[0] == 'X') {
+            unsigned long long digits = strtoull(text, NULL, 16);
+            snprintf(out, 25, "%d", (int)(int32_t)(uint32_t)digits);
+        } else {
+            /* Text that is not a number sets STATUS() 1 (TAFC's value
+               is then garbage). */
+            struct decimal n;
+            if (*text && !parse_decimal(trim_blanks(text), &n)) last_file_status = 1;
+            double number = strtod(text, NULL);
+            int32_t whole = number >= -2147483648.0 && number < 2147483648.0 ? (int32_t)number
+                                                                              : INT32_MIN;
+            snprintf(out, 25, "%" PRIX32, (uint32_t)whole);
+        }
         return out;
     }
     return NULL;
@@ -4737,7 +4760,17 @@ static const char *iconv_code(const char *value, const char *mask, const char *f
 {
     /* An empty mask returns the value unchanged (TAFC PB201214). */
     if (!*mask) return value;
-    /* MC codes convert as in OCONV and leave STATUS() alone (TAFC). */
+    /* MC codes convert as in OCONV and leave STATUS() alone (TAFC), but
+       ICONV turns the hexadecimal codes round: ICONV('12', 'MCX') is C
+       (tests/tafc/hex-codes.b). */
+    static const char *const reversed[][2] = {
+        {"MCD", "MCX"}, {"MCX", "MCD"}, {"MCDX", "MCXD"}, {"MCXD", "MCDX"},
+    };
+    for (size_t i = 0; i < sizeof reversed / sizeof *reversed; ++i)
+        if (!strcmp(mask, reversed[i][0])) {
+            mask = reversed[i][1];
+            break;
+        }
     const char *converted = mc_conversion(value, mask, file, line, column);
     if (converted) return converted;
     struct md_mask md;
@@ -6813,6 +6846,16 @@ static int file_error(int error)
     if (error == ENOENT || error == ENOTDIR) return 128;
     if (error == EACCES || error == EPERM || error == EROFS) return 24576;
     return 32768;
+}
+
+/* OSREAD and OSWRITE that cannot open the file leave the system's error
+   number in STATUS(), 2 for a missing file (TAFC PB201214,
+   tests/tafc/os-files.b). */
+int jbc_os_open_failed(int error)
+{
+    int status = file_result(file_error(error));
+    last_file_status = error;
+    return status;
 }
 #endif
 
@@ -8971,6 +9014,13 @@ static void finish_reports(void)
        (tests/tafc/heading-pages.b). */
     if (screen.out && report_footer(&screen)) {
         report_new_page(&screen);
+    } else if (screen.footing.text && !screen.lines && !screen.partial_line) {
+        /* A program that printed nothing still ends with its footing, at
+           the top, and a cleared page (TAFC PB201214, tests/tafc/
+           footing-only.b). */
+        if (!screen.out) screen.out = stdout;
+        render_banner(&screen, &screen.footing, "FOOTING", 0);
+        report_new_page(&screen);
     } else if (screen.held_newline) {
         fputc('\n', stdout);
     }
@@ -9465,7 +9515,7 @@ int jbc_osread(const char *path, jbc_variable *out)
 {
     assign_value(out, "");
     int fd = open_os_file(&path, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
-    if (fd < 0) return file_result(file_error(errno));
+    if (fd < 0) return jbc_os_open_failed(errno);
 
     struct stat st;
     int status = 0;
@@ -9665,7 +9715,7 @@ int jbc_oswrite(const char *path, const char *value, int append)
     if (append) flags |= O_APPEND;
     int fd = open_os_file(&path, flags);
     if (fd < 0 && file_error(errno) == 128) fd = open(path, flags | O_CREAT, 0666);
-    if (fd < 0) return file_result(file_error(errno));
+    if (fd < 0) return jbc_os_open_failed(errno);
 
     struct stat info;
     int status = 0;
@@ -11706,9 +11756,16 @@ const char *jbc_fileinfo(const char *handle, const char *key, const char *source
 const char *jbc_ioctl(const char *handle, const char *command, jbc_variable *output,
                       const char *source, int line, int column)
 {
-    if (jbc_compare(command, "100", -1))
-        numeric_error(source, line, column, "IOCTL supports only command 100");
+    (void)source, (void)line, (void)column;
     const char *path;
+    if (jbc_compare(command, "100", -1)) {
+        /* A command jbcc has no backend for gives 0, as TAFC PB201214 gives
+           it for one it does not know; a variable that holds no file reads
+           as tape channel 0 there, with a warning (tests/tafc/os-files.b). */
+        if (open_file_info(handle, &path))
+            fputs(" ** Warning [ TAPE_NOATT ] **\nNo tape drive assigned for channel 0\n", stdout);
+        return "0";
+    }
     int status = open_file_info(handle, &path);
     if (status == 128 && handle && !jbc_compare(handle, "-1", -1))
         status = open_file_info(jbc_default_file.value, &path);

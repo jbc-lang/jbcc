@@ -118,6 +118,10 @@ tafc-probe +args:
 usage-count corpus *args:
     python3 tools/count_usage.py "$@"
 
+# How much of the jBC T24 R07 to R13 use TAFC has confirmed (probes, TAFC_OBSERVED, guide blocks).
+coverage *args:
+    python3 tools/probe_coverage.py "$@"
+
 # Compare jbcc with the recorded TAFC stdout of the probes in tests/tafc (no Docker).
 tafc-recorded *paths="tests/tafc":
     python3 tools/tafc_crosscheck/crosscheck.py recorded "$@"

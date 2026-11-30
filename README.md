@@ -1320,9 +1320,11 @@ table. `MCA`, `MCN` and `MCB` keep only ASCII letters, digits, or both,
 and `MC/A`, `MC/N` and `MC/B` remove them. `MCL` and `MCU` change case,
 and `MCT` capitalises each word and lowers the rest, so `LONG STRING`
 becomes `Long String`. `MCC;s1;s2` replaces every `s1` with `s2`, using
-the character after `MCC` as the separator. `MCDX` writes a nonnegative
-decimal integer in hexadecimal and `MCXD` reads it back, so
-`OCONV('FB', 'MCXD')` returns `251`. `MCP` replaces each non-printable
+the character after `MCC` as the separator. `MCDX` (or `MCD`) writes a
+32-bit integer in hexadecimal and `MCXD` (or `MCX`) reads it back, so
+`OCONV('FB', 'MCXD')` returns `251`; they read what leads the text, so
+`'1.5'` is 1 and -5 is `FFFFFFFB`, ICONV turns them round, and they leave
+`STATUS()` alone (TAFC PB201214, `tests/tafc/hex-codes.b`). `MCP` replaces each non-printable
 byte, anything outside ASCII 32 to 126 as `ISPRINT` classifies it, with
 `.`, or with the character `c` in `MCPc`, but shows field, value and
 subvalue marks as `^`, `]` and `\`, and byte 255 as `_`, as TAFC
@@ -2421,8 +2423,10 @@ from the working directory is searched for in the colon-separated
 `JEDIFILEPATH`. The reference grammar accepts `SETTING` and `ON ERROR`
 with a required THEN or ELSE arm. jbcc uses sequential file status codes
 and clears the destination on failure. A missing file takes ELSE with
-status 128. Other I/O errors take ON ERROR when present or report the
-statement location.
+128 in SETTING; `STATUS()` is the system's error number, 2, as TAFC
+PB201214 has it (`tests/tafc/os-files.b`). Other I/O errors take ON ERROR
+when present or report the statement location; an OSWRITE that cannot
+write stops with TAFC's WRITE_ERROR message and status 99.
 [OSREAD](https://jbc-lang.org/pages/osread.html).
 
 `OSWRITE value [APPEND] TO path` replaces a regular file or creates it
@@ -2558,7 +2562,9 @@ invalid handle. Other keys produce a source-located diagnostic.
 `-1` for the default record file. On success it returns 1 and stores
 the registered memory-file name or the absolute sequential-file path
 as text. On failure it returns 0 and preserves the output variable.
-Other command numbers produce a source-located diagnostic.
+Other command numbers return 0, as TAFC PB201214 returns for one it does
+not know, after its tape warning when the handle holds no file
+(`tests/tafc/os-files.b`).
 [jBASE IOCTL](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/sup22_IOCTL.htm).
 
 `INDICES(file)` queries the file's secondary indexes. The optional

@@ -1,2 +1,6 @@
 -2:-2
 128
+ ** Error [ WRITE_ERROR ] **
+WRITE operation failed , error number 21  on file
+Line     3 , Source oswrite-lock-errors.b
+Press C to continue
