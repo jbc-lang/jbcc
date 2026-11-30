@@ -1,0 +1,18 @@
+x201 e\g e\g a\b]c]d
+x021  x020 
+d101 e\g^f d012 a\b]c]d^e\g^f
+del101 e\g^f
+asg101 X\b]c]d^e\g^f
+ins101 X^a\b]c]d^e\g^f
+rep101 X\b]c]d^e\g^f
+del reset a
+assign reset a
+function keeps b
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line    17 , Source zero-positions.b
+Divide by zero !!
+Line    17 , Source zero-positions.b
+Divide by zero !!
+Line    17 , Source zero-positions.b
+[0][0][0][0]
+-1 1 -1 1 1 -1

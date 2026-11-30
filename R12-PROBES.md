@@ -274,6 +274,22 @@ order of T24 use.
       reads the STEP again, as the limit already was. jbase keeps the
       classic loop. Left: a fractional STEP (`STEP 0.5`) made TAFC skip
       the loop.
+- [x] 11. Fields and array positions. `field-columns.b`,
+      `delimited-assignment.b`, `zero-positions.b`. Fixed:
+  - COL1() and COL2() after FIELDS and with an empty delimiter; a longer
+    delimiter with a count above 1 splits on its first byte.
+  - A delimited substring assignment uses the delimiter's first byte and
+    closes a field past the end, or an empty last field, with a delimiter.
+  - A 0 position after the field selects the field in EXTRACT, DELETE and
+    DEL, inserts a field in INSERT, and is 1 in an assignment and REPLACE.
+  - DEL rewinds REMOVE; DIV takes text and '' as 0 and a zero divisor as 0;
+    COMPARE 'R' pads the shorter string below a blank.
+  - Snippets `compare`, `div`, `delete-array`, `extract-array`,
+    `strings`, `bracket-fields`, `delimited-bracket-assignment`,
+    `field-positions` and `group-field-positions` now match TAFC.
+  - Left: COL1() and COL2() in the same expression as the FIELD read the
+    columns before it in TAFC; jbcc reads them after. DIV(7, 0) prints
+    `0.0inf` in TAFC; jbcc gives 0.
 
 ## Next
 

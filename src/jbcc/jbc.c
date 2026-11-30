@@ -1055,7 +1055,11 @@ const char *jbc_arithmetic(char op, const char *left, const char *right,
 const char *jbc_div(const char *dividend, const char *divisor,
                     const char *file, int line, int column)
 {
-    if (!*dividend || !*divisor) return "";
+    /* TAFC PB201214 takes '' and text as 0 without a warning, and gives 0
+       for a zero divisor (tests/tafc/zero-positions.b). */
+    struct decimal a, b;
+    if (!parse_decimal(trim_blanks(dividend), &a)) return "0";
+    if (!parse_decimal(trim_blanks(divisor), &b) || !b.sign) return "0";
     return jbc_arithmetic('/', dividend, divisor, file, line, column);
 }
 
@@ -1815,7 +1819,15 @@ const char *jbc_array(const char *s, const char **indices, int count, const char
         if (n == 0) {
             /* TAFC: a leading 0 reads '' and, assigned, prepends the value
                without a delimiter; a later 0 means the whole element
-               before it, as X<2,0> is X<2>. */
+               before it, as X<2,0> is X<2>. Assigned with a position after
+               it, the 0 is 1: X<1,0,1> = v is X<1,1,1> = v (TAFC PB201214,
+               tests/tafc/zero-positions.b). */
+            int later = 0;
+            for (int j = i + 1; j < count; ++j) later |= index_value(indices[j]) != 0;
+            if (i > 0 && replacement && later) {
+                index[i] = 1;
+                continue;
+            }
             if (i > 0) {
                 count = i;
                 break;
@@ -1837,6 +1849,10 @@ const char *jbc_extract(const char *text, const char **indices, int count,
         struct decimal number;
         if (!parse_decimal(indices[i], &number))
             numeric_error(file, line, column, "EXTRACT requires numeric indices");
+        /* A 0 after the field selects the element before it, whatever
+           follows: EXTRACT(R, 2, 0, 1) is R<2> (TAFC PB201214,
+           tests/tafc/zero-positions.b). */
+        if (i > 0 && !number.sign) break;
         if (number.sign) depth = i + 1;
         /* Oversized positions select a component past the end of the array. */
         uintmax_t position = number.sign > 0 ? strtoumax(number.whole, NULL, 10) : 0;
@@ -1871,6 +1887,9 @@ static const char *delete_component(const char *text, const char **indices, int 
         /* Text that is not a number, such as '', is position 0, which
            deletes nothing, as in TAFC PB201214 (tests/tafc/text-operands.b). */
         if (!parse_decimal(indices[i], &number)) parse_decimal("0", &number);
+        /* A 0 after the field deletes the element before it: DELETE(R, 1,
+           0, 1) deletes field 1 (TAFC PB201214, tests/tafc/zero-positions.b). */
+        if (omit_trailing_zeros && i > 0 && !number.sign) break;
         if (omit_trailing_zeros && number.sign) depth = i + 1;
         /* An oversized position lies beyond the end of any stored array. */
         position[i] = number.sign > 0 ? strtoumax(number.whole, NULL, 10) : 0;
@@ -1915,7 +1934,9 @@ void jbc_del(jbc_variable *slot, const char **indices, int count, const char *na
        DEL A<2,0,0> deletes field 2 (TAFC PB201214,
        tests/tafc/dynamic-array-edits.b). */
     const char *result = delete_component(text, indices, count, 1, file, line, column);
-    if (result != text) assign_value(slot, result);
+    /* DEL rewinds REMOVE even when it deletes nothing (TAFC PB201214,
+       tests/tafc/zero-positions.b). */
+    assign_value(slot, result);
 }
 
 static const char *size_value(uintmax_t n)
@@ -2433,7 +2454,15 @@ const char *jbc_compare_strings(const char *left, const char *right, const char 
 {
     int order;
     if (!strcmp(justification, "L")) order = strcmp(left, right);
-    else if (!strcmp(justification, "R")) order = compare_right(left, right);
+    else if (!strcmp(justification, "R")) {
+        /* TAFC PB201214 pads the shorter string with bytes below a blank:
+           COMPARE('x', ' x', 'R') is -1 (tests/tafc/zero-positions.b). */
+        size_t na = strlen(left), nb = strlen(right);
+        order = 0;
+        for (; !order && na > nb; --na) order = (unsigned char)*left++;
+        for (; !order && nb > na; --nb) order = -(int)(unsigned char)*right++;
+        if (!order) order = strcmp(left, right);
+    }
     else {
         numeric_error(file, line, column, "COMPARE justification must be L or R");
         return "";
@@ -5443,9 +5472,15 @@ const char *jbc_field(const char *s, const char *separator, const char *start,
     int64_t first = field_index(start, file, line, column);
     int64_t length = field_index(count, file, line, column);
     size_t bytes, size = jbc_size(s), width = jbc_size(separator);
+    /* TAFC PB201214 takes only the first byte of a longer delimiter when it
+       returns more than one field: FIELD('a::b::c', '::', 2, 2) is :b
+       (tests/tafc/field-columns.b). */
+    if (length > 1 && width > 1) width = 1;
     const char *selected = field_range(s, s + size, separator, width, first, length, &bytes);
+    /* COL1() is the offset of the field and COL2() one past its end; with an
+       empty delimiter the field is the whole string (0 and its length + 1). */
     field_before = selected && width ? (size_t)(selected - s) : 0;
-    field_after = selected && width ? field_before + bytes + 1 : 0;
+    field_after = selected ? field_before + bytes + 1 : 0;
     if (!bytes) return "";
     if (selected == s && bytes == size) return s;
     char *field = allocate(bytes);
@@ -5459,15 +5494,21 @@ const char *jbc_field_replace(const char *s, const char *separator, const char *
 {
     int64_t first = field_index(start, file, line, column);
     int64_t length = field_index(count, file, line, column);
-    size_t width = jbc_size(separator), size = jbc_size(s), take;
+    /* TAFC PB201214 assigns with the first byte of the delimiter only, and
+       when the field is past the end or is an empty last field it writes a
+       delimiter after the value: '' with ['*', 3, 1] = 'v' is **v*
+       (tests/tafc/zero-positions.b). */
+    size_t width = jbc_size(separator) ? 1 : 0, size = jbc_size(s), take;
     const char *selected = field_range(s, s + size, separator, width, first, length, &take);
     size_t prefix = selected ? (size_t)(selected - s) : size;
     size_t padding = 0;
+    int closing = width && (!selected || (prefix + take == size
+                                          && (!take || s[size - 1] == *separator)));
     if (!selected) {
         if (!width)
             numeric_error(file, line, column, "cannot extend fields with an empty delimiter");
-        uintmax_t missing = (uintmax_t)(first - 1) - occurrences(s, separator);
-        if (missing > SIZE_MAX / width)
+        uintmax_t missing = (uintmax_t)(first - 1) - occurrences(s, (const char[]){*separator, '\0'});
+        if (missing > (uintmax_t)PTRDIFF_MAX / 2 / width)
             numeric_error(file, line, column, "field replacement is too large");
         padding = (size_t)missing * width;
     }
@@ -5476,15 +5517,17 @@ const char *jbc_field_replace(const char *s, const char *separator, const char *
         take = 0;
     }
     size_t kept = size - take, added = jbc_size(replacement);
-    if (padding > SIZE_MAX - kept || added > SIZE_MAX - kept - padding)
+    if (padding > SIZE_MAX - kept - 1 || added > SIZE_MAX - kept - padding - 1)
         numeric_error(file, line, column, "field replacement is too large");
-    char *out = allocate(kept + padding + added);
+    size_t total = kept + padding + added + (size_t)closing;
+    char *out = allocate(total);
     memcpy(out, s, prefix);
     for (size_t offset = 0; offset < padding; offset += width)
         memcpy(out + prefix + offset, separator, width);
     memcpy(out + prefix + padding, replacement, added);
     memcpy(out + prefix + padding + added, s + prefix + take, size - prefix - take);
-    return finish_bytes(out, kept + padding + added);
+    if (closing) out[total - 1] = *separator;
+    return finish_bytes(out, total);
 }
 
 const char *jbc_reuse_scalar(const char *value, const char *message, const char *file, int line, int column)
@@ -6028,6 +6071,7 @@ const char *jbc_fields(const char *source, const char *separator, const char *st
     int64_t first = field_index(start, file, line, column);
     int64_t length = field_index(count, file, line, column);
     size_t width = jbc_size(separator), size = jbc_size(source);
+    if (length > 1 && width > 1) width = 1;
     char *out = allocate(size);
     memcpy(out, source, size);
     char *write = out, *item = out, *limit = out + size;
@@ -6037,6 +6081,10 @@ const char *jbc_fields(const char *source, const char *separator, const char *st
         char mark = end < limit ? *end : '\0';
         size_t bytes;
         const char *selected = field_range(item, end, separator, width, first, length, &bytes);
+        /* COL1() and COL2() follow each element, as FIELD sets them
+           (TAFC PB201214, tests/tafc/field-columns.b). */
+        field_before = selected && width ? (size_t)(selected - item) : 0;
+        field_after = selected ? field_before + bytes + 1 : 0;
         if (selected) memmove(write, selected, bytes);
         write += bytes;
         if (!mark) return finish_bytes(out, (size_t)(write - out));
@@ -7135,6 +7183,12 @@ const char *jbc_update_array(const char *source, const char *value, const char *
             appended = 1;
         }
     }
+    /* INSERT and INS take a 0 after the field as the end of the position:
+       INSERT(R, 1, 0, 1; v) inserts a field; REPLACE takes it as 1 (TAFC
+       PB201214, tests/tafc/zero-positions.b). */
+    if (inserting)
+        for (int i = 1; i < count; ++i)
+            if (!index[i]) count = i;
     while (count > 1 && index[count - 1] == 0) --count;
     for (int i = 0; i < count; ++i) {
         if (!index[i]) index[i] = 1;

@@ -1,7 +1,7 @@
 Value = 'a::b::c::'
-CRT GROUP(Value, '::', 2), COL1(), COL2()
-CRT GROUP(Value, '::', 2, 2), COL1(), COL2()
-CRT '[':GROUP(Value, '::', 4):']', COL1(), COL2()
-CRT '[':GROUP(Value, '::', 5):']', COL1(), COL2()
-CRT GROUP('plain', '', 1), COL1(), COL2()
+X = GROUP(Value, '::', 2) ; CRT X, COL1(), COL2()
+X = GROUP(Value, '::', 2, 2) ; CRT X, COL1(), COL2()
+X = GROUP(Value, '::', 4) ; CRT '[':X:']', COL1(), COL2()
+X = GROUP(Value, '::', 5) ; CRT '[':X:']', COL1(), COL2()
+X = GROUP('plain', '', 1) ; CRT X, COL1(), COL2()
 CRT GROUP('a::b::c', '::', 2, 20)
