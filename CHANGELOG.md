@@ -5,7 +5,7 @@
 ### Behaviour changes
 
 Programs that ran before and now give other results, each to match TAFC
-PB201214 as its recorded probe shows (R12-PROBES.md batches 6 to 8):
+PB201214 as its recorded probe shows (R12-PROBES.md batches 6 to 9):
 
 - REUSE works on dynamic arrays: a REUSE side that runs out of elements at
   any level repeats its last one, and an empty element of it takes the
@@ -43,6 +43,12 @@ PB201214 as its recorded probe shows (R12-PROBES.md batches 6 to 8):
   leaves its variable alone; its SETTING variable is `''`, and FORMLIST's
   is 0. `CLEARSELECT ALL` clears every numbered list; it cleared a
   variable named ALL.
+- ICONV D splits numbers at any other character (`12:30` is 30 December),
+  reads a month number alone as its first day this year (`5` is 1 May)
+  and gives `''` for a day past 31, which it rolled forward; OCONV takes
+  `D2 E` (blank separator) and `D2E-` (as D2); ICONV MT reads a run of
+  more than six digits as HHMMSS from its first six
+  (`tests/tafc/t24-codes.b`).
 
 ## 0.9.0 (2026-11-30)
 

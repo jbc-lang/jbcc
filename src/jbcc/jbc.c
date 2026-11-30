@@ -4389,10 +4389,11 @@ static int month_of_name(const char *word, size_t length)
 
 /* ICONV date as TAFC PB201214 reads it (tests/tafc/iconv-dates.b):
    YYYYMMDD; a day, a month name or abbreviation and a year in either order,
-   as in 31 JAN 2020, JAN 31 2020 or 31JAN20; or numbers, month first (day
-   first with an E mask), the year defaulting to the current one. A day past
-   the end of its month rolls forward and sets STATUS 3; anything else that
-   is not a date gives '' and STATUS 1. Two-digit years from 30 are 19xx and
+   as in 31 JAN 2020, JAN 31 2020 or 31JAN20; or numbers split by any other
+   characters, month first (day first with an E mask), the year defaulting
+   to the current one. A day up to 31 past the end of its month rolls
+   forward and sets STATUS 3; anything else that is not a date gives '' and
+   STATUS 1. Two-digit years from 30 are 19xx and
    below 30 are 20xx (provisional). */
 static const char *input_date(const char *value, int european, int *status)
 {
@@ -4413,10 +4414,10 @@ static const char *input_date(const char *value, int european, int *status)
             while (ascii_alpha((unsigned char)p[width])) ++width;
             if (month || !(month = month_of_name(p, width))) goto invalid;
             p += width;
-        } else if (strchr(" /-.,", *p)) {
-            ++p;
         } else {
-            goto invalid;
+            /* Any other character separates (TAFC PB201214: 12:30 is 30
+               December, tests/tafc/t24-codes.b). */
+            ++p;
         }
     }
     long year, day;
@@ -4439,6 +4440,13 @@ static const char *input_date(const char *value, int european, int *status)
         if (year < 1 || day_of_year < 1) goto invalid;
         *status = 0;
         return internal_date((int)year, (int)day_of_year);
+    } else if (!month && count == 1 && widths[0] <= 2 && numbers[0] >= 1 && numbers[0] <= 12
+               && ascii_digit((unsigned char)value[strlen(value) - 1])) {
+        /* A month alone is its first day this year: 5 and -5 are 1 May
+           (TAFC PB201214, tests/tafc/t24-codes.b). */
+        month = (int)numbers[0];
+        day = 1;
+        year = -1;
     } else if (month && (count == 1 || count == 2)) {
         day = numbers[0];
         year = count == 2 ? numbers[1] : -1;
@@ -4460,7 +4468,9 @@ static const char *input_date(const char *value, int european, int *status)
     } else if (year_width <= 2) {
         year += year < 30 ? 2000 : 1900;
     }
-    if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 99) goto invalid;
+    /* A day past 31 is no date (12.34 gives ''); a day past the end of a
+       shorter month rolls forward. */
+    if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) goto invalid;
     *status = day > month_length((int)year, month) ? 3 : 0;
     int day_of_year = (int)day;
     for (int m = 1; m < month; ++m) day_of_year += month_length((int)year, m);
@@ -4503,8 +4513,11 @@ static const char *input_time(const char *value, int *status)
     }
     unsigned long hour, minute, second;
     if (count == 1 && !separated) {
-        /* One group alone: MM, HMM or HMMSS from the right. */
+        /* One group alone: MM, HMM or HMMSS from the right; a longer one
+           is HHMMSS from its first six digits (TAFC PB201214: 20260102 is
+           20:26:01, tests/tafc/t24-codes.b). */
         unsigned long n = groups[0];
+        for (; lone > 6; --lone) n /= 10;
         hour = lone <= 2 ? 0 : lone <= 4 ? n / 100 : n / 10000;
         minute = lone <= 2 ? n : lone <= 4 ? n % 100 : n / 100 % 100;
         second = lone <= 4 ? 0 : n % 100;
@@ -4676,9 +4689,10 @@ static int output_mask(const char *mask, struct output_conversion *conversion)
         ++p;
     }
     if (!conversion->part && *p && !ascii_digit((unsigned char)*p) && !ascii_alpha((unsigned char)*p)
-        && (unsigned char)*p != 253 && *p != ' ') {
-        /* Any separator, as D#17 writes 12#31#1967; TAFC PB201214 ignores
-           what follows the separator and an E (tests/tafc/oconv-iconv-dates-t24.b). */
+        && (unsigned char)*p != 253 && (*p != ' ' || p[1])) {
+        /* Any separator, as D#17 writes 12#31#1967 and D2 E 31 12 67; TAFC
+           PB201214 ignores what follows the separator and an E
+           (tests/tafc/oconv-iconv-dates-t24.b, tests/tafc/t24-codes.b). */
         conversion->separator = *p++;
         if (*p == 'E') conversion->european = 1;
         return 1;
@@ -4688,8 +4702,9 @@ static int output_mask(const char *mask, struct output_conversion *conversion)
         conversion->separator = *p;
         return 1;
     }
-    /* DE with no separator is D. */
-    if (!conversion->part && *p == 'E' && !p[1]) return 1;
+    /* DE with no separator is D, whatever follows the E: D2E- writes
+       31 DEC 67 (tests/tafc/t24-codes.b). */
+    if (!conversion->part && *p == 'E') return 1;
     return !*p;
 }
 

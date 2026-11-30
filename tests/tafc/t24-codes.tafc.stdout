@@ -1,0 +1,144 @@
+FMT 2'0'R |[00][00][05][0-û12û.5][01û23û45û67û.8û91][0aûbc][ 7][00û12][ABûCDûEFûGHûIJûKLûMNûOPûQRûSTûUVûWXûYZû01û23û45û67û89ûabûcdûefûghûijûklûmnûopûqrûstûuvûwxûyz]
+FMT 30L |[                              ][0                             ][5                             ][-12.5                         ][1234567.891                   ][abc                           ][ 7                            ][0012                          ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123û456789abcdefghijklmnopqrstuvwxûyz                            ]
+FMT 6R0, |[     0][     0][     5][   -13][   1,2û34,568][   abc][     7][ 0,012][    ABûCDEFGHûIJKLMNûOPQRSTûUVWXYZû012345û6789abûcdefghûijklmnûopqrstûuvwxyz]
+FMT 35L |[                                   ][0                                  ][5                                  ][-12.5                              ][1234567.891                        ][abc                                ][ 7                                 ][0012                               ][ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678û9abcdefghijklmnopqrstuvwxyz        ]
+FMT 4'0'R |[0000][0000][0005][000-û12.5][0123û4567û.891][0abc][00 7][0012][00ABûCDEFûGHIJûKLMNûOPQRûSTUVûWXYZû0123û4567û89abûcdefûghijûklmnûopqrûstuvûwxyz]
+FMT 4"0"R |[0000][0000][0005][000-û12.5][0123û4567û.891][0abc][00 7][0012][00ABûCDEFûGHIJûKLMNûOPQRûSTUVûWXYZû0123û4567û89abûcdefûghijûklmnûopqrûstuvûwxyz]
+FMT 2"0"R |[00][00][05][0-û12û.5][01û23û45û67û.8û91][0aûbc][ 7][00û12][ABûCDûEFûGHûIJûKLûMNûOPûQRûSTûUVûWXûYZû01û23û45û67û89ûabûcdûefûghûijûklûmnûopûqrûstûuvûwxûyz]
+FMT 19R |[                   ][                  0][                  5][              -12.5][        1234567.891][                abc][                  7][               0012][              ABCDEûFGHIJKLMNOPQRSTUVWXûYZ0123456789abcdefgûhijklmnopqrstuvwxyz]
+FMT 5L |[     ][0    ][5    ][-12.5][12345û67.89û1    ][abc  ][ 7   ][0012 ][ABCDEûFGHIJûKLMNOûPQRSTûUVWXYûZ0123û45678û9abcdûefghiûjklmnûopqrsûtuvwxûyz   ]
+FMT 3R |[   ][  0][  5][ -1û2.5][ 12û345û67.û891][abc][  7][  0û012][ ABûCDEûFGHûIJKûLMNûOPQûRSTûUVWûXYZû012û345û678û9abûcdeûfghûijkûlmnûopqûrstûuvwûxyz]
+FMT 60R |[                                                            ][                                                           0][                                                           5][                                                       -12.5][                                                 1234567.891][                                                         abc][                                                           7][                                                        0012][                                                          ABûCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz]
+FMT 4L |[    ][0   ][5   ][-12.û5   ][1234û567.û891 ][abc ][ 7  ][0012][ABCDûEFGHûIJKLûMNOPûQRSTûUVWXûYZ01û2345û6789ûabcdûefghûijklûmnopûqrstûuvwxûyz  ]
+FMT 15R |[               ][              0][              5][          -12.5][    1234567.891][            abc][              7][           0012][             ABûCDEFGHIJKLMNOPQûRSTUVWXYZ012345û6789abcdefghijkûlmnopqrstuvwxyz]
+FMT R6 |[0.000000][0.000000][5.000000][-12.500000][1234567.891000][abc][7.000000][0012.000000][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz]
+FMT 3'0'R |[000][000][005][0-1û2.5][012û345û67.û891][abc][0 7][000û012][0ABûCDEûFGHûIJKûLMNûOPQûRSTûUVWûXYZû012û345û678û9abûcdeûfghûijkûlmnûopqûrstûuvwûxyz]
+FMT 19R, |[                  0][                  0][                  5][              -12.5][      1,234,567.891][                abc][                  7][              0,012][              ABCDEûFGHIJKLMNOPQRSTUVWXûYZ0123456789abcdefgûhijklmnopqrstuvwxyz]
+FMT R#12 |[            ][           0][           5][       -12.5][ 1234567.891][         abc][           7][        0012][opqrstuvwxyz]
+FMT 10L |[          ][0         ][5         ][-12.5     ][1234567.89û1         ][abc       ][ 7        ][0012      ][ABCDEFGHIJûKLMNOPQRSTûUVWXYZ0123û456789abcdûefghijklmnûopqrstuvwxûyz        ]
+FMT 12L |[            ][0           ][5           ][-12.5       ][1234567.891 ][abc         ][ 7          ][0012        ][ABCDEFGHIJKLûMNOPQRSTUVWXûYZ0123456789ûabcdefghijklûmnopqrstuvwxûyz          ]
+FMT 7'0'R |[0000000][0000000][0000005][00-12.5][0001234û567.891][0000abc][00000 7][0000012][0ABCDEFûGHIJKLMûNOPQRSTûUVWXYZ0û1234567û89abcdeûfghijklûmnopqrsûtuvwxyz]
+FMT 13R |[             ][            0][            5][        -12.5][  1234567.891][          abc][            7][         0012][   ABCDEFGHIJûKLMNOPQRSTUVWûXYZ0123456789ûabcdefghijklmûnopqrstuvwxyz]
+FMT 3"0"R |[000][000][005][0-1û2.5][012û345û67.û891][abc][0 7][000û012][0ABûCDEûFGHûIJKûLMNûOPQûRSTûUVWûXYZû012û345û678û9abûcdeûfghûijkûlmnûopqûrstûuvwûxyz]
+FMT 11L |[           ][0          ][5          ][-12.5      ][1234567.891][abc        ][ 7         ][0012       ][ABCDEFGHIJKûLMNOPQRSTUVûWXYZ0123456û789abcdefghûijklmnopqrsûtuvwxyz    ]
+FMT 5"0"R |[00000][00000][00005][-12.5][00001û23456û7.891][00abc][000 7][00012][000ABûCDEFGûHIJKLûMNOPQûRSTUVûWXYZ0û12345û6789aûbcdefûghijkûlmnopûqrstuûvwxyz]
+FMT 40L |[                                        ][0                                       ][5                                       ][-12.5                                   ][1234567.891                             ][abc                                     ][ 7                                      ][0012                                    ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdûefghijklmnopqrstuvwxyz                  ]
+FMT 20L |[                    ][0                   ][5                   ][-12.5               ][1234567.891         ][abc                 ][ 7                  ][0012                ][ABCDEFGHIJKLMNOPQRSTûUVWXYZ0123456789abcdûefghijklmnopqrstuvwxûyz                  ]
+FMT 10R |[          ][         0][         5][     -12.5][         1û234567.891][       abc][         7][      0012][        ABûCDEFGHIJKLûMNOPQRSTUVûWXYZ012345û6789abcdefûghijklmnopûqrstuvwxyz]
+FMT 4R |[    ][   0][   5][   -û12.5][ 123û4567û.891][ abc][   7][0012][  ABûCDEFûGHIJûKLMNûOPQRûSTUVûWXYZû0123û4567û89abûcdefûghijûklmnûopqrûstuvûwxyz]
+FMT 5'0'R |[00000][00000][00005][-12.5][00001û23456û7.891][00abc][000 7][00012][000ABûCDEFGûHIJKLûMNOPQûRSTUVûWXYZ0û12345û6789aûbcdefûghijkûlmnopûqrstuûvwxyz]
+FMT 6R |[      ][     0][     5][ -12.5][ 12345û67.891][   abc][     7][  0012][    ABûCDEFGHûIJKLMNûOPQRSTûUVWXYZû012345û6789abûcdefghûijklmnûopqrstûuvwxyz]
+FMT 6L |[      ][0     ][5     ][-12.5 ][123456û7.891 ][abc   ][ 7    ][0012  ][ABCDEFûGHIJKLûMNOPQRûSTUVWXûYZ0123û456789ûabcdefûghijklûmnopqrûstuvwxûyz    ]
+FMT R |[][0][5][-12.5][1234567.891][abc][ 7][0012][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz]
+FMT 36L |[                                    ][0                                   ][5                                   ][-12.5                               ][1234567.891                         ][abc                                 ][ 7                                  ][0012                                ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ûabcdefghijklmnopqrstuvwxyz          ]
+FMT 3L |[   ][0  ][5  ][-12û.5 ][123û456û7.8û91 ][abc][ 7 ][001û2  ][ABCûDEFûGHIûJKLûMNOûPQRûSTUûVWXûYZ0û123û456û789ûabcûdefûghiûjklûmnoûpqrûstuûvwxûyz ]
+FMT R#11 |[           ][          0][          5][      -12.5][1234567.891][        abc][          7][       0012][pqrstuvwxyz]
+FMT R#21 |[                     ][                    0][                    5][                -12.5][          1234567.891][                  abc][                    7][                 0012][fghijklmnopqrstuvwxyz]
+FMT R#17 |[                 ][                0][                5][            -12.5][      1234567.891][              abc][                7][             0012][jklmnopqrstuvwxyz]
+FMT 14R |[              ][             0][             5][         -12.5][   1234567.891][           abc][             7][          0012][        ABCDEFûGHIJKLMNOPQRSTûUVWXYZ01234567û89abcdefghijklûmnopqrstuvwxyz]
+FMT 12R |[            ][           0][           5][       -12.5][ 1234567.891][         abc][           7][        0012][          ABûCDEFGHIJKLMNûOPQRSTUVWXYZû0123456789abûcdefghijklmnûopqrstuvwxyz]
+FMT 13L |[             ][0            ][5            ][-12.5        ][1234567.891  ][abc          ][ 7           ][0012         ][ABCDEFGHIJKLMûNOPQRSTUVWXYZû0123456789abcûdefghijklmnopûqrstuvwxyz   ]
+FMT 9L |[         ][0        ][5        ][-12.5    ][1234567.8û91       ][abc      ][ 7       ][0012     ][ABCDEFGHIûJKLMNOPQRûSTUVWXYZ0û123456789ûabcdefghiûjklmnopqrûstuvwxyz ]
+FMT L#12 |[            ][0           ][5           ][-12.5       ][1234567.891 ][abc         ][ 7          ][0012        ][ABCDEFGHIJKL]
+FMT L#15 |[               ][0              ][5              ][-12.5          ][1234567.891    ][abc            ][ 7             ][0012           ][ABCDEFGHIJKLMNO]
+FMT 16L |[                ][0               ][5               ][-12.5           ][1234567.891     ][abc             ][ 7              ][0012            ][ABCDEFGHIJKLMNOPûQRSTUVWXYZ012345û6789abcdefghijklûmnopqrstuvwxyz  ]
+FMT 15L |[               ][0              ][5              ][-12.5          ][1234567.891    ][abc            ][ 7             ][0012           ][ABCDEFGHIJKLMNOûPQRSTUVWXYZ0123û456789abcdefghiûjklmnopqrstuvwxûyz             ]
+FMT R#15 |[               ][              0][              5][          -12.5][    1234567.891][            abc][              7][           0012][lmnopqrstuvwxyz]
+FMT L#44 |[                                            ][0                                           ][5                                           ][-12.5                                       ][1234567.891                                 ][abc                                         ][ 7                                          ][0012                                        ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefgh]
+FMT L#53 |[                                                     ][0                                                    ][5                                                    ][-12.5                                                ][1234567.891                                          ][abc                                                  ][ 7                                                   ][0012                                                 ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopq]
+FMT 7R |[       ][      0][      5][  -12.5][   1234û567.891][    abc][      7][   0012][ ABCDEFûGHIJKLMûNOPQRSTûUVWXYZ0û1234567û89abcdeûfghijklûmnopqrsûtuvwxyz]
+FMT 20R, |[                   0][                   0][                   5][               -12.5][       1,234,567.891][                 abc][                   7][               0,012][                  ABûCDEFGHIJKLMNOPQRSTUVûWXYZ0123456789abcdefûghijklmnopqrstuvwxyz]
+FMT R2 |[0.00][0.00][5.00][-12.50][1234567.89][abc][7.00][0012.00][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz]
+FMT 18R |[                  ][                 0][                 5][             -12.5][       1234567.891][               abc][                 7][              0012][          ABCDEFGHûIJKLMNOPQRSTUVWXYZû0123456789abcdefghûijklmnopqrstuvwxyz]
+FMT 15R, |[              0][              0][              5][          -12.5][  1,234,567.891][            abc][              7][          0,012][             ABûCDEFGHIJKLMNOPQûRSTUVWXYZ012345û6789abcdefghijkûlmnopqrstuvwxyz]
+FMT R#19 |[                   ][                  0][                  5][              -12.5][        1234567.891][                abc][                  7][               0012][hijklmnopqrstuvwxyz]
+FMT L#11 |[           ][0          ][5          ][-12.5      ][1234567.891][abc        ][ 7         ][0012       ][ABCDEFGHIJK]
+FMT L#43 |[                                           ][0                                          ][5                                          ][-12.5                                      ][1234567.891                                ][abc                                        ][ 7                                         ][0012                                       ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefg]
+FMT 14L |[              ][0             ][5             ][-12.5         ][1234567.891   ][abc           ][ 7            ][0012          ][ABCDEFGHIJKLMNûOPQRSTUVWXYZ01û23456789abcdefûghijklmnopqrstûuvwxyz        ]
+FMT 25L |[                         ][0                        ][5                        ][-12.5                    ][1234567.891              ][abc                      ][ 7                       ][0012                     ][ABCDEFGHIJKLMNOPQRSTUVWXYûZ0123456789abcdefghijklmnûopqrstuvwxyz             ]
+FMT L#10 |[          ][0         ][5         ][-12.5     ][1234567.89][abc       ][ 7        ][0012      ][ABCDEFGHIJ]
+FMT L#13 |[             ][0            ][5            ][-12.5        ][1234567.891  ][abc          ][ 7           ][0012         ][ABCDEFGHIJKLM]
+FMT 23R, |[                      0][                      0][                      5][                  -12.5][          1,234,567.891][                    abc][                      7][                  0,012][       ABCDEFGHIJKLMNOPûQRSTUVWXYZ0123456789abcûdefghijklmnopqrstuvwxyz]
+FMT 9R |[         ][        0][        5][    -12.5][       12û34567.891][      abc][        7][     0012][ ABCDEFGHûIJKLMNOPQûRSTUVWXYZû012345678û9abcdefghûijklmnopqûrstuvwxyz]
+FMT 8L |[        ][0       ][5       ][-12.5   ][1234567.û891     ][abc     ][ 7      ][0012    ][ABCDEFGHûIJKLMNOPûQRSTUVWXûYZ012345û6789abcdûefghijklûmnopqrstûuvwxyz  ]
+FMT 8R |[        ][       0][       5][   -12.5][     123û4567.891][     abc][       7][    0012][  ABCDEFûGHIJKLMNûOPQRSTUVûWXYZ0123û456789abûcdefghijûklmnopqrûstuvwxyz]
+FMT R2, |[0.00][0.00][5.00][-12.50][1,234,567.89][abc][7.00][0,012.00][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz]
+FMT L#16 |[                ][0               ][5               ][-12.5           ][1234567.891     ][abc             ][ 7              ][0012            ][ABCDEFGHIJKLMNOP]
+FMT 18R, |[                 0][                 0][                 5][             -12.5][     1,234,567.891][               abc][                 7][             0,012][          ABCDEFGHûIJKLMNOPQRSTUVWXYZû0123456789abcdefghûijklmnopqrstuvwxyz]
+FMT 11R,Z |[           ][           ][          5][      -12.5][         1,û234,567.891][        abc][          7][         12][    ABCDEFGûHIJKLMNOPQRûSTUVWXYZ012û3456789abcdûefghijklmnoûpqrstuvwxyz]
+FMT 60L |[                                                            ][0                                                           ][5                                                           ][-12.5                                                       ][1234567.891                                                 ][abc                                                         ][ 7                                                          ][0012                                                        ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxûyz                                                          ]
+FMT L#22 |[                      ][0                     ][5                     ][-12.5                 ][1234567.891           ][abc                   ][ 7                    ][0012                  ][ABCDEFGHIJKLMNOPQRSTUV]
+FMT 7"0"R |[0000000][0000000][0000005][00-12.5][0001234û567.891][0000abc][00000 7][0000012][0ABCDEFûGHIJKLMûNOPQRSTûUVWXYZ0û1234567û89abcdeûfghijklûmnopqrsûtuvwxyz]
+FMT L#20 |[                    ][0                   ][5                   ][-12.5               ][1234567.891         ][abc                 ][ 7                  ][0012                ][ABCDEFGHIJKLMNOPQRST]
+FMT 12R, |[           0][           0][           5][       -12.5][           1û,234,567.891][         abc][           7][       0,012][          ABûCDEFGHIJKLMNûOPQRSTUVWXYZû0123456789abûcdefghijklmnûopqrstuvwxyz]
+FMT 16R,Z |[                ][                ][               5][           -12.5][   1,234,567.891][             abc][               7][              12][  ABCDEFGHIJKLMNûOPQRSTUVWXYZ0123û456789abcdefghijûklmnopqrstuvwxyz]
+FMT 38L |[                                      ][0                                     ][5                                     ][-12.5                                 ][1234567.891                           ][abc                                   ][ 7                                    ][0012                                  ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abûcdefghijklmnopqrstuvwxyz              ]
+FMT R0, |[0][0][5][-13][1,234,568][abc][7][0,012][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz]
+FMT 20R |[                    ][                   0][                   5][               -12.5][         1234567.891][                 abc][                   7][                0012][                  ABûCDEFGHIJKLMNOPQRSTUVûWXYZ0123456789abcdefûghijklmnopqrstuvwxyz]
+FMT 2R |[  ][ 0][ 5][ -û12û.5][ 1û23û45û67û.8û91][ aûbc][ 7][00û12][ABûCDûEFûGHûIJûKLûMNûOPûQRûSTûUVûWXûYZû01û23û45û67û89ûabûcdûefûghûijûklûmnûopûqrûstûuvûwxûyz]
+FMT 50L |[                                                  ][0                                                 ][5                                                 ][-12.5                                             ][1234567.891                                       ][abc                                               ][ 7                                                ][0012                                              ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnûopqrstuvwxyz                                      ]
+FMT L#14 |[              ][0             ][5             ][-12.5         ][1234567.891   ][abc           ][ 7            ][0012          ][ABCDEFGHIJKLMN]
+FMT R#14 |[              ][             0][             5][         -12.5][   1234567.891][           abc][             7][          0012][mnopqrstuvwxyz]
+FMT L#17 |[                 ][0                ][5                ][-12.5            ][1234567.891      ][abc              ][ 7               ][0012             ][ABCDEFGHIJKLMNOPQ]
+FMT 5R |[     ][    0][    5][-12.5][    1û23456û7.891][  abc][    7][ 0012][   ABûCDEFGûHIJKLûMNOPQûRSTUVûWXYZ0û12345û6789aûbcdefûghijkûlmnopûqrstuûvwxyz]
+FMT 7L |[       ][0      ][5      ][-12.5  ][1234567û.891   ][abc    ][ 7     ][0012   ][ABCDEFGûHIJKLMNûOPQRSTUûVWXYZ01û2345678û9abcdefûghijklmûnopqrstûuvwxyz ]
+FMT 30 |[][00000.000][50000.000][-12.500][1234567.891][abc][70000.000][00120000.000][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz]
+FMT 6'0'R |[000000][000000][000005][0-12.5][012345û67.891][000abc][0000 7][000012][0000ABûCDEFGHûIJKLMNûOPQRSTûUVWXYZû012345û6789abûcdefghûijklmnûopqrstûuvwxyz]
+FMT L#7 |[       ][0      ][5      ][-12.5  ][1234567][abc    ][ 7     ][0012   ][ABCDEFG]
+FMT 11R |[           ][          0][          5][      -12.5][1234567.891][        abc][          7][       0012][    ABCDEFGûHIJKLMNOPQRûSTUVWXYZ012û3456789abcdûefghijklmnoûpqrstuvwxyz]
+FMT L#8 |[        ][0       ][5       ][-12.5   ][1234567.][abc     ][ 7      ][0012    ][ABCDEFGH]
+FMT 16R |[                ][               0][               5][           -12.5][     1234567.891][             abc][               7][            0012][  ABCDEFGHIJKLMNûOPQRSTUVWXYZ0123û456789abcdefghijûklmnopqrstuvwxyz]
+FMT 22L |[                      ][0                     ][5                     ][-12.5                 ][1234567.891           ][abc                   ][ 7                    ][0012                  ][ABCDEFGHIJKLMNOPQRSTUVûWXYZ0123456789abcdefghûijklmnopqrstuvwxyz    ]
+FMT 6"0"R |[000000][000000][000005][0-12.5][012345û67.891][000abc][0000 7][000012][0000ABûCDEFGHûIJKLMNûOPQRSTûUVWXYZû012345û6789abûcdefghûijklmnûopqrstûuvwxyz]
+FMT L#19 |[                   ][0                  ][5                  ][-12.5              ][1234567.891        ][abc                ][ 7                 ][0012               ][ABCDEFGHIJKLMNOPQRS]
+FMT L#35 |[                                   ][0                                  ][5                                  ][-12.5                              ][1234567.891                        ][abc                                ][ 7                                 ][0012                               ][ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678]
+FMT 39L |[                                       ][0                                      ][5                                      ][-12.5                                  ][1234567.891                            ][abc                                    ][ 7                                     ][0012                                   ][ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcûdefghijklmnopqrstuvwxyz                ]
+FMT 10R,2 |[      0.00][      0.00][      5.00][    -12.50][        1,û234,567.89][       abc][      7.00][  0,012.00][        ABûCDEFGHIJKLûMNOPQRSTUVûWXYZ012345û6789abcdefûghijklmnopûqrstuvwxyz]
+FMT 17R, |[                0][                0][                5][            -12.5][    1,234,567.891][              abc][                7][            0,012][      ABCDEFGHIJKûLMNOPQRSTUVWXYZ01û23456789abcdefghiûjklmnopqrstuvwxyz]
+OCONV D- |[]11[12-31-1967]01[04-12-2017]01[12-26-1967]01[x]11[10-03-2022]01[01-05-2092]01[02-16-5348]01[01-01-1968]01
+OCONV MTS |[]11[00:00:00]01[05:00:00]01[00:00:05]01[00:00:00]11[05:33:20]01[12:34:56]01[342:56:07]01[00:00:01]01
+OCONV MD |[]00[0]00[18000]00[-5]00[x]00[20000.7]00[45296]00[1234567]00[1.5]00
+OCONV MD2 |[]00[0.00]00[180.00]00[-0.05]00[x]00[200.01]00[452.96]00[12345.67]00[0.02]00
+OCONV D |[]11[31 DEC 1967]01[12 APR 2017]01[26 DEC 1967]01[x]11[03 OCT 2022]01[05 JAN 2092]01[16 FEB 5348]01[01 JAN 1968]01
+OCONV MT |[]11[00:00]01[05:00]01[00:00]01[00:00]11[05:33]01[12:34]01[342:56]01[00:00]01
+OCONV MD0 |[]00[0]00[18000]00[-5]00[x]00[20001]00[45296]00[1234567]00[2]00
+OCONV D4/E |[]11[31/12/1967]01[12/04/2017]01[26/12/1967]01[x]11[03/10/2022]01[05/01/2092]01[16/02/5348]01[01/01/1968]01
+OCONV D2/E |[]11[31/12/67]01[12/04/17]01[26/12/67]01[x]11[03/10/22]01[05/01/92]01[16/02/48]01[01/01/68]01
+OCONV MD6 |[]00[0.000000]00[0.018000]00[-0.000005]00[x]00[0.020001]00[0.045296]00[1.234567]00[0.000002]00
+OCONV D4E |[]11[31 DEC 1967]01[12 APR 2017]01[26 DEC 1967]01[x]11[03 OCT 2022]01[05 JAN 2092]01[16 FEB 5348]01[01 JAN 1968]01
+OCONV MD3 |[]00[0.000]00[18.000]00[-0.005]00[x]00[20.001]00[45.296]00[1234.567]00[0.002]00
+OCONV D2 |[]11[31 DEC 67]01[12 APR 17]01[26 DEC 67]01[x]11[03 OCT 22]01[05 JAN 92]01[16 FEB 48]01[01 JAN 68]01
+OCONV MD4 |[]00[0.0000]00[1.8000]00[-0.0005]00[x]00[2.0001]00[4.5296]00[123.4567]00[0.0002]00
+OCONV MD9 |[]00[0.000000000]00[0.000018000]00[-0.000000005]00[x]00[0.000020001]00[0.000045296]00[0.001234567]00[0.000000002]00
+OCONV MTS: |[]11[00:00:00]01[05:00:00]01[00:00:05]01[00:00:00]11[05:33:20]01[12:34:56]01[342:56:07]01[00:00:01]01
+OCONV D/E |[]11[31/12/1967]01[12/04/2017]01[26/12/1967]01[x]11[03/10/2022]01[05/01/2092]01[16/02/5348]01[01/01/1968]01
+OCONV D2 E |[]11[31 12 67]01[12 04 17]01[26 12 67]01[x]11[03 10 22]01[05 01 92]01[16 02 48]01[01 01 68]01
+OCONV D2/ |[]11[12/31/67]01[04/12/17]01[12/26/67]01[x]11[10/03/22]01[01/05/92]01[02/16/48]01[01/01/68]01
+OCONV MCN |[]01[0]01[18000]01[5]01[]01[200007]01[45296]01[1234567]01[15]01
+OCONV D4- |[]11[12-31-1967]01[04-12-2017]01[12-26-1967]01[x]11[10-03-2022]01[01-05-2092]01[02-16-5348]01[01-01-1968]01
+OCONV D2E- |[]11[31 DEC 67]01[12 APR 17]01[26 DEC 67]01[x]11[03 OCT 22]01[05 JAN 92]01[16 FEB 48]01[01 JAN 68]01
+OCONV MD1 |[]00[0.0]00[1800.0]00[-0.5]00[x]00[2000.1]00[4529.6]00[123456.7]00[0.2]00
+OCONV MD2Z |[]00[]00[180.00]00[-0.05]00[x]00[200.01]00[452.96]00[12345.67]00[0.02]00
+month alone 5 D=05-011 DE=05-011
+month alone /5 D=05-011 DE=05-011
+month alone -12 D=12-011 DE=12-011
+month alone -13 D=0 DE=0
+month alone 5- D=0 DE=0
+month alone -31 D=0 DE=0
+month alone --5 D=05-011 DE=05-011
+month alone -5-7 D=05-071 DE=07-051
+month alone  5 D=05-011 DE=05-011
+month alone 12 D=12-011 DE=12-011
+ICONV D |[]11[0]00[18995]00[]11[18995]00[18994]00[]11[]11[]11[this year 05-01]00[]11[]11[this year 12-30]00[-8036]00[]11
+ICONV MD |[]11[]11[]11[]11[20200102]00[]11[]11[]11[12]00[-5]00[1235]00[0]00[]11[]11[1230]00
+ICONV MD2 |[]11[]11[]11[]11[2020010200]00[]11[]11[]11[1234]00[-500]00[123450]00[1]00[]11[]11[123000]00
+ICONV DE |[]11[0]00[19025]00[]11[18995]00[18994]00[]11[20880]33[]11[this year 05-01]00[]11[]11[]11[]11[]11
+ICONV D4/E |[]11[0]00[19025]00[]11[18995]00[18994]00[]11[20880]33[]11[this year 05-01]00[]11[]11[]11[]11[]11
+ICONV MD6 |[]11[]11[]11[]11[20200102000000]00[]11[]11[]11[12340000]00[-5000000]00[1234500000]00[5000]00[]11[]11[1230000000]00
+ICONV MD0 |[]11[]11[]11[]11[20200102]00[]11[]11[]11[12]00[-5]00[1235]00[0]00[]11[]11[1230]00
+ICONV MD4 |[]11[]11[]11[]11[202001020000]00[]11[]11[]11[123400]00[-50000]00[12345000]00[50]00[]11[]11[12300000]00
+ICONV D2/E |[]11[0]00[19025]00[]11[18995]00[18994]00[]11[20880]33[]11[this year 05-01]00[]11[]11[]11[]11[]11
+ICONV MD9 |[]11[]11[]11[]11[20200102000000000]00[]11[]11[]11[12340000000]00[-5000000000]00[1234500000000]00[5000000]00[]11[]11[1230000000000]00
+ICONV MD3 |[]11[]11[]11[]11[20200102000]00[]11[]11[]11[12340]00[-5000]00[1234500]00[5]00[]11[]11[1230000]00
+ICONV MT |[]11[111600]01[5740]01[7272062]01[73201]01[3600]01[]11[106545]01[45240]01[]11[17645]01[300]01[45000]01[45045]01[45000]01
+ICONV MD2Z |[]11[]11[]11[]11[2020010200]00[]11[]11[]11[1234]00[-500]00[123450]00[1]00[]11[]11[123000]00
