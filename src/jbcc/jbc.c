@@ -2452,6 +2452,7 @@ static int compare_right(const char *a, const char *b)
 const char *jbc_compare_strings(const char *left, const char *right, const char *justification,
                                 const char *file, int line, int column)
 {
+    (void)file, (void)line, (void)column;
     int order;
     if (!strcmp(justification, "L")) order = strcmp(left, right);
     else if (!strcmp(justification, "R")) {
@@ -2463,10 +2464,7 @@ const char *jbc_compare_strings(const char *left, const char *right, const char 
         for (; !order && nb > na; --nb) order = -(int)(unsigned char)*right++;
         if (!order) order = strcmp(left, right);
     }
-    else {
-        numeric_error(file, line, column, "COMPARE justification must be L or R");
-        return "";
-    }
+    else order = strcmp(left, right); /* any other justification is L (TAFC) */
     if (order < 0) return "-1";
     return order > 0 ? "1" : "0";
 }
@@ -2699,6 +2697,7 @@ static const char *fmt_number_text(struct decimal n, size_t places)
 const char *jbc_dround(const char *value, const char *precision,
                        const char *file, int line, int column)
 {
+    (void)file, (void)line, (void)column;
     struct decimal n;
     /* Text that is not a number, '' among it, comes back as it is (TAFC
        PB201214, tests/tafc/text-operands.b). */
@@ -2708,10 +2707,10 @@ const char *jbc_dround(const char *value, const char *precision,
        PB201214, tests/snippets/dround.b). */
     int64_t digits = 4;
     if (precision) {
-        struct decimal requested;
-        if (!parse_decimal(precision, &requested) || requested.sign < 0 || requested.places)
-            numeric_error(file, line, column, "DROUND precision requires a nonnegative integer");
-        digits = integer(precision, file, line, column);
+        /* Text, '' and a negative precision are 0 places and a fraction
+           truncates, as TAFC PB201214 gives DROUND(1, -1) as 1. */
+        digits = index_value(precision);
+        if (digits < 0) digits = 0;
     }
     size_t places = (uintmax_t)digits < n.places ? (size_t)digits : n.places;
     char *out = fmt_decimal(n, places);
@@ -2738,12 +2737,14 @@ static int sum_digit(struct decimal n, size_t whole, size_t index)
 static uintmax_t string_math_places(const char *precision, unsigned default_places,
                                     const char *diagnostic, const char *file, int line, int column)
 {
+    (void)file, (void)line, (void)column;
+    (void)diagnostic;
     if (!precision) return default_places;
+    /* A negative or text precision is the default and a fraction
+       truncates (TAFC PB201214: SDIV(1, 2, -2) is 0.5). */
     struct decimal requested;
-    if (!parse_decimal(precision, &requested) || requested.places)
-        numeric_error(file, line, column, diagnostic);
-    int64_t value = integer(precision, file, line, column);
-    if (value < -1) numeric_error(file, line, column, diagnostic);
+    if (!parse_decimal(precision, &requested)) return default_places;
+    int64_t value = index_value(precision);
     return value < 0 ? default_places : (uintmax_t)value;
 }
 
@@ -2877,11 +2878,12 @@ const char *jbc_sdiv(const char *left, const char *right, const char *precision,
                      const char *file, int line, int column)
 {
     struct decimal a, b;
-    parse_decimal(numeric_operand(left, file, line, column), &a);
-    parse_decimal(numeric_operand(right, file, line, column), &b);
+    /* Text is 0 without a warning (TAFC PB201214, tests/tafc/math-domains.b). */
+    if (!parse_decimal(trim_blanks(left), &a)) parse_decimal("0", &a);
+    if (!parse_decimal(trim_blanks(right), &b)) parse_decimal("0", &b);
     uintmax_t places = string_math_places(precision, 14,
         "SDIV precision requires -1 or a nonnegative integer", file, line, column);
-    if (!b.sign) numeric_error(file, line, column, "SDIV division by zero");
+    if (!b.sign) return "0.0nan"; /* as TAFC PB201214 prints it */
     if (!a.sign) return "0";
 
     size_t scale = a.places > b.places ? a.places : b.places;
@@ -2933,16 +2935,16 @@ const char *jbc_rnd(const char *value, const char *file, int line, int column)
     /* TAFC PB201214 gives 0 for a bound of 0 or '', and takes a negative
        bound by its magnitude (tests/tafc/system-clock-t24.b). */
     if (!*value) return "0";
-    if (!parse_decimal(value, &n) || n.places)
-        numeric_error(file, line, column, "RND requires an integer bound");
-    if (!n.sign) return "0";
-
-    /* parse_decimal strips the sign and leading zeros from the digit span. */
-    if (n.digits > 10)
-        numeric_error(file, line, column, "RND bound exceeds 2147483647");
-    uint64_t magnitude = strtoull(n.whole, NULL, 10);
-    if (magnitude > INT32_MAX)
-        numeric_error(file, line, column, "RND bound exceeds 2147483647");
+    /* A fraction truncates (RND(1.5) is 0); text and a bound past 32 bits
+       draw from the whole range, as TAFC PB201214's results suggest. */
+    uint64_t magnitude = INT32_MAX;
+    if (parse_decimal(value, &n)) {
+        if (!n.sign && !n.digits) return "0";
+        /* parse_decimal strips the sign and leading zeros from the digit span. */
+        magnitude = n.digits > 10 ? INT32_MAX : strtoull(n.whole, NULL, 10);
+        if (!magnitude) return "0";
+        if (magnitude > INT32_MAX) magnitude = INT32_MAX;
+    }
     uint32_t bound = (uint32_t)magnitude;
     if (bound == 1) return "0";
 
@@ -3766,8 +3768,20 @@ unsupported:
     }
     const char *rest = mask + strspn(mask, "LRT");
     if (rest > mask && (ascii_alpha((unsigned char)*rest) || *rest == '.')) return rest;
-    fprintf(stderr, "%s:%d:%d: unsupported FMT mask '%s'\n", file, line, column, mask);
-    jbc_terminate(EXIT_FAILURE);
+    /* Other masks TAFC PB201214 does not stop on (tests/tafc/fmt-odd-masks.b):
+       a fill with no count is one column ('R%' gives the last digit, 'R2,%'
+       the last of 42.00), a width of 0 leaves the text, and characters it
+       cannot read are printed in place of the result ('R2Q' gives Q,
+       "3'xx'R" gives 'xx'R). */
+    size_t prefix = strspn(mask, "LRT");
+    prefix += strspn(mask + prefix, "0123456789,");
+    if (mask[prefix] && strchr("%#*", mask[prefix]) && !mask[prefix + 1])
+        return jbc_fmt(text, jbc_concat(mask, "1"), file, line, column);
+    if (!mask[strspn(mask, "0")] || (mask[0] == '0' && !mask[1 + strspn(mask + 1, "0")]))
+        return text;
+    if (mask[strspn(mask, "0")] == 'T' && strspn(mask, "0") && !mask[strspn(mask, "0") + 1])
+        return text;
+    return mask + prefix;
 }
 
 static int ascii_alpha(unsigned char c)
@@ -3977,10 +3991,12 @@ const char *jbc_matches(const char *text, const char *pattern)
 const char *jbc_matchfield(const char *text, const char *pattern, const char *field,
                            const char *file, int line, int column)
 {
+    (void)file, (void)line, (void)column;
     struct decimal index;
-    if (!parse_decimal(field, &index) || index.places)
-        numeric_error(file, line, column, "MATCHFIELD requires an integer field number");
-    if (index.sign <= 0 || !*text || !*pattern) return "";
+    /* A fraction truncates and text is 0 (TAFC PB201214). */
+    if (!parse_decimal(field, &index) || index_value(field) <= 0
+        || !*text || !*pattern)
+        return "";
     errno = 0;
     uintmax_t position = strtoumax(field, NULL, 10);
     if (errno || position > SIZE_MAX) return "";
@@ -5006,8 +5022,9 @@ static char *trim_element(char *out, const char *text, const char *end, const ch
 const char *jbc_trim(const char *text, const char *character, const char *mode,
                      const char *file, int line, int column)
 {
-    if (!*mode || mode[1] || !strchr("LTBARFED", *mode))
-        numeric_error(file, line, column, "unknown TRIM mode");
+    (void)file, (void)line, (void)column;
+    /* Another mode leaves the text as it is (TAFC PB201214). */
+    if (!*mode || mode[1] || !strchr("LTBARFED", *mode)) return text;
     /* TAFC PB201214 trims the first character of a longer string:
        TRIM(X, '}}', 'T') trims '}' (tests/tafc/trim-string.b). */
     char first[2] = {*character ? *character : ' ', 0};
@@ -5232,9 +5249,10 @@ const char *jbc_checksum(const char *text, const char *file, int line, int colum
 const char *jbc_fold(const char *text, const char *size, const char *file, int line, int column)
 {
     struct decimal n;
-    if (!parse_decimal(size, &n) || n.sign < 0 || n.places)
-        numeric_error(file, line, column, "FOLD width must be a nonnegative integer");
-    uintmax_t width = n.sign ? (uintmax_t)integer(size, file, line, column) : 1;
+    /* A width below 1, text or a fraction folds as TAFC PB201214 does:
+       truncated, and at least 1 (FOLD('text', -1) is t, e, x, t). */
+    int64_t requested = parse_decimal(size, &n) ? index_value(size) : 0;
+    uintmax_t width = requested > 0 ? (uintmax_t)requested : 1;
     size_t length = strlen(text);
     if (!length) return "";
     /* Only a break within a word adds a byte without consuming a space. */
@@ -5340,15 +5358,17 @@ const char *jbc_change(const char *text, const char *search, const char *replace
                        const char *limit, const char *first,
                        const char *message, const char *file, int line, int column)
 {
+    (void)file, (void)line, (void)column;
     struct decimal n;
     /* An empty occurrence count changes them all, as CHANGE(X, 'a', 'b', '')
        does in TAFC PB201214 (tests/tafc/text-operands.b). */
-    if (!*limit) limit = "-1";
-    if (!*first) first = "1";
-    if (!parse_decimal(limit, &n) || n.places || !parse_decimal(first, &n) || n.places)
-        numeric_error(file, line, column, message);
-    int64_t count = integer(limit, file, line, column);
-    int64_t start = integer(first, file, line, column);
+    (void)message;
+    /* Text as the count changes them all and as the start begins at 1, and
+       a fraction truncates (TAFC PB201214, tests/tafc/math-domains.b). */
+    if (!*limit || !parse_decimal(limit, &n)) limit = "-1";
+    if (!*first || !parse_decimal(first, &n)) first = "1";
+    int64_t count = index_value(limit);
+    int64_t start = index_value(first);
     /* An empty search string changes nothing (TAFC, tests/tafc/search-edges.b). */
     if (!jbc_size(search)) return text;
     return change_substrings(text, search, replacement, count, start);
@@ -5998,8 +6018,12 @@ static const char *array_sign(const char *source, int absolute, const char *file
     for (const char *item = items;;) {
         const char *value = "";
         if (!*item) value = "0"; /* TAFC PB201214 under both emulations */
-        else if (*item && absolute)
-            value = absolute_value(item, "ABSS requires numeric elements", file, line, column);
+        else if (*item && absolute) {
+            /* A text element stays as it is (TAFC PB201214). */
+            struct decimal n;
+            value = parse_decimal(item, &n)
+                ? absolute_value(item, "ABSS requires numeric elements", file, line, column) : item;
+        }
         else if (*item)
             value = negative_value(item, "NEGS", file, line, column);
         size_t bytes = strlen(value);
@@ -7308,8 +7332,9 @@ static uint32_t decimal_word(const char *value, const char *message,
                              const char *file, int line, int column)
 {
     struct decimal n;
-    if (!parse_decimal(value, &n))
-        numeric_error(file, line, column, message);
+    (void)message, (void)file, (void)line, (void)column;
+    /* '' is 0; TAFC PB201214 gives other text a value jbcc does not model. */
+    if (!parse_decimal(value, &n)) return 0;
     uint32_t bits = 0;
     for (size_t i = 0; i < n.digits; ++i)
         bits = (uint32_t)(UINT64_C(10) * bits + (unsigned)(n.whole[i] - '0'));
@@ -7434,8 +7459,11 @@ static size_t fill_space_array(const char *source, const char *items, char *out,
     const size_t limit = SIZE_MAX - sizeof(struct jbc_buffer) - 1;
     size_t used = 0;
     for (const char *item = items;;) {
-        if (!*item) numeric_error(file, line, column, "SPACES requires nonempty elements");
-        size_t count = space_count(item, file, line, column, "SPACES result too large");
+        /* An empty element stays empty, and TAFC PB201214 holds a count in
+           32 bits, so 9223372036854775807 is -1 and gives no spaces. */
+        int32_t wanted = (int32_t)(uint32_t)(uint64_t)index_value(item);
+        size_t count = *item && wanted > 0
+            ? space_count(item, file, line, column, "SPACES result too large") : 0;
         const char *end = item + strlen(item);
         char mark = source[end - items];
         size_t bytes = count + (mark != '\0');
@@ -7558,45 +7586,41 @@ const char *jbc_fsub(const char *left, const char *right, const char *file, int 
     return significant_value(value, "FSUB", file, line, column);
 }
 
-const char *jbc_ln(const char *text, const char *file, int line, int column)
+/* TAFC PB201214 computes LN, EXP, SQRT, PWR and ASIN in double precision
+   and goes on past a result that is not a number: it prints an infinity
+   as 0.0inf and a NaN as 0.0nan (tests/tafc/math-domains.b). Text is 0. */
+static const char *float_result(long double value)
+{
+    if (isnan(value)) return "0.0nan";
+    if (isinf(value)) return "0.0inf";
+    return format_decimal(value);
+}
+
+static long double math_operand(const char *text)
 {
     struct decimal n;
-    if (!parse_decimal(text, &n))
-        numeric_error(file, line, column, "LN requires a numeric operand");
-    if (n.sign <= 0)
-        numeric_error(file, line, column, "LN requires a positive operand");
-    long double value = strtold(text, NULL);
-    if (!isfinite(value) || value == 0)
-        numeric_error(file, line, column, "LN operand out of range");
-    return format_decimal(logl(value));
+    text = trim_blanks(text);
+    return parse_decimal(text, &n) ? (long double)strtod(text, NULL) : 0;
+}
+
+const char *jbc_ln(const char *text, const char *file, int line, int column)
+{
+    (void)file, (void)line, (void)column;
+    return float_result(logl(math_operand(text)));
 }
 
 const char *jbc_exp(const char *text, const char *file, int line, int column)
 {
-    struct decimal n;
-    if (!parse_decimal(text, &n))
-        numeric_error(file, line, column, "EXP requires a numeric operand");
-    long double value = strtold(text, NULL);
-    if (!isfinite(value))
-        numeric_error(file, line, column, "EXP operand out of range");
-    long double result = expl(value);
-    if (!isfinite(result))
-        numeric_error(file, line, column, "EXP result out of range");
-    return format_decimal(result);
+    (void)file, (void)line, (void)column;
+    return float_result(expl(math_operand(text)));
 }
 
 const char *jbc_sqrt(const char *text, const char *file, int line, int column)
 {
-    struct decimal n;
-    if (!parse_decimal(text, &n))
-        numeric_error(file, line, column, "SQRT requires a numeric operand");
-    if (n.sign < 0)
-        numeric_error(file, line, column, "SQRT requires a nonnegative operand");
-    if (!n.sign) return "0";
-    long double value = strtold(text, NULL);
-    if (!isfinite(value) || value == 0)
-        numeric_error(file, line, column, "SQRT operand out of range");
-    return format_decimal(sqrtl(value));
+    (void)file, (void)line, (void)column;
+    long double value = math_operand(text);
+    /* A negative operand gives 0, not a NaN. */
+    return value <= 0 ? "0" : float_result(sqrtl(value));
 }
 
 const char *jbc_pwr(const char *left, const char *right, const char *file, int line, int column)
@@ -7612,14 +7636,11 @@ const char *jbc_pwr(const char *left, const char *right, const char *file, int l
         fprintf(stderr, "%s:%d:%d: negative base with fractional exponent in PWR\n", file, line, column);
         return "0";
     }
-    if (!base.sign && exponent.sign < 0)
-        numeric_error(file, line, column, "zero raised to a negative power");
+    if (!base.sign && exponent.sign < 0) return "0.0inf";
 
-    long double x = strtold(left, NULL), y = strtold(right, NULL);
-    if (!isfinite(x) || !isfinite(y))
-        numeric_error(file, line, column, "PWR operand out of range");
+    long double x = strtod(left, NULL), y = strtod(right, NULL);
     long double result = powl(fabsl(x), y);
-    if (!isfinite(result)) numeric_error(file, line, column, "PWR result out of range");
+    if (!isfinite(result)) return float_result(result);
     /* The decimal text retains the parity of integer exponents too large
        to be represented exactly by the host floating-point type. */
     if (base.sign < 0 && exponent.digits && (exponent.whole[exponent.digits - 1] - '0') % 2)
@@ -8823,10 +8844,8 @@ void jbc_page(const char *unit, const char *number, const char *file, int line, 
     struct report *r = open_report(jbc_report_channel(unit, file, line, column), file, line, column);
     int64_t next_page;
     if (number) {
-        struct decimal value;
-        if (!parse_decimal(number, &value) || value.places)
-            numeric_error(file, line, column, "PAGE requires an integer page number");
-        next_page = integer(number, file, line, column);
+        /* A fraction truncates, as TAFC PB201214 takes PAGE 2.5. */
+        next_page = index_value(number);
     } else next_page = next_report_page(r);
     report_break(r, next_page, 0);
     if (ferror(r->out)) numeric_error(file, line, column, "report write failed");
@@ -11518,14 +11537,14 @@ const char *jbc_tan(const char *s, const char *file, int line, int column)
 const char *jbc_asin(const char *s, const char *file, int line, int column)
 {
     long double value = angle_operand(s, "ASIN", file, line, column);
-    if (value < -1 || value > 1) numeric_error(file, line, column, "ASIN requires an operand from -1 to 1");
+    if (value < -1 || value > 1) return "0.0nan";
     return degrees_value(asinl(value));
 }
 
 const char *jbc_acos(const char *s, const char *file, int line, int column)
 {
     long double value = angle_operand(s, "ACOS", file, line, column);
-    if (value < -1 || value > 1) numeric_error(file, line, column, "ACOS requires an operand from -1 to 1");
+    if (value < -1 || value > 1) return "0.0nan";
     return degrees_value(acosl(value));
 }
 
@@ -11534,27 +11553,20 @@ const char *jbc_atan(const char *s, const char *file, int line, int column)
     return degrees_value(atanl(angle_operand(s, "ATAN", file, line, column)));
 }
 
+/* '' and text are 0, as TAFC PB201214 gives FADD('', 1) as 1
+   (tests/tafc/math-domains.b). */
 static long double float_operand(const char *s, const char *name, const char *file, int line, int column)
 {
-    struct decimal n;
-    long double value = strtold(s, NULL);
-    if (!*s || !parse_decimal(s, &n) || !isfinite(value)) {
-        char message[64];
-        snprintf(message, sizeof message, "%s requires numeric operands", name);
-        numeric_error(file, line, column, message);
-    }
-    return value;
+    (void)name, (void)file, (void)line, (void)column;
+    return math_operand(s);
 }
 
 /* The guide's FDIV and FMUL examples, 0.1428571429 and 14.48652932, both
    show ten significant digits and ignore PRECISION. */
 static const char *significant_value(long double value, const char *name, const char *file, int line, int column)
 {
-    if (!isfinite(value)) {
-        char message[64];
-        snprintf(message, sizeof message, "%s result out of range", name);
-        numeric_error(file, line, column, message);
-    }
+    (void)name, (void)file, (void)line, (void)column;
+    if (!isfinite(value)) return float_result(value);
     char scientific[64];
     snprintf(scientific, sizeof scientific, "%.9Le", value);
     int places = 9 - atoi(strchr(scientific, 'e') + 1);
@@ -11590,7 +11602,8 @@ const char *jbc_fdiv(const char *left, const char *right, const char *file, int 
 {
     long double dividend = float_operand(left, "FDIV", file, line, column);
     long double divisor = float_operand(right, "FDIV", file, line, column);
-    if (divisor == 0) numeric_error(file, line, column, "FDIV division by zero");
+    /* A zero divisor gives 0 (TAFC PB201214). */
+    if (divisor == 0) return "0";
     return significant_value(dividend / divisor, "FDIV", file, line, column);
 }
 
@@ -11697,11 +11710,18 @@ static unsigned char *bit_flag(const char *number, const char *name, int *all,
     struct decimal n;
     char message[80];
     snprintf(message, sizeof message, "%s requires a bit number from -3 to 128", name);
-    if (!parse_decimal(number, &n)) numeric_error(file, line, column, message);
-    int64_t bit = n.digits > 4 ? 1000 : truncated(number, file, line, column);
+    (void)message;
+    /* A bit number out of range names no flag: BITSET(129) gives 0 and
+       changes nothing, as in TAFC PB201214 (tests/tafc/math-domains.b). */
+    static unsigned char nowhere;
+    if (!parse_decimal(number, &n)) n.digits = 0;
+    int64_t bit = !n.digits ? 0 : n.digits > 4 ? 1000 : truncated(number, file, line, column);
     *all = bit == 0;
     if (bit == 0) return NULL;
-    if (bit < -3 || bit > 128) numeric_error(file, line, column, message);
+    if (bit < -3 || bit > 128) {
+        nowhere = 0;
+        return &nowhere;
+    }
     return bit > 0 ? &bit_table[bit - 1] : &bit_switches[-bit - 1];
 }
 
@@ -11715,7 +11735,8 @@ static const char *update_bit(const char *number, const char *name, int mode,
             memset(bit_table, mode, sizeof bit_table);
             return mode ? "1" : "0";
         }
-        numeric_error(file, line, column, "bit number 0 applies only to BITSET and BITRESET");
+        /* BITCHECK(0) and BITCHANGE(0) give 0 (TAFC PB201214). */
+        return "0";
     }
     const char *previous = *flag ? "1" : "0";
     if (mode == 0 || mode == 1) *flag = (unsigned char)mode;
@@ -12002,10 +12023,10 @@ static int64_t adjustment_field(const char *changes, int index, const char *file
     const char *field = array_part(changes, jbc_size(changes), position, 1, 0, NULL, 0);
     if (!*field) return 0;
     struct decimal n;
-    if (!parse_decimal(field, &n) || n.places)
-        numeric_error(file, line, column, "CHANGETIMESTAMP requires whole adjustments");
+    /* A fraction truncates, as TAFC PB201214 takes 1.5 years as 1. */
+    if (!parse_decimal(field, &n)) return 0;
     if (n.digits > 12) numeric_error(file, line, column, "CHANGETIMESTAMP adjustment out of range");
-    return integer(field, file, line, column);
+    return index_value(field);
 }
 
 /* Years^Months^Weeks^Days^Hours^Minutes^Seconds^Milliseconds. Years and

@@ -240,7 +240,6 @@ def test_text_counts_are_zero(compiler):
     # warning and carries on (tests/tafc/functions-t24.b).
     for source in [
         ROOT / 'tests/programs/str-repetition-diagnostics/repeat_1.b',
-        ROOT / 'tests/programs/spaces-diagnostics/spaces_5.b',
         ROOT / 'tests/programs/left-right-require-numeric-length/length_1.b',
         ROOT / 'tests/programs/left-right-require-numeric-length/length_2.b',
         ROOT / 'tests/programs/suffix-nonnumeric-length.b',
@@ -252,36 +251,6 @@ def test_text_counts_are_zero(compiler):
         run = compiler.run_native(source)
         assert run.returncode == 0, (source, run.stderr)
         assert b'warning: Non-numeric value -- ZERO USED' in run.stderr, source
-
-
-@pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param('spaces_1.b', 'spaces-diagnostics.stderr', id='spaces-1'),
-        pytest.param('spaces_2.b', 'spaces-diagnostics.stderr', id='spaces-2'),
-        pytest.param('spaces_3.b', 'spaces-diagnostics.stderr', id='spaces-3'),
-        pytest.param('spaces_4.b', 'spaces-diagnostics.stderr', id='spaces-4'),
-        pytest.param(
-            'spaces_6.b', 'spaces-diagnostics_3.stderr', id='spaces-6'
-        ),
-    ],
-)
-def test_spaces_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
-    source = ROOT / 'tests/programs/spaces-diagnostics' / fixture_name
-    result = compiler.run_native(source)
-    assert result.returncode != 0
-    assert (
-        expected_text(
-            'spaces-diagnostics_4.stderr', source=source, message=message
-        ).encode()
-        in result.stderr
-    )
-
-
-
-
-
 
 
 @pytest.mark.parametrize(
@@ -420,128 +389,11 @@ def test_ordered_array_comparisons(compiler):
     )
 
 
-def test_compare_invalid_justification(compiler):
-    source = ROOT / 'tests/programs/compare-invalid-justification.b'
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'compare-invalid-justification.stderr', source=source
-        ).encode()
-        in run.stderr
-    )
-
-
-@pytest.mark.parametrize(
-    'fixture_name',
-    [
-        pytest.param('fold_1.b', id='fold-1'),
-        pytest.param('fold_2.b', id='fold-2'),
-        pytest.param('fold_3.b', id='fold-3'),
-    ],
-)
-def test_fold_invalid_width(compiler, fixture_name):
-    source = ROOT / 'tests/programs/fold-invalid-width' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text('fold-invalid-width.stderr', source=source).encode()
-        in run.stderr
-    )
-
-
-@pytest.mark.parametrize(
-    'fixture_name, mask',
-    [
-        pytest.param('fmts_2.b', 'R?', id='fmts-2'),
-    ],
-)
-def test_fmts_invalid_mask(compiler, fixture_name, mask):
-    source = ROOT / 'tests/programs/fmts-invalid-mask' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'fmts-invalid-mask.stderr', source=source, mask=mask
-        ).encode()
-        in run.stderr
-    )
-
-
 def test_dround_returns_text_as_it_is(compiler):
     # tests/tafc/text-operands.b
     source = ROOT / 'tests/programs/dround-diagnostics/dround_1.b'
     run = compiler.run_native(source)
     assert (run.returncode, run.stdout) == (0, b'text\n')
-
-
-@pytest.mark.parametrize(
-    'fixture_name, diagnostic_fixture',
-    [
-        pytest.param(
-            'dround_2.b', 'dround-diagnostics_2.stderr', id='dround-2'
-        ),
-        pytest.param(
-            'dround_3.b', 'dround-diagnostics_2.stderr', id='dround-3'
-        ),
-        pytest.param(
-            'dround_4.b', 'dround-diagnostics_2.stderr', id='dround-4'
-        ),
-    ],
-)
-def test_dround_diagnostics(compiler, fixture_name, diagnostic_fixture):
-    diagnostic = expected_text(diagnostic_fixture)
-    source = ROOT / 'tests/programs/dround-diagnostics' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'dround-diagnostics_3.stderr', source=source, diagnostic=diagnostic
-        ).encode()
-        in run.stderr
-    )
-
-
-@pytest.mark.parametrize(
-    'fixture_name, diagnostic_fixture',
-    [
-        pytest.param('smul_3.b', 'smul-diagnostics_2.stderr', id='smul-3'),
-        pytest.param('smul_4.b', 'smul-diagnostics_2.stderr', id='smul-4'),
-    ],
-)
-def test_smul_diagnostics(compiler, fixture_name, diagnostic_fixture):
-    diagnostic = expected_text(diagnostic_fixture)
-    source = ROOT / 'tests/programs/smul-diagnostics' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'smul-diagnostics_3.stderr', source=source, diagnostic=diagnostic
-        ).encode()
-        in run.stderr
-    )
-
-
-@pytest.mark.parametrize(
-    'fixture_name, diagnostic_fixture',
-    [
-        pytest.param('sdiv_2.b', 'sdiv-diagnostics_2.stderr', id='sdiv-2'),
-        pytest.param('sdiv_3.b', 'sdiv-diagnostics_2.stderr', id='sdiv-3'),
-        pytest.param('sdiv_4.b', 'sdiv-diagnostics_3.stderr', id='sdiv-4'),
-        pytest.param('sdiv_5.b', 'sdiv-diagnostics_3.stderr', id='sdiv-5'),
-    ],
-)
-def test_sdiv_diagnostics(compiler, fixture_name, diagnostic_fixture):
-    diagnostic = expected_text(diagnostic_fixture)
-    source = ROOT / 'tests/programs/sdiv-diagnostics' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'sdiv-diagnostics_4.stderr', source=source, diagnostic=diagnostic
-        ).encode()
-        in run.stderr
-    )
 
 
 def test_string_math_nonnumeric_operands_warn(compiler):
@@ -569,72 +421,6 @@ def test_divs_substitutes_zero_for_zero_divisors(compiler):
 
 
 @pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param('ln_1.b', 'ln-diagnostics.stderr', id='ln-1'),
-        pytest.param('ln_2.b', 'ln-diagnostics_2.stderr', id='ln-2'),
-        pytest.param('ln_3.b', 'ln-diagnostics_2.stderr', id='ln-3'),
-        pytest.param('ln_4.b', 'ln-diagnostics_3.stderr', id='ln-4'),
-        pytest.param('ln_5.b', 'ln-diagnostics_3.stderr', id='ln-5'),
-    ],
-)
-def test_ln_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
-    source = ROOT / 'tests/programs/ln-diagnostics' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'ln-diagnostics_4.stderr', source=source, message=message
-        ).encode()
-        in run.stderr
-    )
-
-
-@pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param('exp_1.b', 'exp-diagnostics.stderr', id='exp-1'),
-        pytest.param('exp_2.b', 'exp-diagnostics_2.stderr', id='exp-2'),
-        pytest.param('exp_3.b', 'exp-diagnostics_3.stderr', id='exp-3'),
-    ],
-)
-def test_exp_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
-    source = ROOT / 'tests/programs/exp-diagnostics' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'exp-diagnostics_4.stderr', source=source, message=message
-        ).encode()
-        in run.stderr
-    )
-
-
-@pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param('sqrt_1.b', 'sqrt-diagnostics.stderr', id='sqrt-1'),
-        pytest.param('sqrt_2.b', 'sqrt-diagnostics_2.stderr', id='sqrt-2'),
-        pytest.param('sqrt_3.b', 'sqrt-diagnostics_3.stderr', id='sqrt-3'),
-        pytest.param('sqrt_4.b', 'sqrt-diagnostics_3.stderr', id='sqrt-4'),
-    ],
-)
-def test_sqrt_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
-    source = ROOT / 'tests/programs/sqrt-diagnostics' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'sqrt-diagnostics_4.stderr', source=source, message=message
-        ).encode()
-        in run.stderr
-    )
-
-
-@pytest.mark.parametrize(
     'fixture_name, column, message_fixture, continues',
     [
         pytest.param(
@@ -645,25 +431,11 @@ def test_sqrt_diagnostics(compiler, fixture_name, message_fixture):
             id='power-1',
         ),
         pytest.param(
-            'power_2.b',
-            7,
-            'power-domain-and-diagnostics_2.stderr',
-            False,
-            id='power-2',
-        ),
-        pytest.param(
             'power_3.b',
             9,
             'power-domain-and-diagnostics_3.stderr',
             True,
             id='power-3',
-        ),
-        pytest.param(
-            'power_4.b',
-            5,
-            'power-domain-and-diagnostics_4.stderr',
-            False,
-            id='power-4',
         ),
     ],
 )
@@ -698,28 +470,6 @@ def test_randomize_wrong_argument_count(compiler):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name, diagnostic_fixture',
-    [
-        pytest.param('rnd_1.b', 'rnd-invalid-bound.stderr', id='rnd-1'),
-        pytest.param('rnd_2.b', 'rnd-invalid-bound.stderr', id='rnd-2'),
-        pytest.param('rnd_4.b', 'rnd-invalid-bound_3.stderr', id='rnd-4'),
-        pytest.param('rnd_5.b', 'rnd-invalid-bound_3.stderr', id='rnd-5'),
-    ],
-)
-def test_rnd_invalid_bound(compiler, fixture_name, diagnostic_fixture):
-    diagnostic = expected_text(diagnostic_fixture)
-    source = ROOT / 'tests/programs/rnd-invalid-bound' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'rnd-invalid-bound_4.stderr', source=source, diagnostic=diagnostic
-        ).encode()
-        in run.stderr
-    )
-
-
 def test_bitxor_diagnostics(compiler):
     # Nonnumeric operands count as 0 (TAFC PB201214; see TAFC_OBSERVED).
     source = ROOT / 'tests/programs/bitxor-diagnostics/bitxor-variant-2.b'
@@ -749,25 +499,6 @@ def test_mod_takes_text_as_zero(compiler, fixture_name, output):
     )
     run = compiler.run_native(source)
     assert (run.returncode, run.stdout) == (0, output)
-
-
-@pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param('trim_1.b', 'trim-diagnostics.stderr', id='trim-1'),
-    ],
-)
-def test_trim_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
-    source = ROOT / 'tests/programs/trim-diagnostics' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'trim-diagnostics_3.stderr', source=source, message=message
-        ).encode()
-        in run.stderr
-    )
 
 
 def test_trim_takes_the_first_character(compiler):
@@ -817,13 +548,6 @@ def test_swap_diagnostics(compiler):
         expected_text('swap-diagnostics.stderr', source=source).encode()
         in result.stderr
     )
-    source = ROOT / 'tests/programs/swap-diagnostics/swap-variant-2.b'
-    result = compiler.run_native(source)
-    assert result.returncode != 0
-    assert (
-        expected_text('swap-diagnostics_2.stderr', source=source).encode()
-        in result.stderr
-    )
 
 
 def test_ereplace_diagnostics(compiler):
@@ -834,13 +558,6 @@ def test_ereplace_diagnostics(compiler):
     assert result.returncode != 0
     assert (
         expected_text('ereplace-diagnostics.stderr', source=source).encode()
-        in result.stderr
-    )
-    source = ROOT / 'tests/programs/ereplace-diagnostics/ereplace-variant-2.b'
-    result = compiler.run_native(source)
-    assert result.returncode != 0
-    assert (
-        expected_text('ereplace-diagnostics_2.stderr', source=source).encode()
         in result.stderr
     )
 
@@ -861,13 +578,6 @@ def test_change_diagnostics(compiler):
             )
             in run.stderr
         )
-    source = ROOT / 'tests/programs/change-diagnostics/change-variant-2.b'
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text('change-diagnostics_4.stderr', source=source).encode()
-        in run.stderr
-    )
 
 
 @pytest.mark.parametrize(
@@ -956,16 +666,6 @@ def test_abs_diagnostics(compiler):
     )
 
 
-def test_abss_diagnostics(compiler):
-    source = ROOT / 'tests/programs/abss-diagnostics.b'
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text('abss-diagnostics.stderr', source=source).encode()
-        in run.stderr
-    )
-
-
 def test_implicit_format_reports_uninitialized_mask_at_read(compiler):
     source = (
         ROOT
@@ -978,29 +678,6 @@ def test_implicit_format_reports_uninitialized_mask_at_read(compiler):
             'implicit-format-reports-uninitialized-mask-at-read.stderr',
             source=source,
         ),
-    )
-
-
-@pytest.mark.parametrize(
-    'case_number, mask',
-    [
-        pytest.param(1, 'L4Q', id='l4q'),
-        pytest.param(2, 'R2Q', id='r2q'),
-        pytest.param(3, 'R%', id='r'),
-        pytest.param(4, "3'xx'R", id='3-xx-r'),
-        pytest.param(5, 'R2,%', id='r2-comma-percent'),
-        pytest.param(6, '0T', id='0t'),
-    ],
-)
-def test_fmt_diagnostics(compiler, case_number, mask):
-    source = ROOT / 'tests/programs/fmt-diagnostics' / f'fmt_{case_number}.b'
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'fmt-diagnostics.stderr', source=source, mask=mask
-        ).encode()
-        in run.stderr
     )
 
 
@@ -1148,57 +825,6 @@ def test_remove_checks_conditionally_assigned_source(
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name',
-    [
-        pytest.param('matchfield_1.b', id='matchfield-1'),
-        pytest.param('matchfield_2.b', id='matchfield-2'),
-        pytest.param('matchfield_3.b', id='matchfield-3'),
-    ],
-)
-def test_matchfield_invalid_field(compiler, fixture_name):
-    source = ROOT / 'tests/programs/matchfield-invalid-field' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert (
-        expected_text('matchfield-invalid-field.stderr', source=source).encode()
-        in run.stderr
-    )
-
-
-@pytest.mark.parametrize(
-    'fixture_name, location, message',
-    [
-        ('asin-domain.b', '1:5', 'ASIN requires an operand from -1 to 1'),
-        (
-            'bitcheck-zero.b',
-            '1:5',
-            'bit number 0 applies only to BITSET and BITRESET',
-        ),
-        (
-            'bitset-range.b',
-            '2:5',
-            'BITSET requires a bit number from -3 to 128',
-        ),
-        (
-            'changetimestamp-fraction.b',
-            '1:5',
-            'CHANGETIMESTAMP requires whole adjustments',
-        ),
-        ('fadd-null.b', '1:5', 'FADD requires numeric operands'),
-        ('fdiv-zero.b', '1:5', 'FDIV division by zero'),
-    ],
-    ids=lambda value: value if str(value).endswith('.b') else '',
-)
-def test_catalogue_function_diagnostics(
-    compiler, fixture_name, location, message
-):
-    source = ROOT / 'tests/programs/catalogue-diagnostics' / fixture_name
-    run = compiler.run_native(source)
-    assert run.returncode != 0
-    assert f'{source}:{location}: {message}\n'.encode() in run.stderr
-
-
 # Element-wise operations, REUSE and integer overflow as TAFC PB201214 runs
 # them under prime (observed reference run; TAFC-CROSSCHECK.md sections 2
 # and 3). A missing or empty element is 0, a nonnumeric one warns and is
@@ -1206,6 +832,61 @@ def test_catalogue_function_diagnostics(
 # effect, and integers do not overflow. Each program's .stdout holds TAFC's
 # output without its warning lines, which jbcc writes to stderr.
 TAFC_OBSERVED = [
+    # jbcc stopped on these and TAFC PB201214 runs on (R12-PROBES.md
+    # batch 18, tests/tafc/math-domains.b, tests/tafc/fmt-odd-masks.b).
+    ('compare-invalid-justification.b', False),
+    ('abss-diagnostics.b', False),
+    ('rnd-invalid-bound/rnd_1.b', False),
+    ('smul-diagnostics/smul_3.b', False),
+    ('smul-diagnostics/smul_4.b', False),
+    ('trim-diagnostics/trim_1.b', False),
+    ('exp-diagnostics/exp_3.b', False),
+    ('exp-diagnostics/exp_1.b', False),
+    ('exp-diagnostics/exp_2.b', False),
+    ('ereplace-diagnostics/ereplace-variant-2.b', False),
+    ('hexadecimal-conversion-diagnostics/hex_2.b', False),
+    ('hexadecimal-conversion-diagnostics/hex_1.b', False),
+    ('power-domain-and-diagnostics/power_2.b', False),
+    ('power-domain-and-diagnostics/power_4.b', False),
+    ('fmts-invalid-mask/fmts_2.b', False),
+    ('dround-diagnostics/dround_2.b', False),
+    ('dround-diagnostics/dround_3.b', False),
+    ('dround-diagnostics/dround_4.b', False),
+    ('catalogue-diagnostics/bitcheck-zero.b', False),
+    ('catalogue-diagnostics/fdiv-zero.b', False),
+    ('catalogue-diagnostics/bitset-range.b', False),
+    ('catalogue-diagnostics/changetimestamp-fraction.b', False),
+    ('catalogue-diagnostics/fadd-null.b', False),
+    ('catalogue-diagnostics/asin-domain.b', False),
+    ('change-diagnostics/change-variant-2.b', False),
+    ('fold-invalid-width/fold_2.b', False),
+    ('fold-invalid-width/fold_1.b', False),
+    ('fold-invalid-width/fold_3.b', False),
+    ('matchfield-invalid-field/matchfield_3.b', False),
+    ('fmt-diagnostics/fmt_4.b', False),
+    ('fmt-diagnostics/fmt_3.b', False),
+    ('fmt-diagnostics/fmt_6.b', False),
+    ('fmt-diagnostics/fmt_2.b', False),
+    ('fmt-diagnostics/fmt_5.b', False),
+    ('fmt-diagnostics/fmt_1.b', False),
+    ('sdiv-diagnostics/sdiv_4.b', False),
+    ('sdiv-diagnostics/sdiv_3.b', False),
+    ('sdiv-diagnostics/sdiv_2.b', False),
+    ('sdiv-diagnostics/sdiv_5.b', False),
+    ('sqrt-diagnostics/sqrt_4.b', False),
+    ('sqrt-diagnostics/sqrt_3.b', False),
+    ('sqrt-diagnostics/sqrt_2.b', False),
+    ('sqrt-diagnostics/sqrt_1.b', False),
+    ('swap-diagnostics/swap-variant-2.b', False),
+    ('spaces-diagnostics/spaces_6.b', False),
+    ('spaces-diagnostics/spaces_2.b', False),
+    ('spaces-diagnostics/spaces_3.b', False),
+    ('spaces-diagnostics/spaces_4.b', False),
+    ('ln-diagnostics/ln_4.b', False),
+    ('ln-diagnostics/ln_3.b', False),
+    ('ln-diagnostics/ln_2.b', False),
+    ('ln-diagnostics/ln_5.b', False),
+    ('ln-diagnostics/ln_1.b', False),
     ('adds-diagnostics/adds_1.b', False),
     ('adds-diagnostics/adds_2.b', False),
     ('adds-diagnostics/adds_3.b', False),

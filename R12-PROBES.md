@@ -368,6 +368,14 @@ order of T24 use.
       `--keyword-names` became `--tafj-syntax`, which covers them all but
       the constant division and REM. Snippets that divided by `0` to force
       a runtime error now divide by `'0'`, which TAFC accepts.
+- [x] 18. Where jbcc stopped and TAFC runs on. The sweep of jbcc's own
+      programs found 82 that stopped with a jbcc error where TAFC ran to the
+      end; 58 needed no backend. `math-domains.b`, `fmt-odd-masks.b`.
+      Fixed all but: RND with a text or huge bound and DTX('junk'), whose
+      TAFC values change from run to run or are garbage, LN('abc') and FOLD
+      with a text width, which gave other values in another TAFC run, and
+      `PRINT ON 128`, which needs TAFC's spooler. 53 of the programs are now
+      in `TAFC_OBSERVED` with TAFC's output; their error tests are gone.
 
 ## Next
 

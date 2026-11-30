@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Behaviour changes
+
+Programs that stopped with a jbcc error and now run on, as TAFC PB201214
+does (R12-PROBES.md batch 18, `tests/tafc/math-domains.b`,
+`tests/tafc/fmt-odd-masks.b`):
+
+- LN, EXP, SQRT, PWR and `^`, ASIN and ACOS take text as 0 and print an
+  infinity as `0.0inf` and a NaN as `0.0nan`, as TAFC prints them:
+  `LN(0)` is `0.0inf`, `LN(-1)` `0.0nan`, `0 ^ -2` `0.0inf`; `SQRT(-1)` is
+  0. FADD and the other F functions take '' and text as 0, and FDIV by 0
+  is 0; SDIV by 0 is `0.0nan`.
+- A precision, occurrence, width or field number that is text, negative
+  or a fraction no longer stops DROUND, SMUL, SDIV, CHANGE, EREPLACE, SWAP,
+  FOLD, MATCHFIELD, PAGE or CHANGETIMESTAMP: a fraction truncates, text in
+  an occurrence means all, and a width below 1 is 1. RND truncates a
+  fractional bound and takes text or a bound past 32 bits as the whole
+  range.
+- COMPARE with a justification other than R compares left-aligned; an
+  unknown TRIM mode leaves the text; ABSS keeps a text element; DTX of ''
+  is 0; BITCHECK(0) and a bit number out of range give 0; SPACES keeps an
+  empty element empty and holds a count in 32 bits.
+- FMT with a mask it cannot read: a fill with no count is one column
+  (`FMT(42, 'R%')` is 2), a width of 0 leaves the text, and characters it
+  cannot read take the place of the result (`FMT(42, 'R2Q')` is Q).
+
 ## 0.12.0 (2026-11-30)
 
 ### Behaviour changes
