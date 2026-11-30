@@ -217,9 +217,26 @@ TIMEDATE, TIME, SLEEP and RND give no fixed output to record.
     feeds and banner newlines. After `FOOTING ''` TAFC fills one row less
     of the last page and clears it at the end; `'C'`, `'D'` and `'T'` are
     left out, as the screen width and the clock vary.
-- [ ] 8. Lists: SELECT to a list variable, READLIST, WRITELIST, GETLIST,
-      SSELECT, CLEARSELECT; MATREADU.
+- [x] 8. Lists. `select-lists.b`; the probe runner gives jbcc a
+      `JBCC_LIST_DIR` for saved lists. Fixed:
+  - STATUS() is 0 after READ, READU, READV, MATREAD and MATREADU of a
+    missing record, with 128 only in SETTING; OPEN of a missing file sets
+    it to 2.
+  - `@SELECTED` and `SYSTEM(11)` count the keys left in the default list:
+    SSELECT and FORMLIST set it, each READNEXT takes one off, SELECT of a
+    file leaves 0, READLIST and CLEARSELECT reset it.
+  - READNEXT gives a field's first value as the key and the value after
+    it to a second variable; an empty last field is no key.
+  - READLIST takes ELSE with no keys left and leaves its variable alone;
+    its SETTING is `''`, FORMLIST's is 0. `CLEARSELECT ALL` clears every
+    list; jbcc read ALL as a variable.
+  - Matched: SELECT and SSELECT to the default list and to a variable,
+    CLEARSELECT of a variable, WRITELIST, GETLIST, DELETELIST, MATREADU.
+  - Left: READLIST after READNEXT gave the whole list, the rest or
+    nothing in different TAFC runs; jbcc gives the rest. SSELECT to a
+    numbered list crashed TAFC. `WRITELIST x TO ''` is jbcc's own default
+    list.
 
 ## Next
 
-- Batches 7 and 8, then the items left in each batch.
+- The items left in each batch, and the same method on R10.

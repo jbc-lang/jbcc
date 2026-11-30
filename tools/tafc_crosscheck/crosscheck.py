@@ -255,6 +255,9 @@ def run_jbcc_one(source, output, emulation):
                 if k not in ('COLUMNS', 'LINES')
             }
             env['TERM'] = 'vt100'
+            # Named saved lists, as TAFC keeps them in &SAVEDLISTS&.
+            (work / 'lists').mkdir(exist_ok=True)
+            env['JBCC_LIST_DIR'] = str(work / 'lists')
             given = stdin_of(data)
             ran = subprocess.run(
                 [str(program)],

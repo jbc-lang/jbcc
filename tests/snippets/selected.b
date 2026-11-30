@@ -1,18 +1,23 @@
 * The guide distinguishes the default external list from BASIC selections.
 CRT @SELECTED
-SELECT 'a':@FM:'b' TO Named
-SELECT 'a':@FM:'b'
+D = 'a':@FM:'b'
+SELECT D TO Named
+SELECT D
 CRT @SELECTED
-WRITELIST 'first':@FM:'':@FM:'last' ON ''
+D = 'first':@FM:'':@FM:'last'
+WRITELIST D ON ''
 CRT @SELECTED
 READNEXT Key THEN CRT Key:':':@SELECTED ELSE STOP
 READLIST Rest FROM 0 SETTING N THEN CRT N:':':@SELECTED ELSE STOP
-FORMLIST 'num' TO 2
+D = 'num'
+FORMLIST D TO 2
 CLEARSELECT 2
 CLEARSELECT Named
 CRT @SELECTED
-WRITELIST 'replacement' ON ''
+D = 'replacement'
+WRITELIST D ON ''
 CLEARSELECT
 CRT @SELECTED
-WRITELIST '' ON ''
+D = ''
+WRITELIST D ON ''
 CRT @SELECTED

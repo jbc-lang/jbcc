@@ -1,13 +1,12 @@
-4
-1
+0
+0
 [first]
 []
 [last]
-[]
 default
-left,right
+left,
 empty 0
-2
+0
 quoted
 number
 leading zero

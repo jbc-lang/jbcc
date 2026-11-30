@@ -1,0 +1,42 @@
+sselect to [10 9 A B C ] 0
+sselect 5 5
+default [10 9 A B C ] 0
+select 0
+clearselect 0
+first ok
+after clear none
+all 0
+all l3 10
+all 0 none
+array [x y z ] 0
+empty none
+readlist 10^9^A^B^C 0
+again none 10^9^A^B^C
+countdown 3
+drained none
+empties 4
+readnext empties <u><><w>
+Invalid or uninitialised variable -- NULL USED ,
+Var N , Line    56 , Source select-lists.b
+readlist empties [u^^w^] []
+formlist 2 2
+formlist next x
+formlist to x
+writelist 0
+getlist 2
+getlist next x
+getlist 0 x^y
+missing else
+deleted else
+read else [] 0
+readu else [] 0
+matread else [old] 0
+matreadu else [old] 0
+matreadu a1 0
+setting 128 0
+readv 0
+open 2
+formlist setting 0 [first][][last]
+values [][a][]
+with value [p/q][r/q]
+variable [x][][]

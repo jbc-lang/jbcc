@@ -2250,6 +2250,14 @@ static int file_result(int status)
     return status;
 }
 
+/* A read of a missing record takes ELSE with 128 in its SETTING variable,
+   and leaves STATUS() 0 (TAFC PB201214, tests/tafc/select-lists.b). */
+static int record_missing(void)
+{
+    last_file_status = 0;
+    return 128;
+}
+
 static int file_succeeded(int status)
 {
     return file_result(status) == 0;
@@ -6242,7 +6250,13 @@ int jbc_open_file(const char *section, const char *name, jbc_variable *out, cons
     if (f) count_userstat(&record_open_count);
     assign_value(out, f ? f->name : "");
     if (setting) assign_value(setting, f ? "0" : "128");
-    return file_result(f ? 0 : 128);
+    if (!f) {
+        /* OPEN of a missing file leaves STATUS() 2 (TAFC PB201214,
+           tests/tafc/select-lists.b). */
+        last_file_status = 2;
+        return 128;
+    }
+    return file_result(0);
 }
 
 static struct memory_file *file_for(const char *handle)
@@ -6289,11 +6303,27 @@ static jbc_variable *list_slot(jbc_variable *slot)
     return slot;
 }
 
+/* @SELECTED and SYSTEM(11): the keys left in the default list after
+   SSELECT, FORMLIST or SELECT of a dynamic array makes it, less one for
+   each READNEXT; 0 after SELECT of a file, and once READLIST or
+   CLEARSELECT takes the list (TAFC PB201214, tests/tafc/select-lists.b). */
 static size_t last_external_selection;
 
 const char *jbc_selected(void)
 {
     return size_value(last_external_selection);
+}
+
+static void note_selection(const jbc_variable *list, size_t count)
+{
+    if (list == &select_lists[0]) last_external_selection = count;
+}
+
+/* CLEARSELECT ALL clears every numbered list, the default one too. */
+void jbc_clearselect_all(void)
+{
+    for (size_t i = 0; i < sizeof select_lists / sizeof *select_lists; ++i) assign_value(&select_lists[i], "");
+    last_external_selection = 0;
 }
 
 void jbc_clearselect(jbc_variable *slot, const char *file, int line, int column)
@@ -6304,6 +6334,7 @@ void jbc_clearselect(jbc_variable *slot, const char *file, int line, int column)
     if (!slot->array_list && slot->value && *slot->value)
         numeric_error(file, line, column, "CLEARSELECT requires a select list");
     assign_value(slot, "");
+    note_selection(slot, 0);
 }
 
 static void set_array_list(jbc_variable *slot, const char *value, int has_entries)
@@ -6315,8 +6346,11 @@ static void set_array_list(jbc_variable *slot, const char *value, int has_entrie
 
 void jbc_formlist(const char *source, jbc_variable *list, jbc_variable *setting)
 {
-    set_array_list(list_slot(list), source, *source != '\0');
-    if (setting) assign_value(setting, jbc_dcount(source, "\376"));
+    list = list_slot(list);
+    set_array_list(list, source, *source != '\0');
+    note_selection(list, *source ? 1 + occurrences(source, "\376") : 0);
+    /* TAFC PB201214 sets the SETTING variable of FORMLIST to 0. */
+    if (setting) assign_value(setting, "0");
 }
 
 void jbc_selecte(jbc_variable *list, jbc_variable *setting)
@@ -6336,6 +6370,8 @@ int jbc_select(const char *source, jbc_variable *list, jbc_variable *setting)
     list = list_slot(list);
     if (!f && !use_default) set_array_list(list, source, *source != '\0');
     else assign_value(list, f ? &f->list_token : "");
+    /* SELECT of a file leaves @SELECTED 0; TAFC counts its keys lazily. */
+    note_selection(list, !f && !use_default && *source ? 1 + occurrences(source, "\376") : 0);
     if (setting) assign_value(setting, success ? "" : "128");
     return success;
 }
@@ -6363,6 +6399,7 @@ int jbc_sselect(const char *source, jbc_variable *list, jbc_variable *setting)
     list = list_slot(list);
     if (f) set_array_list(list, value, count != 0);
     else assign_value(list, "");
+    note_selection(list, count);
     if (setting) assign_value(setting, f ? "" : "128");
     return f != NULL;
 }
@@ -6457,10 +6494,26 @@ int jbc_readnext(jbc_variable *list, jbc_variable *key, jbc_variable *mv, jbc_va
             const char *field = list->value + list->remove_offset;
             value = take_field(&field, 254);
             list->remove_offset = field ? (size_t)(field - list->value) : SIZE_MAX;
+            /* An empty last field is no key (TAFC PB201214,
+               tests/tafc/select-lists.b). */
+            if (!field && !*value && list->value[0]) found = 0;
+        }
+        /* The key is the field's first value; the second variable takes
+           the rest when there is one (TAFC PB201214, tests/tafc/select-lists.b). */
+        const char *vm = strchr(value, (char)253);
+        if (vm) {
+            if (mv) assign_value(mv, strcpy(allocate(strlen(vm + 1)), vm + 1));
+            char *first = allocate((size_t)(vm - value));
+            memcpy(first, value, (size_t)(vm - value));
+            first[vm - value] = '\0';
+            value = first;
+        } else if (mv && (!found || jbc_unassigned_value(mv->value))) {
+            assign_value(mv, "");
         }
         assign_value(key, value);
-        if (mv) assign_value(mv, found ? "0" : "");
         if (setting) assign_value(setting, "");
+        if (!found) note_selection(list, 0);
+        else if (list == &select_lists[0] && last_external_selection) --last_external_selection;
         return found;
     }
     struct memory_file *f = selected_file(list->value);
@@ -6481,6 +6534,8 @@ int jbc_readnext(jbc_variable *list, jbc_variable *key, jbc_variable *mv, jbc_va
     assign_value(key, r ? copy_value(r->key) : "");
     if (mv) assign_value(mv, r ? "0" : "");
     if (setting) assign_value(setting, "");
+    if (!r) note_selection(list, 0);
+    else if (list == &select_lists[0] && last_external_selection) --last_external_selection;
     return r != NULL;
 }
 
@@ -6586,10 +6641,18 @@ int jbc_readlist(const char *name, jbc_variable *out, jbc_variable *setting)
     if (!*name) {
         jbc_variable *active = &select_lists[0];
         found = active->array_list || selected_file(active->value);
-        if (found) {
-            value = list_snapshot(active->value, active->remove_offset, &count);
-            assign_value(active, NULL);
+        /* TAFC PB201214 takes ELSE when no keys are left, leaving the
+           variable alone, and gives SETTING '' (tests/tafc/select-lists.b). */
+        if (found) value = list_snapshot(active->value, active->remove_offset, &count);
+        if (!count) {
+            if (setting) assign_value(setting, "");
+            return 0;
         }
+        set_array_list(out, value, 1);
+        assign_value(active, NULL);
+        last_external_selection = 0;
+        if (setting) assign_value(setting, "");
+        return 1;
     } else {
         const char *directory = getenv("JBCC_LIST_DIR");
         FILE *in = directory && *directory ? fopen(saved_list_path(directory, name), "rb") : NULL;
@@ -6763,7 +6826,7 @@ int jbc_read_record(const char *handle, const char *key, jbc_variable *out, jbc_
     assign_value(out, r ? copy_value(r->value) : "");
     if (setting) assign_value(setting, r ? "" : "128");
     if (r) count_userstat(&record_read_count);
-    return file_result(r ? 0 : 128);
+    return r ? file_result(0) : record_missing();
 }
 
 const char *jbc_recordlocked(const char *handle, const char *key)
@@ -6851,7 +6914,7 @@ int jbc_matread(const char *handle, const char *key, jbc_variable *dest, int ran
     struct memory_record *record = f ? *record_link(f, key) : NULL;
     if (!record) {
         if (setting) assign_value(setting, "128");
-        return file_result(128);
+        return record_missing();
     }
 
     size_t total = matrix_elements(rank, bounds);
@@ -6899,7 +6962,7 @@ int jbc_read_field(const char *handle, const char *key, const char *field, jbc_v
     assign_value(out, value);
     if (setting) assign_value(setting, record ? "" : "128");
     if (record) count_userstat(&record_read_count);
-    return file_result(record ? 0 : 128);
+    return record ? file_result(0) : record_missing();
 }
 
 static int write_record_status(const char *handle, const char *key, const char *value,
