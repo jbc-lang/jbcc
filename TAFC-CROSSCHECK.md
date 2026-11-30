@@ -72,7 +72,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 117 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 118 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show

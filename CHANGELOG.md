@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Behaviour changes
+
+Programs that ran before and now give other results, each to match TAFC
+PB201214 as its recorded probe shows (R12-PROBES.md, snippet sweep):
+
+- Under prime, a FOR counter ends at its last value, not one step past the
+  limit (`FOR I = 1 TO 3` leaves I at 3), and a FOR loop that does not run
+  leaves its counter as it was; NEXT adds the STEP as it is then, so a body
+  that changes the STEP changes the loop (`tests/tafc/for-step.b`).
+
 ## 0.10.0 (2026-11-30)
 
 ### Behaviour changes
