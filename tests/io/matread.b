@@ -15,7 +15,7 @@ WRITE '' TO F,'empty'
 MATREAD A FROM F,'empty' SETTING Count THEN PRINT Count,LEN(A(1,1)) ELSE STOP
 MAT A = 'kept'
 MATREAD A FROM 'CUSTOMERS','key' SETTING Count ON ERROR
-   PRINT 'unexpected error'
+   PRINT 'not a file ':Count:' ':STATUS()
 END ELSE
    PRINT Count,A(1,2)
 END

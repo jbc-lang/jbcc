@@ -1176,15 +1176,12 @@ def test_repeated_local_dim_reuses_storage_from_either_path(compiler):
     assert result.stderr == b''
 
 
-def test_repeated_local_dim_rejects_changed_rank(compiler):
-    source = ROOT / 'tests/routines/repeated-local-dim-rejects-changed-rank.b'
-    result = subprocess.run(
-        [CLI, source, '-o', compiler.c], capture_output=True, text=True
-    )
-    assert result.returncode == 1
-    assert result.stderr == expected_text(
-        'repeated-local-dim-rejects-changed-rank.stderr', source=source
-    )
+def test_repeated_local_dim_changes_rank(compiler):
+    # TAFC PB201214 takes DIM A(11) after DIM A(2,3)
+    # (tests/tafc/matrix-shapes.b).
+    source = ROOT / 'tests/routines/repeated-local-dim-changes-rank.b'
+    result = compiler.run_native(source)
+    assert (result.returncode, result.stdout) == (0, b'')
 
 
 @pytest.mark.parametrize(

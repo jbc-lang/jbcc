@@ -11,7 +11,8 @@ READ R FROM 'missing' SETTING Code ON ERROR ABORT THEN ABORT ELSE
     CRT '[':R:']', Code, STATUS()
 END
 Invalid = ''
-READ R FROM Invalid, 'key' SETTING Code ON ERROR ABORT THEN ABORT ELSE
+* Not a file: ON ERROR, 32768 and STATUS() -1 (tests/tafc/not-a-file.b).
+READ R FROM Invalid, 'key' SETTING Code ON ERROR
     CRT '[':R:']', Code, STATUS()
-END
+END THEN ABORT ELSE ABORT
 READ R FROM 'key' ON ERROR ABORT THEN CRT R, STATUS()

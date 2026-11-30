@@ -80,7 +80,7 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       `.cache`), runs both compilers and classifies the results.
 - [x] `just tafc-probe [--record] PATHS` runs probes side by side and
       can save TAFC's stdout.
-- [x] `tests/tafc/` has 132 probes with `NAME.tafc.stdout`, one or more
+- [x] `tests/tafc/` has 138 probes with `NAME.tafc.stdout`, one or more
       for each item below. Each probe names its emulation and plan
       section. `just tafc-recorded` compares jbcc with them without
       Docker. A probe runs under its file name, as TAFC's warnings show
@@ -845,6 +845,10 @@ each emulation.
   - After byte 0 support (2026-11-27): 268 same, 80 differ (21
     volatile), 84 jbcc-rejects, 30 jbcc-fails. `tests/tafc`: 59 of 62,
     and the other 3 are known differences.
+  - With jbcc 0.13.0 and the baked-in TAFC image (2026-11-30): 322 same,
+    75 differ (22 volatile), 28 jbcc-rejects, 37 jbcc-fails. After batch
+    20 (R12-PROBES.md): 337 same, 72 differ (22 volatile), 19
+    jbcc-rejects, 34 jbcc-fails. `tests/tafc`: 138 of 138 match.
   - The earlier scratch run, without start-up retries, had 216 same and
     47 jbcc-fails; the difference was TAFC start-up failures.
 

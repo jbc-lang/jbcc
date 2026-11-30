@@ -406,13 +406,6 @@ def test_divs_substitutes_zero_for_zero_divisors(compiler):
     'fixture_name, column, message_fixture, continues',
     [
         pytest.param(
-            'power_1.b',
-            5,
-            'power-domain-and-diagnostics.stderr',
-            True,
-            id='power-1',
-        ),
-        pytest.param(
             'power_3.b',
             9,
             'power-domain-and-diagnostics_3.stderr',

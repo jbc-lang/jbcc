@@ -39,7 +39,7 @@ local-routine exclusion and, for R19, the
 
 | T24 release | Files scanned | Source units translated and checked | Wall time |
 | --- | ---: | ---: | ---: |
-| R10 | 22,474 | 17,336 | 2 min 18 s |
+| R10 | 22,474 | 17,332 | 2 min 18 s |
 | R12 | 24,390 | 18,789 | 3 min 14 s |
 | R07 | 18,362 | 15,030 | 2 min 2 s |
 | R13 | 25,374 | 19,536 | 2 min 53 s |
@@ -284,6 +284,11 @@ reference:
   only at the start of a statement.
 - `@COMPANYNO`, and the spellings `@SYS_BELL` and `@USER_NO`, are not
   known; `@SYS.BELL` and `@USER.NO` are.
+- A line of dots, the guide's mark for code left out, is a label named by
+  its dots, so the same run of dots twice is a duplicate label; dots after
+  `;` are an empty statement. A line that starts with a `$` directive jpp
+  does not know, such as the guide's `$TAFC_HOME/config/policy.all`, ends
+  the source: the rest is dropped (`tests/tafc/source-lines.b`).
 
 T24 R19 was written for TAFJ, which takes more. `--tafj-syntax` accepts
 the names, SELECT of an expression, HUSH alone, TO, a label after `;` and
@@ -428,7 +433,9 @@ places unless a PRECISION statement says otherwise, as in TAFC PB201214
 
 Results print without trailing fractional zeros and never as `-0`.
 Comparisons and truth tests round numeric operands the same way, so
-`'0.33333' = '0.3333'` is true at PRECISION 4.
+`'0.33333' = '0.3333'` is true at PRECISION 4. From PRECISION 16 they
+compare every digit, as TAFC PB201214 does
+(`tests/tafc/compare-precision.b`).
 
 As in TAFC, arithmetic does not stop on bad operands. An empty string, a
 lone sign or a lone point is 0. Any other operand that is not a decimal
@@ -1376,7 +1383,8 @@ page breaks. `PAGE` advances the page number and `PAGE n` sets it. A
 replacement `HEADING`, `HEADINGE` or `HEADINGN` fills the page and starts a
 new one; `HEADING ''` ends the heading without one, and the next heading
 starts at page 1. Prefixing the text with `@AM` defers it until the next
-break. A heading always ends with a newline. Quoted options support page
+break. A heading always ends with a newline. Options in single quotes
+(text in double quotes is printed as it is) support page
 numbers (`P` right-justified in four columns, `PN` left-justified, `PP`
 in two), newlines (`L`), date (`D`), time and date (`T`) and continuous
 output (`N`). The shortcuts `^` (as `P`), `^^` and `]` also work.
@@ -2295,8 +2303,10 @@ probes in `tests/tafc/` record its output.
   each.
 - `@DAY`, `@MONTH` and `@YEAR` are the day, month and two-digit year of
   `@DATE`; `@UID` is the process's user id; `@EOF` is `CHAR(4)`; `@LEVEL`
-  is 0; `@DATA`, `@CODEPAGE`, `@LOCALE`, `@USER.THREAD` and `@CALLSTACK` are
-  empty.
+  is 0; `@CODEPAGE`, `@LOCALE`, `@USER.THREAD` and `@CALLSTACK` are
+  empty. `@DATA` takes what DATA queued, a newline after each item, and
+  empties the queue; `SYSTEM(26)` is the INPUT prompt
+  (`tests/tafc/data-stack.b`).
 - `SYSTEM(1)` is 0 (no printer), `SYSTEM(2)` and `SYSTEM(3)` the terminal's
   width and depth (`COLUMNS` and `LINES`, else 80 and 24), `SYSTEM(7)` the
   terminal type, `SYSTEM(12)` the milliseconds since midnight,
@@ -2614,7 +2624,11 @@ jbcc reports its backend's status codes, such as -2 for a simulated
 foreign lock. As in TAFC PB201214, a READ, READU, READV, MATREAD or
 MATREADU of a missing record leaves `STATUS()` 0 (its `SETTING` variable
 gets 128), and OPEN of a missing file sets it to 2
-(`tests/tafc/select-lists.b`).
+(`tests/tafc/select-lists.b`). A record or file statement given a
+variable that holds no open file takes ON ERROR, sets its `SETTING`
+variable to 32768 and `STATUS()` to -1 (`tests/tafc/not-a-file.b`).
+SELECT takes ON ERROR too, and SSELECT of a dynamic array sorts it into
+the list.
 The function currently tracks record and sequential file operations.
 Conversion status and reference-specific OS error numbers remain
 outside this implementation. [STATUS function](https://jbc-lang.org/pages/status.html).

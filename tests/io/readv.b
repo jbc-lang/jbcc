@@ -18,7 +18,7 @@ END ELSE
     PRINT 'missing ':Fields(2):' ':LEN(R)
 END
 Bad = 'CUSTOMERS'
-READV R FROM Bad,'id',1 SETTING Code ON ERROR STOP ELSE PRINT 'invalid ':Code
+READV R FROM Bad,'id',1 SETTING Code ON ERROR PRINT 'not a file ':Code ELSE STOP
 READV R FROM 'id',1 SETTING Code ON ERROR STOP THEN PRINT R:' status=':Code
 WRITE 'replaced' TO F,'id'
 PRINT CONVERT(@VM, '|', Fields(1))

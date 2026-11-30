@@ -394,6 +394,27 @@ order of T24 use.
     A = `1]2` after A took part in other operators but 1 for a literal
     array; jbcc gives 1.
 
+- [x] 20. The jBC guide's code blocks through TAFC and jbcc 0.13.0 (`just
+      tafc-guide`, TAFC-CROSSCHECK.md section 10). `source-lines.b`,
+      `data-stack.b`, `heading-quotes.b`, `compare-precision.b`,
+      `matrix-shapes.b`, `not-a-file.b`.
+  - Fixed: a line of dots is a label and dots after `;` an empty
+    statement; a line with an unknown `$` directive ends the source;
+    `@DATA` takes the DATA queue; SYSTEM(26) is the prompt; `@(-128)`;
+    PRINTERR of '' prints nothing; HEADING options only in single
+    quotes; PWR of a negative base with a fraction is `0.0nan`; from
+    PRECISION 16 comparisons take every digit; fewer subscripts than
+    dimensions take 1 and a local DIM can change the number of
+    dimensions; a file statement on a variable that holds no file takes
+    ON ERROR with 32768 and STATUS() -1; SELECT takes ON ERROR; SSELECT
+    sorts a dynamic array; MSLEEP and SLEEP show what was printed first;
+    `INPUT @(x,y):X,50,'_..':_` compiles.
+  - Kept: TAFC prints its own errors (ARRAY_SUBS, NOT_FILE_VAR, STDIN
+    without a terminal) on stdout and enters its debugger; jbcc reports
+    the location on stderr. PWR digits past double precision differ, as
+    TAFC's are not the closest. Blocks that need files, EXECUTE commands,
+    tapes, Java, .NET or the spooler.
+
 ## Next
 
 - The items left in each batch.
