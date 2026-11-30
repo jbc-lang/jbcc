@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Behaviour changes
+
+Programs that ran before and now give other results, each to match TAFC
+PB201214 as its recorded probe shows (R12-PROBES.md batch 15):
+
+- `RND(0)` and `RND('')` give 0, and a negative bound is taken by its
+  magnitude; jbcc stopped. SYSTEM(1036) is the blocked lock count and a
+  second 0 (`0^0`), SYSTEM(41) is the release and SYSTEM(1013) has TAFC's
+  four memory figures, as zeros; jbcc stopped on 41 and 1013
+  (`tests/tafc/system-clock-t24.b`).
+
 ## 0.11.0 (2026-11-30)
 
 ### Behaviour changes

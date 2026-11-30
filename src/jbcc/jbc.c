@@ -2930,10 +2930,12 @@ const char *jbc_sdiv(const char *left, const char *right, const char *precision,
 const char *jbc_rnd(const char *value, const char *file, int line, int column)
 {
     struct decimal n;
+    /* TAFC PB201214 gives 0 for a bound of 0 or '', and takes a negative
+       bound by its magnitude (tests/tafc/system-clock-t24.b). */
+    if (!*value) return "0";
     if (!parse_decimal(value, &n) || n.places)
         numeric_error(file, line, column, "RND requires an integer bound");
-    if (!n.sign)
-        numeric_error(file, line, column, "RND requires a nonzero bound");
+    if (!n.sign) return "0";
 
     /* parse_decimal strips the sign and leading zeros from the digit span. */
     if (n.digits > 10)
@@ -8378,7 +8380,9 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
         struct termios mode;
         return !tcgetattr(STDIN_FILENO, &mode) && (mode.c_lflag & ECHO) ? "1" : "0";
     }
-    if (!jbc_compare(code, "1036", -1)) return size_value(blocked_record_locks);
+    /* 1036: blocked record locks and a second count, 0 here, as TAFC
+       PB201214 gives 0^0 (tests/tafc/system-clock-t24.b). */
+    if (!jbc_compare(code, "1036", -1)) return jbc_concat(size_value(blocked_record_locks), "\3760");
     /* Keys whose TAFC PB201214 values are fixed or come from the process
        (tests/tafc/system-keys.b): no printer (1), the terminal's width and
        depth (2, 3: COLUMNS and LINES, else 80 and 24), its type (7),
@@ -8428,6 +8432,8 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
     if (!jbc_compare(code, "11", -1)) return jbc_selected();
     if (!jbc_compare(code, "1021", -1))
         return "201214.0\3760.0\376\376jbcc, compatible with TEMENOS TAFC PB201214";
+    /* 41: the release alone, as TAFC PB201214 gives it. */
+    if (!jbc_compare(code, "41", -1)) return "201214.0";
     if (!jbc_compare(code, "1019", -1)) {
 #ifdef __wasi__
         return "";
@@ -8437,6 +8443,8 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
         return jbc_concat(jbc_concat(host.sysname, " "), jbc_concat(jbc_concat(host.nodename, " "), host.release));
 #endif
     }
+    /* 1013: TAFC's four memory figures, which jbcc does not keep. */
+    if (!jbc_compare(code, "1013", -1)) return "0\3760\3760\3760";
     static const char *const zeros[] = {"25", "32", "43", "47", "91", "600", "1025", "2003", "2021"};
     for (size_t i = 0; i < sizeof zeros / sizeof *zeros; ++i)
         if (!jbc_compare(code, zeros[i], -1)) return "0";

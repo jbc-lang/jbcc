@@ -703,7 +703,6 @@ def test_randomize_wrong_argument_count(compiler):
     [
         pytest.param('rnd_1.b', 'rnd-invalid-bound.stderr', id='rnd-1'),
         pytest.param('rnd_2.b', 'rnd-invalid-bound.stderr', id='rnd-2'),
-        pytest.param('rnd_3.b', 'rnd-invalid-bound_2.stderr', id='rnd-3'),
         pytest.param('rnd_4.b', 'rnd-invalid-bound_3.stderr', id='rnd-4'),
         pytest.param('rnd_5.b', 'rnd-invalid-bound_3.stderr', id='rnd-5'),
     ],
