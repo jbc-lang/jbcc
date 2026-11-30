@@ -927,7 +927,6 @@ def angle_tokens(words):
     # jpp pairs angle brackets within an expression, excluding logical and
     # statement boundaries. Parenthesized expressions have their own pairs.
     scopes = [[]]
-    in_locate = False
     for i, token in enumerate(words):
         word = token.word
         prev = words[i - 1] if i else None
@@ -946,9 +945,6 @@ def angle_tokens(words):
                 scopes.pop()
         elif word in ('THEN', 'ELSE', ';'):
             scopes[-1].clear()
-            in_locate = False
-        elif word == 'LOCATE':
-            in_locate = True
         elif word in LOGICAL:
             scopes[-1].clear()
         elif word == '<' and prev:
@@ -2793,7 +2789,6 @@ class Compiler:
     ):
         reuse_left = self.is_reuse_call()
         if reuse_left:
-            wrapper = self.current
             left = self.reuse_scalar()
             if (
                 self.word not in REUSE_OPERATORS
@@ -2896,7 +2891,6 @@ class Compiler:
             reuse_operator = REUSE_OPERATORS.get(operator)
             reuse_right = reuse_operator and self.is_reuse_call()
             if reuse_right:
-                wrapper = self.current
                 context, _ = reuse_operator
                 right = self.reuse_scalar(context)
                 if PRECEDENCE.get(self.word, 0) > precedence:

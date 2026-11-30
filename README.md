@@ -3556,8 +3556,10 @@ container retries a program that fails that way.
 
 ## Python formatting
 
-Use `just format` to sort imports and format Python sources, including
-the `jbcc` script. Run `just check` to check both without modifying files.
+Use `just format` to sort imports, drop unused imports and format Python
+sources, including the `jbcc` script. Run `just check` to check without
+modifying files; it also reports unused imports and local variables,
+redefined names and undefined names (Ruff's F401, F841, F811 and F821).
 Both recipes invoke Ruff through `uvx`.
 
 ## Test corpus
