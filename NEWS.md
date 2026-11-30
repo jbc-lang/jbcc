@@ -1,5 +1,11 @@
 # News
 
+## 2026-11-30 · INPUT in the browser (0.14.1)
+
+[jbcc 0.14.1](https://pypi.org/project/jbcc/0.14.1/) makes the browser
+build stop at the end of input as native jbcc and TAFC do, so the
+playground gives the same output and status as a native run.
+
 ## 2026-11-30 · TAFC's runtime errors and the guide (0.14.0)
 
 [jbcc 0.14.0](https://pypi.org/project/jbcc/0.14.0/) reports runtime

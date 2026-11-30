@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1 (2026-11-30)
+
+### Behaviour changes
+
+- In the browser (the playground's WASI build), INPUT with nothing left to
+  read stops with TAFC's STDIN message and status 6, as natively since
+  0.14.0; it gave ''.
+
 ## 0.14.0 (2026-11-30)
 
 ### Behaviour changes
