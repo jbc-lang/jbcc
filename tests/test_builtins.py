@@ -81,7 +81,9 @@ def test_del_diagnostics(compiler, subtests):
         with subtests.test(source=name):
             source = ROOT / 'tests/programs/array-diagnostics' / name
             run = subprocess.run(
-                [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], capture_output=True, text=True
+                [CLI, '--reject-unassigned-reads', source, '-o', compiler.c],
+                capture_output=True,
+                text=True,
             )
             assert run.returncode != 0
             assert str(source) + diagnostic in run.stderr
@@ -244,8 +246,10 @@ def test_text_counts_are_zero(compiler):
         ROOT / 'tests/programs/left-right-require-numeric-length/length_2.b',
         ROOT / 'tests/programs/suffix-nonnumeric-length.b',
         ROOT / 'tests/programs/substring-nonnumeric-index.b',
-        ROOT / 'tests/programs/substrings-requires-numeric-bounds/substrings_1.b',
-        ROOT / 'tests/programs/substrings-requires-numeric-bounds/substrings_2.b',
+        ROOT
+        / 'tests/programs/substrings-requires-numeric-bounds/substrings_1.b',
+        ROOT
+        / 'tests/programs/substrings-requires-numeric-bounds/substrings_2.b',
         ROOT / 'tests/programs/index-diagnostics/index-variant-2.b',
     ]:
         run = compiler.run_native(source)
@@ -501,7 +505,10 @@ def test_find_diagnostics(compiler):
             )
             in run.stderr
         )
-    for case_number, keyword, found in ((1, 'FIND', b'1\n'), (2, 'FINDSTR', b'')):
+    for case_number, keyword, found in (
+        (1, 'FIND', b'1\n'),
+        (2, 'FINDSTR', b''),
+    ):
         source = (
             ROOT
             / 'tests/programs/find-diagnostics'
@@ -544,7 +551,9 @@ def test_change_diagnostics(compiler):
     ):
         source = ROOT / 'tests/programs/change-diagnostics' / fixture_name
         run = subprocess.run(
-            [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], capture_output=True, text=True
+            [CLI, '--reject-unassigned-reads', source, '-o', compiler.c],
+            capture_output=True,
+            text=True,
         )
         assert run.returncode != 0
         assert (
@@ -757,7 +766,9 @@ def test_remove_expression_diagnostics(compiler, fixture_name, message_fixture):
         ROOT / 'tests/programs/remove-expression-diagnostics' / fixture_name
     )
     result = subprocess.run(
-        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', source, '-o', compiler.c],
+        text=True,
+        capture_output=True,
     )
     assert result.returncode != 0
     assert str(source) + message in result.stderr

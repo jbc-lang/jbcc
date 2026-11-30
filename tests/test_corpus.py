@@ -84,7 +84,8 @@ def test_itype_requires_backend_only_when_evaluation_is_reached(compiler):
 
 def test_dyntoxmlext_requires_a_backend_when_reached(compiler):
     source = (
-        ROOT / 'tests/programs/xml-transforms-require-a-backend-when-reached/xml_7.b'
+        ROOT
+        / 'tests/programs/xml-transforms-require-a-backend-when-reached/xml_7.b'
     )
     result = compiler.run_native(source)
     assert (result.returncode, result.stdout, result.stderr) == (
@@ -104,7 +105,9 @@ def _xml_libraries():
     return ctypes.util.find_library('xml2') and ctypes.util.find_library('xslt')
 
 
-@pytest.mark.skipif(not _xml_libraries(), reason='libxml2 and libxslt are not installed')
+@pytest.mark.skipif(
+    not _xml_libraries(), reason='libxml2 and libxslt are not installed'
+)
 @pytest.mark.parametrize(
     'fixture_name, output',
     [
@@ -133,7 +136,11 @@ def test_xml_transforms_without_a_stylesheet(compiler, fixture_name, output):
         / fixture_name
     )
     result = compiler.run_native(source)
-    assert (result.returncode, result.stdout, result.stderr) == (0, b'0\n' + output + b'\n', b'')
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0,
+        b'0\n' + output + b'\n',
+        b'',
+    )
 
 
 @pytest.mark.parametrize(
@@ -1041,12 +1048,18 @@ def test_corpus_generates_domain_inserts_from_catalogued_classes(compiler):
             command + ['--t24-exclude-missing-domains'], text=True
         )
     )['files']
-    assert excluded['Shop/Shop_Orders/Source/Private/Missing.b']['status'] == 'excluded'
+    assert (
+        excluded['Shop/Shop_Orders/Source/Private/Missing.b']['status']
+        == 'excluded'
+    )
     assert excluded['Shop/Shop_Orders/Source/Private/Missing.b']['reason'] == (
         'generated insert I_OrderService_Unknown has no .domain class in the dump'
     )
     assert excluded[uses]['status'] == files[uses]['status']
-    assert excluded['Shop/Shop_Orders/Source/Private/Ambiguous.b']['status'] == 'rejected'
+    assert (
+        excluded['Shop/Shop_Orders/Source/Private/Ambiguous.b']['status']
+        == 'rejected'
+    )
 
 
 def test_corpus_checks_qualified_component_signatures(compiler):
@@ -1227,10 +1240,17 @@ def test_testcase_units_translate(compiler):
     c = compiler.c.read_text()
     assert '#define JBC_UTF 1' in c
     assert 'jbc_utf("addParam", 1, (jbc_utf_argument[]){{&' in c
-    assert c.count('jbc_utf("addParam", 1, (jbc_utf_argument[]){{NULL, (jbc_matrix)') == 2
+    assert (
+        c.count(
+            'jbc_utf("addParam", 1, (jbc_utf_argument[]){{NULL, (jbc_matrix)'
+        )
+        == 2
+    )
     run = compiler.run_native(source)
     assert run.returncode == 3
-    assert b"target 'SAMPLE.ROUTINE' is not a routine of the program" in run.stderr
+    assert (
+        b"target 'SAMPLE.ROUTINE' is not a routine of the program" in run.stderr
+    )
 
 
 TESTCASES = ROOT / 'tests/programs/testcase'
@@ -1240,7 +1260,9 @@ def test_utf_runs_a_subroutine_target(compiler):
     """UTF.runTest calls the target with the parameters by reference; the
     test asserts on them afterwards. reset clears the parameters, and the
     first failing check is the verdict (exit status 3)."""
-    run = compiler.run_native(TESTCASES / 'split.tut', TESTCASES / 'SAMPLE.SPLIT.b')
+    run = compiler.run_native(
+        TESTCASES / 'split.tut', TESTCASES / 'SAMPLE.SPLIT.b'
+    )
     assert run.returncode == 3
     assert run.stderr.endswith(
         b'split.tut:23:5: UTF.assertEquals("1", "2"): deliberately wrong\n'
@@ -1251,8 +1273,13 @@ def test_utf_runs_a_subroutine_target(compiler):
 def test_utf_runs_a_function_target(compiler):
     """runTest returns a FUNCTION target's result; setParam replaces a
     parameter; the other checks hold."""
-    run = compiler.run_native(TESTCASES / 'twice.tut', TESTCASES / 'SAMPLE.TWICE.b')
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 6 checks in 2 runs\n')
+    run = compiler.run_native(
+        TESTCASES / 'twice.tut', TESTCASES / 'SAMPLE.TWICE.b'
+    )
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 6 checks in 2 runs\n',
+    )
 
 
 def utf_build(compiler, *sources, **options):
@@ -1264,14 +1291,30 @@ def utf_build(compiler, *sources, **options):
         "Path(sys.argv[1]).write_text(source)"
     )
     subprocess.run(
-        [sys.executable, '-c', translate, compiler.c, json.dumps(options),
-         *(TESTCASES / source for source in sources)],
+        [
+            sys.executable,
+            '-c',
+            translate,
+            compiler.c,
+            json.dumps(options),
+            *(TESTCASES / source for source in sources),
+        ],
         check=True,
         env={**os.environ, 'PYTHONPATH': str(ROOT / 'src')},
     )
     program = compiler.work / 'utf-test'
     subprocess.run(
-        ['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-pedantic', compiler.c, '-o', program],
+        [
+            'cc',
+            '-std=c99',
+            '-Wall',
+            '-Wextra',
+            '-Werror',
+            '-pedantic',
+            compiler.c,
+            '-o',
+            program,
+        ],
         check=True,
     )
     return subprocess.run([program], capture_output=True)
@@ -1281,9 +1324,15 @@ def test_utf_target_aliases_and_missing_parameters(compiler):
     """An alias names a routine, as an R19 component method does; missing
     trailing parameters are empty, and setParam pads before its position."""
     run = utf_build(
-        compiler, 'padded.tut', 'SAMPLE.SPLIT.b', utf_aliases={'Sample.Split': 'SAMPLE.SPLIT'}
+        compiler,
+        'padded.tut',
+        'SAMPLE.SPLIT.b',
+        utf_aliases={'Sample.Split': 'SAMPLE.SPLIT'},
     )
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 2 checks in 1 runs\n',
+    )
 
 
 def test_utf_stubs_answer_the_targets_calls(compiler):
@@ -1293,12 +1342,19 @@ def test_utf_stubs_answer_the_targets_calls(compiler):
     change, setRepeatable and invocation counts. Stub names match calls
     whatever their case; reset clears the stubs. Of the matching stubs the
     most specific answers, and of equally specific ones the newest."""
-    run = utf_build(compiler, 'stubbed.tut', 'SAMPLE.LOOKUP.b', stub_missing=True)
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 7 checks in 2 runs\n')
+    run = utf_build(
+        compiler, 'stubbed.tut', 'SAMPLE.LOOKUP.b', stub_missing=True
+    )
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 7 checks in 2 runs\n',
+    )
 
 
 def test_utf_call_that_no_stub_matches_fails(compiler):
-    run = utf_build(compiler, 'unmatched.tut', 'SAMPLE.LOOKUP.b', stub_missing=True)
+    run = utf_build(
+        compiler, 'unmatched.tut', 'SAMPLE.LOOKUP.b', stub_missing=True
+    )
     assert run.returncode == 3
     assert run.stderr.endswith(
         b'UTF: failed 2, first at the target called SAMPLE.FETCH("KX", ""), '
@@ -1319,15 +1375,23 @@ def test_utf_stubs_chained_by_property_conditions(compiler):
         'SAMPLE.STATE.SET.b',
         stub_missing=True,
     )
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 2 checks in 1 runs\n',
+    )
 
 
 def test_utf_recorded_stubs_dates_and_stopping(compiler):
     """setDate and setTime fix DATE() and TIME(); addEasyQAStub builds a stub from in and out
     matrices; addStubCommonCondition checks a COMMON variable; a stub
     marked setStopping ends the target's run, and runTest returns."""
-    run = utf_build(compiler, 'recorded.tut', 'SAMPLE.RECORDED.b', stub_missing=True)
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 8 checks in 1 runs\n')
+    run = utf_build(
+        compiler, 'recorded.tut', 'SAMPLE.RECORDED.b', stub_missing=True
+    )
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 8 checks in 1 runs\n',
+    )
 
 
 def test_utf_stub_named_after_the_implementing_routine(compiler):
@@ -1340,7 +1404,10 @@ def test_utf_stub_named_after_the_implementing_routine(compiler):
         stub_missing=True,
         utf_routines={'sample.access.fetch': 'SAMPLE.FETCH.ROUTINE'},
     )
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 3 checks in 1 runs\n')
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 3 checks in 1 runs\n',
+    )
 
 
 def test_utf_stubs_c_functions(compiler):
@@ -1353,21 +1420,34 @@ def test_utf_stubs_c_functions(compiler):
         stub_missing=True,
         unit_options={'stub_c_functions': True},
     )
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 2 checks in 1 runs\n',
+    )
 
 
 def test_utf_stubs_take_matrix_arguments(compiler):
     """A stub compares a MAT argument by its elements joined with field
     marks and fills the matrix from its value."""
-    run = utf_build(compiler, 'matstub.tut', 'SAMPLE.PARAMS.b', stub_missing=True)
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+    run = utf_build(
+        compiler, 'matstub.tut', 'SAMPLE.PARAMS.b', stub_missing=True
+    )
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 2 checks in 1 runs\n',
+    )
 
 
 def test_utf_scalar_for_matrix_parameter(compiler):
     """A scalar for the target's MAT parameter is a matrix of its fields
     and takes the matrix back; a used-up stub's call does nothing."""
-    run = utf_build(compiler, 'matparam.tut', 'SAMPLE.MATPARAM.b', stub_missing=True)
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 3 checks in 1 runs\n')
+    run = utf_build(
+        compiler, 'matparam.tut', 'SAMPLE.MATPARAM.b', stub_missing=True
+    )
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 3 checks in 1 runs\n',
+    )
 
 
 def test_utf_native_components(compiler):
@@ -1375,11 +1455,20 @@ def test_utf_native_components(compiler):
     doesn't stub them."""
     members = {
         f'tf.list.{name}': ['public', kind, None, 'tf.list']
-        for name, kind in (('add', 'subroutine'), ('insert', 'subroutine'), ('set', 'subroutine'),
-                           ('remove', 'function'), ('get', 'function'), ('size', 'function'))
+        for name, kind in (
+            ('add', 'subroutine'),
+            ('insert', 'subroutine'),
+            ('set', 'subroutine'),
+            ('remove', 'function'),
+            ('get', 'function'),
+            ('size', 'function'),
+        )
     } | {
         f'tf.errorhandling.{name}': ['public', kind, None, 'tf.errorhandling']
-        for name, kind in (('setexception', 'subroutine'), ('consumeexception', 'function'))
+        for name, kind in (
+            ('setexception', 'subroutine'),
+            ('consumeexception', 'function'),
+        )
     }
     run = utf_build(
         compiler,
@@ -1388,28 +1477,46 @@ def test_utf_native_components(compiler):
         stub_missing=True,
         unit_options={'component_members': members, 'stub_c_functions': True},
     )
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 5 checks in 1 runs\n')
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 5 checks in 1 runs\n',
+    )
 
 
 def test_utf_matread_and_opened_file_stubs(compiler):
     """F.MATREAD answers from the records, and a stub expecting 'F.SAMPLE'
     matches the variable OPF opened."""
-    run = utf_build(compiler, 'matread.tut', 'SAMPLE.MATREAD.b', stub_missing=True)
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+    run = utf_build(
+        compiler, 'matread.tut', 'SAMPLE.MATREAD.b', stub_missing=True
+    )
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 2 checks in 1 runs\n',
+    )
 
 
 def test_utf_stubbed_reads_and_empty_record_parameters(compiler):
     """A stubbed read without a value of its own answers from the records;
     a stub's '' takes a record when no stub matches exactly."""
-    run = utf_build(compiler, 'stubread.tut', 'SAMPLE.STUBREAD.b', stub_missing=True)
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+    run = utf_build(
+        compiler, 'stubread.tut', 'SAMPLE.STUBREAD.b', stub_missing=True
+    )
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 2 checks in 1 runs\n',
+    )
 
 
 def test_utf_cache_changes_and_file_pointers(compiler):
     """addStubCacheChange fills CACHE.READ's records, setFilePointer hands
     the target an open file, endsWith matches a suffix."""
-    run = utf_build(compiler, 'cached.tut', 'SAMPLE.CACHED.b', stub_missing=True)
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 2 checks in 1 runs\n')
+    run = utf_build(
+        compiler, 'cached.tut', 'SAMPLE.CACHED.b', stub_missing=True
+    )
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 2 checks in 1 runs\n',
+    )
 
 
 def test_utf_records_answer_data_access(compiler):
@@ -1425,7 +1532,10 @@ def test_utf_records_answer_data_access(compiler):
         stub_missing=True,
         utf_tables={'sample.records.sample': 'SAMPLE'},
     )
-    assert (run.returncode, run.stderr) == (0, b'UTF: passed 9 checks in 1 runs\n')
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 9 checks in 1 runs\n',
+    )
 
 
 def test_run_tuts_synthesizes_property_accessors(monkeypatch):
@@ -1461,7 +1571,9 @@ def test_utf_without_its_target(compiler):
     """A target that isn't linked fails the test at runTest."""
     run = compiler.run_native(TESTCASES / 'twice.tut')
     assert run.returncode == 3
-    assert b"target 'SAMPLE.TWICE' is not a routine of the program" in run.stderr
+    assert (
+        b"target 'SAMPLE.TWICE' is not a routine of the program" in run.stderr
+    )
 
 
 def test_run_tuts_finds_the_target(monkeypatch):
@@ -1519,10 +1631,28 @@ def test_component_readers_take_domains_module_methods_and_text_constants(
             " ('sample-r19', 'Shop/OrderDomain.domain', 'domain', NULL);"
         )
     members = read_component_members(catalog, root)
-    assert members['shop.orders.allids'] == ('public', 'constant', 'ALL.IDS', 'shop.orders')
-    assert members['shop.orders.line.total'] == ('module', 'constant', '3', 'shop.orders')
-    assert members['shop.orders.line.count'] == ('module', 'constant', '4', 'shop.orders')
-    assert [members[f'shop.orders.request.{field}'][2] for field in ('customer', 'currency', 'lines')] == ['1', '2', '3']
+    assert members['shop.orders.allids'] == (
+        'public',
+        'constant',
+        'ALL.IDS',
+        'shop.orders',
+    )
+    assert members['shop.orders.line.total'] == (
+        'module',
+        'constant',
+        '3',
+        'shop.orders',
+    )
+    assert members['shop.orders.line.count'] == (
+        'module',
+        'constant',
+        '4',
+        'shop.orders',
+    )
+    assert [
+        members[f'shop.orders.request.{field}'][2]
+        for field in ('customer', 'currency', 'lines')
+    ] == ['1', '2', '3']
     assert read_component_methods(catalog, root) == {
         'Shop.Orders.place': 'ORDER.PLACE',
         'Shop.Orders.check': 'OrdersService.check',
@@ -1539,15 +1669,21 @@ def test_run_tuts_wraps_component_methods_around_their_routines(
 
     work = compiler.work
     (work / 'Shop.Orders.place.b').write_text(
-        run_tuts.method_wrapper('Shop.Orders.place', 'ORDER.PLACE', (False, True), False)
+        run_tuts.method_wrapper(
+            'Shop.Orders.place', 'ORDER.PLACE', (False, True), False
+        )
     )
     (work / 'Shop.Orders.total.b').write_text(
-        run_tuts.method_wrapper('Shop.Orders.total', 'ORDER.TOTAL', (False, False), True)
+        run_tuts.method_wrapper(
+            'Shop.Orders.total', 'ORDER.TOTAL', (False, False), True
+        )
     )
     (work / 'ORDER.PLACE.b').write_text(
         'SUBROUTINE ORDER.PLACE(ID, MAT LINES)\nLINES(1) = ID\nRETURN\nEND\n'
     )
-    (work / 'ORDER.TOTAL.b').write_text('FUNCTION ORDER.TOTAL(N, M)\nRETURN N * M\nEND\n')
+    (work / 'ORDER.TOTAL.b').write_text(
+        'FUNCTION ORDER.TOTAL(N, M)\nRETURN N * M\nEND\n'
+    )
     (work / 'main.b').write_text(
         'DIM L(2)\nCALL Shop.Orders.place("A1", MAT L)\n'
         'DEFFUN Shop.Orders.total()\nCRT L(1) : " " : Shop.Orders.total(21, 2)\n'
@@ -1568,7 +1704,9 @@ def test_run_tuts_batches_tests_by_module(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / 'tools'))
     import run_tuts
 
-    tests = [f'AA/AA_X/Test/t{i}.tut' for i in range(5)] + ['EB/EB_Y/Test/u.tut']
+    tests = [f'AA/AA_X/Test/t{i}.tut' for i in range(5)] + [
+        'EB/EB_Y/Test/u.tut'
+    ]
     assert run_tuts.batches(tests, size=2) == [
         tests[0:2],
         tests[2:4],

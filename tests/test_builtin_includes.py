@@ -21,18 +21,36 @@ def test_builtin_jbc_h_is_used_when_none_is_found(compiler):
 def test_jbc_h_on_the_include_path_wins(compiler):
     binary = compiler.work / 'program'
     build = subprocess.run(
-        [CLI, '--reject-unassigned-reads', '--exe', SOURCE, '-I', ROOT / 'tests/includes/own', '-o', binary],
+        [
+            CLI,
+            '--reject-unassigned-reads',
+            '--exe',
+            SOURCE,
+            '-I',
+            ROOT / 'tests/includes/own',
+            '-o',
+            binary,
+        ],
         capture_output=True,
         text=True,
     )
     assert build.returncode != 0
     assert NOTE not in build.stderr
-    assert "unknown variable or unsupported function 'JIOCTL_COMMAND_FILESTATUS'" in build.stderr
+    assert (
+        "unknown variable or unsupported function 'JIOCTL_COMMAND_FILESTATUS'"
+        in build.stderr
+    )
 
 
 def test_no_builtin_includes_reports_the_missing_header(compiler):
     build = subprocess.run(
-        [CLI, SOURCE, '--no-builtin-includes', '-o', compiler.work / 'program.c'],
+        [
+            CLI,
+            SOURCE,
+            '--no-builtin-includes',
+            '-o',
+            compiler.work / 'program.c',
+        ],
         capture_output=True,
         text=True,
     )

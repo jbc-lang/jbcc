@@ -49,7 +49,8 @@ MATRIX_PROPERTY = re.compile(
 # A constant may name a domain class field (FileDataObject.messageFormat)
 # and may leave out the EQU it binds (PaymentResponse.returnCode = 1).
 CONSTANT = re.compile(
-    MEMBER + rf"constant[ \t]+({NAME}(?:\.{NAME})*)[ \t]*(?:\([^()\r\n]+\)[ \t]*)?=[ \t]*(.*)$",
+    MEMBER
+    + rf"constant[ \t]+({NAME}(?:\.{NAME})*)[ \t]*(?:\([^()\r\n]+\)[ \t]*)?=[ \t]*(.*)$",
     re.M,
 )
 # A constant's value is a number, a quoted string or bare text such as
@@ -184,13 +185,15 @@ def read_domains(catalogue, root):
         ).fetchall()
     domains = {}
     for (relative,) in rows:
-        source = (root / relative).read_text(encoding="utf-8", errors="surrogateescape")
+        source = (root / relative).read_text(
+            encoding="utf-8", errors="surrogateescape"
+        )
         name = DOMAIN_NAME.search(source)
         start = source.find("Classes")
         if not name or start < 0:
             continue
         classes = domains.setdefault(name[1], {"": relative.rsplit("/", 1)[0]})
-        for cls, body in DOMAIN_CLASS.findall(source[start + len("Classes"):]):
+        for cls, body in DOMAIN_CLASS.findall(source[start + len("Classes") :]):
             classes.setdefault(cls, DOMAIN_FIELD.findall(body))
     return domains
 
@@ -208,7 +211,9 @@ def domain_fields(catalogue, root, components):
         by_folder.setdefault(classes[""], []).append(name)
     fields = {}
     for component, relative in components:
-        source = (root / relative).read_text(encoding="utf-8", errors="surrogateescape")
+        source = (root / relative).read_text(
+            encoding="utf-8", errors="surrogateescape"
+        )
         names = by_folder.get(relative.rsplit("/", 1)[0], []) + [
             name for name in DOMAIN_REFERENCE.findall(source) if name in domains
         ]
@@ -317,7 +322,10 @@ def property_bindings(source):
         if mode != "readonly":
             operations += ["set", "clear"] + (["setDynArrayTo"] if rank else [])
         for operation in operations:
-            yield operation + name, (operation, bound["insert"], bound["variable"], rank)
+            yield (
+                operation + name,
+                (operation, bound["insert"], bound["variable"], rank),
+            )
 
 
 def read_component_properties(catalogue, root):
@@ -332,7 +340,9 @@ def read_component_properties(catalogue, root):
         ).fetchall()
     accessors = {}
     for component, relative in components:
-        source = (root / relative).read_text(encoding="utf-8", errors="surrogateescape")
+        source = (root / relative).read_text(
+            encoding="utf-8", errors="surrogateescape"
+        )
         for name, binding in property_bindings(source):
             accessors.setdefault(f"{component}.{name}".casefold(), binding)
     return accessors
@@ -353,7 +363,9 @@ def read_component_tables(catalogue, root):
         ).fetchall()
     tables = {}
     for component, relative in components:
-        source = (root / relative).read_text(encoding="utf-8", errors="surrogateescape")
+        source = (root / relative).read_text(
+            encoding="utf-8", errors="surrogateescape"
+        )
         source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
         for _access, table, body in TABLE.findall(source):
             bound = TABLE_FILE.search(body)
@@ -379,10 +391,17 @@ def read_component_methods(catalogue, root):
         ).fetchall()
     methods = {}
     for component, relative in components:
-        source = (root / relative).read_text(encoding="utf-8", errors="surrogateescape")
+        source = (root / relative).read_text(
+            encoding="utf-8", errors="surrogateescape"
+        )
         source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
         for match in METHOD.finditer(source):
-            body = METHOD_ROUTINE.match(source, match.end() - 1 if source[match.end() - 1] == "{" else match.end())
+            body = METHOD_ROUTINE.match(
+                source,
+                match.end() - 1
+                if source[match.end() - 1] == "{"
+                else match.end(),
+            )
             if body and body[1] != "variable":
                 methods.setdefault(f"{component}.{match['name']}", body[1])
     return methods

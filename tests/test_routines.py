@@ -15,7 +15,9 @@ def test_logical_function_calls(compiler):
     assert run.stdout == expected_bytes('logical-function-calls.stdout')
     main = ROOT / 'tests/routines/logical-calls/unassigned.b'
     run = subprocess.run(
-        [CLI, '--reject-unassigned-reads', main, function, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', main, function, '-o', compiler.c],
+        text=True,
+        capture_output=True,
     )
     assert run.returncode != 0
     assert (
@@ -35,7 +37,9 @@ def test_conditional_expression_calls(compiler):
 
     main = ROOT / 'tests/routines/conditional-calls/unassigned.b'
     run = subprocess.run(
-        [CLI, '--reject-unassigned-reads', main, function, '-o', compiler.c], text=True, capture_output=True
+        [CLI, '--reject-unassigned-reads', main, function, '-o', compiler.c],
+        text=True,
+        capture_output=True,
     )
     assert run.returncode != 0
     assert (
