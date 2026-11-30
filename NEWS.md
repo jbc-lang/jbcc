@@ -1,5 +1,18 @@
 # News
 
+## 2026-11-30 · jbcc's own tests checked against TAFC (0.11.0)
+
+[jbcc 0.11.0](https://pypi.org/project/jbcc/0.11.0/) runs jbcc's own 205
+test snippets through TAFC PB201214 and follows it where they differed:
+FOR counters under prime end at their last value, number literals keep
+their spelling (`1.50` prints `1.50`), COL1() and COL2() follow FIELDS, a
+0 position after the field takes the whole field, TRIM leaves tabs alone
+under prime, SPLICE joins empty elements, SORT keeps text marks, and STOP
+and ABORT print TAFC's messages and end with its statuses. 125 probes now
+match TAFC, which runs from an image with the release baked in. The
+[changelog](https://github.com/jbc-lang/jbcc/blob/main/CHANGELOG.md) lists
+each behaviour change.
+
 ## 2026-11-30 · Paging, select lists and T24's codes (0.10.0)
 
 [jbcc 0.10.0](https://pypi.org/project/jbcc/0.10.0/) carries on the TAFC
