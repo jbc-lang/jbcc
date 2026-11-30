@@ -1,5 +1,19 @@
 # News
 
+## 2026-11-30 · Syntax as jbccom takes it (0.12.0)
+
+[jbcc 0.12.0](https://pypi.org/project/jbcc/0.12.0/) accepts what TAFC's
+own compiler, jbccom, accepts, checked against its lexer and grammar: a
+reserved word such as KEY or DATE is not a name, a division by a constant
+0 is refused, and SELECT, HUSH, tape channels, labels, REM and three @
+names follow jbccom. A colon can now end any expression, so T24's
+`EXECUTE 'CATALOG ':F: PASSLIST L` passes its list. `--tafj-syntax`
+keeps the old leniency for T24 R19, which was written for TAFJ; R19's unit
+tests keep TAFJ's literals, SPLICE and long delimiters, and 24,053 of them
+pass. RND takes 0, '' and negative bounds as TAFC does. The
+[changelog](https://github.com/jbc-lang/jbcc/blob/main/CHANGELOG.md)
+lists each change.
+
 ## 2026-11-30 · jbcc's own tests checked against TAFC (0.11.0)
 
 [jbcc 0.11.0](https://pypi.org/project/jbcc/0.11.0/) runs jbcc's own 205
