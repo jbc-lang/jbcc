@@ -208,10 +208,23 @@ def test_exit_status_from_subroutine(compiler):
 
 
 def test_stop_and_abort_from_main(compiler, subtests):
-    for fixture_name, status, message in (
-        ('main_1.b', 0, expected_bytes('stop-and-abort-from-main.stderr')),
-        ('main_2.b', 1, b''),
-        ('main_3.b', 1, expected_bytes('stop-and-abort-from-main_2.stderr')),
+    # TAFC PB201214 (tests/tafc/group1-functions.b): STOP and ABORT end
+    # with status 0; a message it knows prints on stdout and ends with its
+    # number less 150, and any other is reported on stderr as not found.
+    for fixture_name, status, stdout, stderr in (
+        (
+            'main_1.b',
+            0,
+            b'before\n',
+            b'!!! Error message cannot read file not found !!!\n',
+        ),
+        ('main_2.b', 0, b'before\n', b''),
+        (
+            'main_3.b',
+            51,
+            b'before\n ** Error [ 201 ] ** \nUnable to open file file\n',
+            b'',
+        ),
     ):
         with subtests.test(source=fixture_name):
             source = (
@@ -220,33 +233,35 @@ def test_stop_and_abort_from_main(compiler, subtests):
             run = compiler.run_native(source)
             assert (run.returncode, run.stdout, run.stderr) == (
                 status,
-                expected_bytes('stop-and-abort-from-main.stdout'),
-                message,
+                stdout,
+                stderr,
             )
 
 
 @pytest.mark.parametrize(
-    'fixture_name, status, message_fixture',
+    'fixture_name, status, stdout, stderr',
     [
         pytest.param(
-            'finish_1.b', 0, 'stop-and-abort-from-routine.stderr', id='finish-1'
+            'finish_1.b',
+            51,
+            b' ** Error [ 201 ] ** \nUnable to open file data\n',
+            b'',
+            id='finish-1',
         ),
         pytest.param(
             'finish_2.b',
-            1,
-            'stop-and-abort-from-routine_2.stderr',
+            0,
+            b'',
+            b'!!! Error message missing not found !!!\n',
             id='finish-2',
         ),
     ],
 )
-def test_stop_and_abort_from_routine(
-    compiler, fixture_name, status, message_fixture
-):
+def test_stop_and_abort_from_routine(compiler, fixture_name, status, stdout, stderr):
     main = ROOT / 'tests/routines/stop-and-abort/main.b'
-    message = expected_bytes(message_fixture)
     sub = ROOT / 'tests/programs/stop-and-abort-from-routine' / fixture_name
     run = compiler.run_native(main, sub)
-    assert (run.returncode, run.stdout, run.stderr) == (status, b'', message)
+    assert (run.returncode, run.stdout, run.stderr) == (status, stdout, stderr)
 
 
 def test_stop_missing_message_argument(compiler):

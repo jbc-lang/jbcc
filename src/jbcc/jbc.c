@@ -6978,7 +6978,8 @@ int jbc_recordlocku(const char *handle, const char *key, jbc_variable *setting)
 int jbc_matread(const char *handle, const char *key, jbc_variable *dest, int rank,
                 const int *bounds, size_t storage_count, jbc_variable *setting, int update)
 {
-    last_matrix_load = 0;
+    /* A record that is not there leaves INMAT() as it was (TAFC PB201214,
+       tests/tafc/group1-files.b). */
     struct memory_file *f = file_for(handle);
     if (update) {
         int status = lock_for_update(f, key, setting, 0);
@@ -7161,26 +7162,41 @@ void jbc_exit(const char *value, const char *file, int line, int column)
     exit((int)status);
 }
 
+/* The jBASE error messages jbcc knows, as TAFC PB201214 prints them
+   (tests/tafc/group1-functions.b): 202 is known and prints nothing. NULL
+   for any other. */
+static const char *known_error_text(const char *id, const char *argument)
+{
+    if (!strcmp(id, "200")) return " ** Error [ 200 ] ** \nWhat is the file name ??\n";
+    if (!strcmp(id, "201"))
+        return jbc_concat(jbc_concat(" ** Error [ 201 ] ** \nUnable to open file ", argument), "\n");
+    if (!strcmp(id, "202")) return "";
+    if (!strcmp(id, "203")) return " ** Error [ 203 ] ** \nWhat is the record name ??\n";
+    return NULL;
+}
+
+/* STOP and ABORT end with status 0. With a message, TAFC PB201214 prints a
+   message it knows as PRINTERR does and ends with its number less 150
+   (201 gives 51), and reports any other on stderr as not found
+   (tests/tafc/group1-functions.b). */
 void jbc_stop(int aborting, const char *const *args, size_t count)
 {
     if (!aborting) jbc_run_exit_callbacks();
 #ifdef JBC_REPORT
     if (!aborting) finish_reports();
 #endif
+    int status = EXIT_SUCCESS;
     if (count) {
-        fflush(stdout);
-        struct decimal message;
-        if (parse_decimal(args[0], &message))
-            fprintf(stderr, "%s [%s]", aborting ? "ABORT" : "STOP", args[0]);
-        else
-            fputs(args[0], stderr);
-        for (size_t i = 1; i < count; ++i) {
-            fputc(' ', stderr);
-            fputs(args[i], stderr);
+        const char *text = known_error_text(args[0], count > 1 ? args[1] : "");
+        if (text) {
+            fputs(text, stdout);
+            status = atoi(args[0]) - 150;
+        } else {
+            fflush(stdout);
+            fprintf(stderr, "!!! Error message %s not found !!!\n", args[0]);
         }
-        fputc('\n', stderr);
     }
-    jbc_terminate(aborting ? EXIT_FAILURE : EXIT_SUCCESS);
+    jbc_terminate(status);
 }
 
 const char *jbc_update_array(const char *source, const char *value, const char **indices,
@@ -8866,12 +8882,8 @@ void jbc_printerr(const char *value, const char *file, int line, int column)
     (void)file, (void)line, (void)column;
     const char *fields = value, *id = take_field(&fields, 254);
     const char *argument = fields ? take_field(&fields, 254) : "";
-    const char *text = NULL;
-    if (!strcmp(id, "201")) text = jbc_concat("Unable to open file ", argument);
-    else if (!strcmp(id, "202")) text = jbc_concat(jbc_concat("Record ", argument), " is not on file");
-    const char *out = text
-        ? jbc_concat(jbc_concat(jbc_concat(" ** Error [ ", id), " ] ** \n"), jbc_concat(text, "\n"))
-        : jbc_concat(jbc_concat("!!! Error message ", id), " not found !!!\n");
+    const char *text = known_error_text(id, argument);
+    const char *out = text ? text : jbc_concat(jbc_concat("!!! Error message ", id), " not found !!!\n");
     jbc_output(JBC_SCREEN, out, file, line, column);
 }
 

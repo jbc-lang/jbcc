@@ -50,7 +50,7 @@ def test_conditional_expression_calls(compiler):
         pytest.param(1, '', 0, id='case-1'),
         pytest.param(2, 'STOP', 0, id='stop'),
         pytest.param(3, 'EXIT(7)', 7, id='exit-7'),
-        pytest.param(4, 'ABORT', 1, id='abort'),
+        pytest.param(4, 'ABORT', 0, id='abort'),
         pytest.param(5, 'DEBUG', 1, id='debug'),
     ],
 )

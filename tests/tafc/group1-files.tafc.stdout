@@ -1,0 +1,11 @@
+matread 0 c
+matread n 3
+missing 3
+matparse 2
+fileinfo 1 0
+readvu b 2
+writeu 2
+write 0
+readvu none else [] 2
+closed
+twice 42 0

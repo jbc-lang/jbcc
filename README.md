@@ -1464,14 +1464,13 @@ the result to fit a C int. This conversion policy is provisional pending
 a reference run. [EXIT](https://jbc-lang.org/pages/exit.html).
 
 STOP and ABORT terminate the standalone process, including from a called
-routine. STOP exits with status 0 and ABORT exits with status 1 in the
-native builds. Both accept optional comma-separated message expressions.
-jbcc renders those arguments directly to standard error. A numeric first
-argument appears as a message identifier, as in `ABORT [201] file` for
-`ABORT 201, "file"`. A text first argument appears as written. Additional
-arguments are separated by spaces. This rendering and the ABORT status
-are provisional standalone behavior. The reference uses a message
-catalogue and distinguishes the statements for calling jCL programs.
+routine, with status 0. Both accept optional comma-separated message
+arguments, the first a message identifier and the second its argument. As
+in TAFC PB201214, a message jbcc knows (200 to 203) prints on standard
+output, as PRINTERR prints it, and the process ends with the message
+number less 150 (`ABORT 201, "file"` ends with 51); any other identifier
+is reported on standard error as `!!! Error message ... not found !!!`
+(`tests/tafc/group1-functions.b`).
 [STOP](https://jbc-lang.org/pages/stop.html), [ABORT](https://jbc-lang.org/pages/abort.html).
 
 ## Dimensioned arrays and shared storage
@@ -2242,7 +2241,8 @@ probes in `tests/tafc/` record its output.
   and end the program with its exit status; the `(I` option is dropped, as
   separately built programs share no COMMON.
 - `PRINTERR id:@FM:argument` prints ` ** Error [ id ] ** ` and the message
-  for 201 and 202, and TAFC's "Error message ... not found" line for others.
+  for 200, 201 and 203, nothing for 202, and TAFC's "Error message ... not
+  found" line for others.
 - `READL` and `READVL` read with a shared lock, which `RECORDLOCKED` reports
   as 1 (2 for READU). `MATWRITEU` keeps the record lock, and `DELETEU`
   deletes as DELETE does. `SELECTV`, `SSELECTV`, `SELECTN` and `SSELECTN`

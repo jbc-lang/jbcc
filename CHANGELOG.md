@@ -37,6 +37,13 @@ PB201214 as its recorded probe shows (R12-PROBES.md, snippet sweep):
 - SORT splits at field, value and subvalue marks only; a text or item
   mark stays inside its element. SELECTE copies the default list from its
   start, not from where READNEXT has reached (`tests/tafc/sort-selecte.b`).
+- STOP and ABORT end with status 0; ABORT ended with 1. A message
+  identifier TAFC knows (200 to 203) prints its message on stdout and ends
+  with the number less 150; any other is reported on stderr as
+  `!!! Error message ... not found !!!`; jbcc wrote `ABORT [201] file` to
+  stderr. PRINTERR 202 prints nothing and 200 and 203 print their messages.
+  A MATREAD of a missing record leaves INMAT() as it was
+  (`tests/tafc/group1-functions.b`, `tests/tafc/group1-files.b`).
 
 ## 0.10.0 (2026-11-30)
 
