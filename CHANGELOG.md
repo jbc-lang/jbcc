@@ -5,7 +5,7 @@
 ### Behaviour changes
 
 Programs that ran before and now give other results, each to match TAFC
-PB201214 as its recorded probe shows (R12-PROBES.md batch 6):
+PB201214 as its recorded probe shows (R12-PROBES.md batches 6 and 7):
 
 - REUSE works on dynamic arrays: a REUSE side that runs out of elements at
   any level repeats its last one, and an empty element of it takes the
@@ -19,6 +19,17 @@ PB201214 as its recorded probe shows (R12-PROBES.md batch 6):
 - FIND and FINDSTR never find an empty target, match a target with marks
   across elements, and FINDSTR counts each match in an element, overlapping
   ones too; FIND takes an occurrence below 1 as 1.
+- A paged screen (HEADING or FOOTING) starts each page by clearing the
+  screen, as `@(-1)` does, where it wrote a form feed, and the first
+  heading clears it too. A heading always ends with a newline; a footing
+  ends without one, and the newline that ends the last row of a page is
+  dropped. HEADING, HEADINGE and HEADINGN fill the page before a new one,
+  `HEADING ''` ends the heading without a new page and the next heading
+  starts at page 1, and a program with a footing ends with it and a
+  cleared screen (`tests/tafc/heading-pages.b`, `heading-only.b`).
+- `'P'` and `^` in a heading or footing right-justify the page number in
+  four columns, `'PN'` left-justifies it, and `'PP'` takes two; `'P'` and
+  `^` were not padded.
 
 ## 0.9.0 (2026-11-30)
 

@@ -196,8 +196,27 @@ TIMEDATE, TIME, SLEEP and RND give no fixed output to record.
     SUBSTRINGS, FIELDS, CATS, NOTS, uneven lists at each level.
   - Left: FIND with a text occurrence gave 1 in one TAFC run and nothing
     in another, so the probe leaves it out.
-- [ ] 7. Output: PRINT with commas, HEADING and FOOTING options, PAGE,
-      PRINTER ON and OFF, HUSH.
+- [x] 7. Output. `heading-pages.b`, `heading-only.b`, with the HEADING
+      options T24 uses (`'L'`, `'N'`, `'P'`, `'PL'`, `'PLLL'`). Fixed:
+  - A paged screen clears itself (`@(-1)`) at each page and at the first
+    heading, where jbcc wrote a form feed.
+  - A heading always ends with a newline, also after `'L'` or when it
+    writes nothing (`"'N'"`); a footing ends without one, and the newline
+    that ends a page's last row is dropped, so the next page starts on
+    that row.
+  - A new heading fills the page out first, also HEADINGN, which jbcc
+    took as no eject; PAGE without a footing does not. `HEADING ''` ends
+    the heading without a new page, and the next heading starts at page
+    1. A program with a footing ends with it and a cleared screen.
+  - `'P'` and `^` right-justify the page number in four columns, `'PN'`
+    left-justifies it, `'PP'` takes two.
+  - Matched: PRINT with commas (a tab), PRINT with a trailing colon,
+    `PRINT , x`, HUSH ON and OFF, CRT on a paged screen.
+  - Left: PRINTER ON sends PRINT to TAFC's spooler, which fails in the
+    container, and jbcc needs JBCC_PRINT_DIR; print jobs keep their form
+    feeds and banner newlines. After `FOOTING ''` TAFC fills one row less
+    of the last page and clears it at the end; `'C'`, `'D'` and `'T'` are
+    left out, as the screen width and the clock vary.
 - [ ] 8. Lists: SELECT to a list variable, READLIST, WRITELIST, GETLIST,
       SSELECT, CLEARSELECT; MATREADU.
 

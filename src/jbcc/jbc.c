@@ -8346,7 +8346,7 @@ struct report {
     struct report_banner heading, footing;
     int64_t page;
     unsigned rows, lines, footing_lines;
-    int heading_no_pause, footing_no_pause, partial_line;
+    int heading_no_pause, footing_no_pause, partial_line, held_newline;
 };
 
 static struct report screen, printers[128];
@@ -8417,7 +8417,7 @@ static struct report *open_report(int channel, const char *file, int line, int c
 
 enum printer_mode { JBC_PRINTER_ON, JBC_PRINTER_OFF, JBC_PRINTER_CLOSE, JBC_PRINTER_RESET };
 
-static void report_footer(struct report *r);
+static int report_footer(struct report *r);
 
 void jbc_printer(enum printer_mode mode, const char *unit, const char *file, int line, int column)
 {
@@ -8443,14 +8443,28 @@ void jbc_printer(enum printer_mode mode, const char *unit, const char *file, int
     }
 }
 
+/* TAFC PB201214 holds back the newline that ends the last row of a paged
+   screen, and drops it when a page break follows (tests/tafc/heading-only.b). */
 static void report_char(struct report *r, int ch)
 {
-    if (r->out) fputc(ch, r->out);
+    if (r->held_newline) {
+        fputc('\n', r->out);
+        r->held_newline = 0;
+    }
+    if (ch == '\n' && r->out == stdout && (r->heading.text || r->footing.text) && r->lines + 1 >= r->rows)
+        r->held_newline = 1;
+    else if (r->out) fputc(ch, r->out);
     r->partial_line = ch != '\n';
     if (ch == '\n' && r->lines < UINT_MAX) ++r->lines;
 }
 
-static int render_banner(struct report *r, const struct report_banner *banner, const char *kind)
+/* TAFC PB201214 ends a heading with a newline, also after 'L' or when it
+   writes nothing, and a footing without one: the next page starts on its
+   last line (tests/tafc/heading-pages.b). final_newline is 0 for none, 1
+   to end an unfinished line, 2 for always. Print jobs, which TAFC spools,
+   keep ending each banner's unfinished line. */
+static int render_banner(struct report *r, const struct report_banner *banner, const char *kind,
+                         int final_newline)
 {
     const char *p = banner->text;
     if (!p) return 0;
@@ -8470,9 +8484,14 @@ static int render_banner(struct report *r, const struct report_banner *banner, c
                 case 'N': no_pause = 1; break;
                 case 'L': report_char(r, '\n'); pending_line = 0; break;
                 case 'P': {
-                    int padded = *p == 'P';
-                    if (padded) ++p;
-                    if (r->out) fprintf(r->out, "%*" PRId64, padded ? 4 : 1, r->page);
+                    /* TAFC PB201214: 'P' right-justifies the page number in
+                       four columns, 'PN' left-justifies it, 'PP' takes two
+                       (tests/tafc/heading-pages.b). */
+                    int two = *p == 'P';
+                    if (two) ++p;
+                    int left = !two && *p == 'N';
+                    if (left) ++p;
+                    if (r->out) fprintf(r->out, two ? "%2" PRId64 : left ? "%-4" PRId64 : "%4" PRId64, r->page);
                     pending_line = 1;
                     break;
                 }
@@ -8497,9 +8516,8 @@ static int render_banner(struct report *r, const struct report_banner *banner, c
                               jbc_concat("unterminated ", jbc_concat(kind, " option")));
             ++p;
         } else if (*p == '^') {
-            int padded = *++p == '^';
-            if (padded) ++p;
-            if (r->out) fprintf(r->out, "%*" PRId64, padded ? 4 : 1, r->page);
+            if (*++p == '^') ++p;
+            if (r->out) fprintf(r->out, "%4" PRId64, r->page);
             pending_line = 1;
         } else {
             int ch = (unsigned char)*p++;
@@ -8509,13 +8527,21 @@ static int render_banner(struct report *r, const struct report_banner *banner, c
             pending_line = ch != '\n';
         }
     }
-    if (pending_line) report_char(r, '\n');
+    if ((pending_line && final_newline) || final_newline == 2) report_char(r, '\n');
     return no_pause;
 
 invalid_option:
     numeric_error(banner->file, banner->line, banner->column,
                   jbc_concat("unsupported ", jbc_concat(kind, " option")));
     return 0;
+}
+
+/* A page on the screen starts by clearing it, as @(-1) does; a printer
+   page starts with a form feed. */
+static void report_new_page(struct report *r)
+{
+    if (r->out == stdout) fputs("\033[H\033[J", r->out);
+    else fputc('\f', r->out);
 }
 
 static unsigned report_body_limit(const struct report *r)
@@ -8526,26 +8552,40 @@ static unsigned report_body_limit(const struct report *r)
 static void report_title(struct report *r)
 {
     if (!r->heading.text) return;
-    r->heading_no_pause = render_banner(r, &r->heading, "HEADING");
+    r->heading_no_pause = render_banner(r, &r->heading, "HEADING", r->out == stdout ? 2 : 1);
     /* Leave room for one body line even if the title fills the screen. */
     unsigned limit = report_body_limit(r);
     if (r->lines >= limit) r->lines = limit - 1;
 }
 
-static void report_footer(struct report *r)
+static int report_footer(struct report *r)
 {
-    if (!r->footing_lines || (!r->lines && !r->partial_line)) return;
+    if (!r->footing_lines || (!r->lines && !r->partial_line)) return 0;
     if (r->partial_line) report_char(r, '\n');
     unsigned limit = report_body_limit(r);
     while (r->lines < limit) report_char(r, '\n');
-    render_banner(r, &r->footing, "FOOTING");
+    render_banner(r, &r->footing, "FOOTING", r->out == stdout ? 0 : 1);
     if (ferror(r->out))
         numeric_error(r->footing.file, r->footing.line, r->footing.column, "report write failed");
+    return 1;
+}
+
+static void report_fill(struct report *r)
+{
+    if (!r->lines && !r->partial_line) return;
+    if (r->partial_line) report_char(r, '\n');
+    while (r->lines < report_body_limit(r)) report_char(r, '\n');
 }
 
 static void finish_reports(void)
 {
-    if (screen.out) report_footer(&screen);
+    /* TAFC PB201214 ends a paged screen with its footing and a cleared page
+       (tests/tafc/heading-pages.b). */
+    if (screen.out && report_footer(&screen)) {
+        report_new_page(&screen);
+    } else if (screen.held_newline) {
+        fputc('\n', stdout);
+    }
     free(screen.heading.text);
     free(screen.footing.text);
     for (size_t i = 0; i < sizeof printers / sizeof printers[0]; ++i) {
@@ -8555,9 +8595,11 @@ static void finish_reports(void)
     }
 }
 
-static void report_break(struct report *r, int64_t next_page)
+static void report_break(struct report *r, int64_t next_page, int fill)
 {
-    report_footer(r);
+    /* With no footing, TAFC PB201214 fills the screen page before a new
+       heading's page, though not before PAGE (tests/tafc/heading-pages.b). */
+    if (!report_footer(r) && fill && r->out == stdout) report_fill(r);
     if (r->out == stdout && (r->heading.text || r->footing.text) &&
         !r->heading_no_pause && !r->footing_no_pause && isatty(STDIN_FILENO) && isatty(STDOUT_FILENO)) {
         fflush(stdout);
@@ -8568,7 +8610,8 @@ static void report_break(struct report *r, int64_t next_page)
             if (count <= 0 || ch == '\n') break;
         }
     }
-    fputc('\f', r->out);
+    r->held_newline = 0;
+    report_new_page(r);
     r->lines = 0;
     r->partial_line = 0;
     r->page = next_page;
@@ -8591,13 +8634,21 @@ void jbc_page(const char *unit, const char *number, const char *file, int line, 
             numeric_error(file, line, column, "PAGE requires an integer page number");
         next_page = integer(number, file, line, column);
     } else next_page = next_report_page(r);
-    report_break(r, next_page);
+    report_break(r, next_page, 0);
     if (ferror(r->out)) numeric_error(file, line, column, "report write failed");
 }
 
 void jbc_heading(const char *unit, const char *heading, int no_eject, const char *file, int line, int column)
 {
     struct report *r = open_report(jbc_report_channel(unit, file, line, column), file, line, column);
+    /* HEADING '' ends the heading without a new page, and the next heading
+       starts again at page 1 (TAFC PB201214, tests/tafc/heading-pages.b). */
+    if (!*heading) {
+        free(r->heading.text);
+        r->heading.text = NULL;
+        r->page = 1;
+        return;
+    }
     int first = !r->heading.text;
     char *copy = record_copy(heading);
     free(r->heading.text);
@@ -8608,8 +8659,20 @@ void jbc_heading(const char *unit, const char *heading, int no_eject, const char
         r->partial_line = 0;
     }
     if ((unsigned char)*heading == 254) return;
-    if (first) report_title(r);
-    else if (!no_eject) report_break(r, next_report_page(r));
+    if (first) {
+        if (r->out == stdout) {
+            report_new_page(r);
+            r->lines = 0;
+            r->partial_line = 0;
+            r->held_newline = 0;
+        }
+        report_title(r);
+    } else {
+        /* HEADINGN starts a new page as HEADING does in TAFC PB201214
+           (tests/tafc/heading-pages.b); a heading led by a field mark does not. */
+        (void)no_eject;
+        report_break(r, next_report_page(r), 1);
+    }
     if (ferror(r->out)) numeric_error(file, line, column, "report write failed");
 }
 
@@ -8622,7 +8685,7 @@ void jbc_footing(const char *unit, const char *footing, const char *file, int li
     r->rows = report_rows(r->out);
     /* Count template lines without writing or evaluating date and time options. */
     struct report measure = {0};
-    r->footing_no_pause = render_banner(&measure, &r->footing, "FOOTING");
+    r->footing_no_pause = render_banner(&measure, &r->footing, "FOOTING", 1);
     r->footing_lines = measure.lines;
 }
 
@@ -8635,7 +8698,7 @@ void jbc_output(int channel, const char *text, const char *file, int line, int c
     } else {
         for (const char *end = text + length; text < end;) {
             if ((r->heading.text || r->footing.text) && r->lines >= report_body_limit(r))
-                report_break(r, next_report_page(r));
+                report_break(r, next_report_page(r), 0);
             report_char(r, (unsigned char)*text++);
         }
     }
