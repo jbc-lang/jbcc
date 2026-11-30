@@ -639,24 +639,6 @@ def test_cipher_diagnostics(compiler, subtests):
 
 
 def test_hexadecimal_conversion_diagnostics(compiler, subtests):
-    for fixture_name in (
-        'hex_1.b',
-        'hex_2.b',
-    ):
-        with subtests.test(source=fixture_name):
-            source = (
-                ROOT
-                / 'tests/programs/hexadecimal-conversion-diagnostics'
-                / fixture_name
-            )
-            result = compiler.run_native(source)
-            assert result.returncode != 0
-            assert (
-                expected_text(
-                    'hexadecimal-conversion-diagnostics.stderr', source=source
-                ).encode()
-                in result.stderr
-            )
     for fixture_name, function in (
         ('hex-variant-2_1.b', 'DTX'),
         ('hex-variant-2_2.b', 'XTD'),

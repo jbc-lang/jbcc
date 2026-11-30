@@ -519,13 +519,15 @@ PRECISION to the result. For a negative base with a fractional exponent,
 jbcc follows the guide's prose and reports the domain error, returns zero
 and continues. The guide also shows `0.0nan` as output, so the exact
 diagnostic and rendering remain provisional. Zero raised to a negative
-power and overflow produce runtime errors. [PWR](https://jbc-lang.org/pages/pwr.html).
+power and overflow give `0.0inf`, as TAFC PB201214 prints an infinity
+(`tests/tafc/math-domains.b`). [PWR](https://jbc-lang.org/pages/pwr.html).
 
 `LN(value)` computes the natural logarithm of a positive number. At
 `PRECISION 2`, `LN(3)` prints `1.1`. jbcc rounds to the requested
 precision, as it does for EXP. The guide leaves rounding unspecified.
-Zero, negative values, nonnumeric text and positive values outside the
-host's floating-point range raise a runtime error at the call site.
+As in TAFC PB201214, text is 0, and a result that is not a number prints
+as TAFC prints it: `LN(0)` is `0.0inf` and `LN(-1)` is `0.0nan`
+(`tests/tafc/math-domains.b`).
 
 `FADD`, `FSUB`, `FMUL` and `FDIV` compute in floating point and print
 ten significant digits, not PRECISION places: TAFC PB201214 stores their
@@ -538,22 +540,22 @@ ordinary subtraction. [FSUB](https://jbc-lang.org/pages/fsub.html).
 `EXP(value)` computes the natural exponential with the host's `expl`.
 jbcc rounds the result to the requested PRECISION. For example,
 `EXP(1)` prints `2.72` at `PRECISION 2`. The guide specifies the number
-of decimal places and leaves the rounding rule open. Nonnumeric input
-and overflow report errors at the call site. A result that underflows to
-zero on the host returns zero. [EXP](https://jbc-lang.org/pages/exp.html).
+of decimal places and leaves the rounding rule open. Text is 0, so
+`EXP('x')` is 1, and overflow prints `0.0inf`, as in TAFC PB201214. A
+result that underflows to zero on the host returns zero. [EXP](https://jbc-lang.org/pages/exp.html).
 
 `SQRT(value)` returns the square root of a nonnegative number. jbcc uses
 the host's `sqrtl` and rounds to the requested PRECISION, following the
 guide's TAFC output. With `PRECISION 6`, `SQRT(2)` prints `1.414214`.
-The guide's prose describes truncation. Negative and nonnumeric operands
-raise a runtime error at the call site. [SQRT](https://jbc-lang.org/pages/sqrt.html).
+The guide's prose describes truncation. As in TAFC PB201214, a negative
+operand or text gives 0 and overflow prints `0.0inf`. [SQRT](https://jbc-lang.org/pages/sqrt.html).
 
 On Unix, `RND(bound)` returns a random integer from zero through
-`ABS(bound) - 1`. The bound must be an integer with magnitude at most
-2,147,483,647. The native runtime samples from `/dev/urandom` and uses
-rejection sampling for bounds that do not evenly divide the sample range.
-The guide leaves the zero case unspecified. jbcc provisionally reports a
-runtime error at the call to `RND(0)`. [RND](https://jbc-lang.org/pages/rnd.html).
+`ABS(bound) - 1`. A fractional bound truncates, `RND(0)` and `RND('')`
+are 0, and text or a bound past 2,147,483,647 draws from that whole range,
+as TAFC PB201214's results suggest. The native runtime samples from
+`/dev/urandom` and uses rejection sampling for bounds that do not evenly
+divide the sample range. [RND](https://jbc-lang.org/pages/rnd.html).
 
 `RANDOMIZE`, `RANDOMIZE()` and `RANDOMIZE(expression)` are compatibility
 forms. The reference parser accepts all three and discards the optional
@@ -1017,7 +1019,8 @@ toward zero and returns an empty string for nonpositive counts.
 
 `SPACES(counts)` replaces each count with that many ASCII spaces while
 preserving field, value, and subvalue marks. A scalar count works too.
-An empty input or empty element raises a runtime diagnostic at the call.
+An empty input or empty element stays empty, and a count is held in 32
+bits, as in TAFC PB201214.
 jbcc follows SPACE for numeric counts, provisionally truncating
 fractions toward zero and producing empty elements for nonpositive
 counts. [jBASE SPACES](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/jbc2_SPACES.htm).

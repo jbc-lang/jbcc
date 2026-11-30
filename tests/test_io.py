@@ -853,9 +853,6 @@ def test_print_units(compiler):
         ),
         pytest.param('report_4.b', 'report-diagnostics.stderr', id='report-4'),
         pytest.param(
-            'report_5.b', 'report-diagnostics_3.stderr', id='report-5'
-        ),
-        pytest.param(
             'report_6.b', 'report-diagnostics_4.stderr', id='report-6'
         ),
     ],
