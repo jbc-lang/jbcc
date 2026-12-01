@@ -43,6 +43,22 @@ Found by the new random differential tester and matched to TAFC PB201214
   testing against TAFC, reporting each difference at the innermost
   expression where it starts.
 
+### Changed
+
+- The runtime has a header, `src/jbcc/jbc.h`, which declares what
+  generated C uses of it; `jbc.c` includes it. Standalone C is still one
+  file, with the header and the runtime in it and the same feature macros.
+  The tools compile `jbc.c` once with every feature, and once more for
+  unit tests (`JBC_UTF`), and each program after the header: the native
+  tests, `run_tuts.py` and the corpus check no longer build a runtime per
+  feature set from Clang's syntax tree, and work with any C compiler. The
+  native tests run in 29 s instead of 33-36 s (all builds now share the
+  object, not only those without feature macros), and a cold corpus check
+  of 1,000 R10 units in 5.0 s instead of 8.9 s.
+- The runtime collects at once after a sequential file opens, instead of
+  in every program built with `JBC_SEQUENTIAL`; every program defines
+  `jbc_common_size` and `jbc_find_exit_callback`.
+
 ## 0.14.1 (2026-11-30)
 
 ### Behaviour changes

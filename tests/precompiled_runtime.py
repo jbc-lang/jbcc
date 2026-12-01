@@ -1,5 +1,6 @@
-"""Prepare a reusable object for native tests that use the default runtime
-(tools/runtime_object.py)."""
+"""The runtime compiled once for the native tests (tools/runtime_object.py):
+each test compiles only its program, after the header of its feature
+macros, and links the runtime object."""
 
 import sys
 
@@ -10,35 +11,26 @@ import runtime_object  # noqa: E402
 
 
 def prepare_runtime(directory):
-    """Return False when cc has no Clang AST support."""
-    if not runtime_object.clang_available():
-        return False
-    runtime_object.prepare(
-        directory,
-        runtime_object.RUNTIME_SOURCE.read_bytes(),
-        C_FLAGS,
-        runtime_object.compiler_names(),
-    )
+    """Build the runtime objects once, before the workers start."""
+    objects = runtime_object.RuntimeObjects(directory, C_FLAGS)
+    objects.object(utf=False)
+    objects.object(utf=True)
     return True
 
 
 class PrecompiledRuntime:
     def __init__(self, directory):
         self.objects = runtime_object.RuntimeObjects(directory, C_FLAGS)
-        self.directory = self.objects.directory
-        self.hooks = set(
-            filter(None, (self.directory / 'hooks').read_text().splitlines())
-        )
 
     def compiler_inputs(self, standalone):
         parts = self.objects.split(standalone.read_bytes())
-        if parts is None or parts[0].strip():
+        if parts is None:
             return [standalone]
+        directory, hooks = self.objects.for_features(parts[0])
         thin = standalone.with_name('program.c')
-        thin.write_bytes(runtime_object.thin_program(parts[1], self.hooks))
+        thin.write_bytes(runtime_object.thin_program(parts[1], hooks))
         return [
-            '-I',
-            self.directory,
+            *runtime_object.include_flags(directory),
             thin,
-            self.directory / runtime_object.OBJECT,
+            directory / runtime_object.OBJECT,
         ]

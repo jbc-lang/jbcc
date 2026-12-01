@@ -269,9 +269,10 @@ statement forms are the only ones to look at later.
     - `tut-units/`: each translated unit (or the diagnostic rejecting
       it), keyed on its source, the run's settings and the sources of
       jbcc's compiler and these tools; `--no-unit-cache` turns it off;
-    - `tut-runtime/`: the runtime compiled once for each set of feature
-      macros, with a header (`tools/runtime_object.py`, as the native
-      tests do), so that cc compiles only each program's own part; a
+    - `tut-runtime/`: the runtime compiled once with every feature and
+      `JBC_UTF` (`tools/runtime_object.py`, as the native tests do), and
+      each feature set's header, so that cc compiles only each program's
+      own part after it; a
       program that fails to build that way is built whole, so the
       runtime object never decides a result; `--no-runtime-object` turns
       it off;
