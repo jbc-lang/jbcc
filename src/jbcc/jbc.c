@@ -2029,17 +2029,23 @@ const char *jbc_extract(const char *text, const char **indices, int count,
     for (int i = 0; i < count; ++i) {
         struct decimal number;
         /* Text as a position selects nothing (TAFC PB201214,
-           tests/tafc/fuzz-batch-1.b). */
-        if (!parse_decimal(trim_blanks(indices[i]), &number)) return "";
+           tests/tafc/fuzz-batch-1.b); '' is 0, so EXTRACT(R, 2, '') is
+           R<2> (tests/tafc/extract-empty-positions.b). */
+        const char *position_text = trim_blanks(indices[i]);
+        if (!*position_text) position_text = "0";
+        if (!parse_decimal(position_text, &number)) return "";
         position_rounding(indices[i], &number);
+        /* A position rounds at the PRECISION, then truncates: under
+           PRECISION 0 EXTRACT(R, 1.5) is R<2>, as R<1.5> is
+           (tests/tafc/precision-positions.b). Oversized positions select a
+           component past the end of the array. */
+        int64_t position = whole_number(number);
         /* A 0 after the field selects the element before it, whatever
            follows: EXTRACT(R, 2, 0, 1) is R<2> (TAFC PB201214,
            tests/tafc/zero-positions.b). */
-        if (i > 0 && !number.sign) break;
-        if (number.sign) depth = i + 1;
-        /* Oversized positions select a component past the end of the array. */
-        uintmax_t position = number.sign > 0 ? strtoumax(number.whole, NULL, 10) : 0;
-        index[i] = position > INT64_MAX ? INT64_MAX : (int64_t)position;
+        if (i > 0 && !position) break;
+        if (position) depth = i + 1;
+        index[i] = position > 0 ? position : 0;
     }
     return array_part(text, jbc_size(text), index, depth, 0, NULL, 0);
 }
