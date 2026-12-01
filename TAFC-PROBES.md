@@ -725,6 +725,15 @@ as -0. `INSERT('1', -1; '1')` is 1] only for two equal literals, which TAFC
 shares as one constant (variables give 1]1); the fuzz tester counts it as
 known.
 
+Seeds 401 to 403 after that gave 0, 5 and 3 differences. Left as is: a
+fractional day or time from OCONVS rounding in some programs where it
+truncates in others (`OCONVS('2.5', 'D2-')` 01-03-68 / 01-02-68; the same
+stale behaviour as W13's 1.5); TAFC's floating-point division at the
+PRECISION (`'3.14159' / SDIV(NEGS('.5'), ' 12 ')` -75.39816 /
+-75.398159396) and an SDIV result compared with 0.000001; a date of a
+21-digit arithmetic result; `NOTS(CHAR(-1))`; NUM of a `R(###-###)` FMT of
+a blank.
+
 ## Next
 
 - The work list above, then fresh seeds for what it does not cover.
