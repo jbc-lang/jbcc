@@ -718,6 +718,12 @@ a math operand where a literal rounds (`SQRT(SADD('x', '0.000001'))` is
 digits are off from the exact quotient), FMTS 'R2C' of a 20-digit number
 plus text; `INSERT('1', -1, '-1', ''; 1)` 1] / 1]1; `OCONV('.5',
 'R1,10')` .5 / ''; `FMT('-', 'R2D')` 0.00 / -.
+Then fixed (`range-fractions.b`): R range tests take the integer part,
+truncated toward zero, so `OCONV('.5', 'R1,10')` is '' and `OCONV('.5',
+'R0,1')` .5; FMT with a precision takes a lone point as 0 and a lone minus
+as -0. `INSERT('1', -1; '1')` is 1] only for two equal literals, which TAFC
+shares as one constant (variables give 1]1); the fuzz tester counts it as
+known.
 
 ## Next
 

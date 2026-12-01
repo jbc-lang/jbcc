@@ -122,7 +122,10 @@ Found by the new random differential tester and matched to TAFC PB201214
   (`tests/tafc/negative-positions.b`); ABS of a dynamic array less than 0
   negates it as NEG does, and leaves another as it is; MOD and REM skip
   blanks around the dividend and take an array divided by '' element by
-  element.
+  element; OCONV R range tests take the value's integer part, truncated
+  toward zero (`OCONV('10.5', 'R1,10')` is 10.5, `OCONV('.5', 'R1,10')` '');
+  FMT with a precision takes a lone point as 0 and a lone minus as -0
+  (`FMT('-', 'R2')` is -0.00, `tests/tafc/range-fractions.b`).
 
 ### Added
 

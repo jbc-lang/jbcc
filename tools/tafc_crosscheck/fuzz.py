@@ -294,6 +294,10 @@ KNOWN = [
         "INSERT with a fractional position: TAFC can ask for garbage sizes and crash",
     ),
     (
+        re.compile(r"^INSERT\('?([^',;]*)'?, [^;]*; '?\1'?\)$"),
+        "INSERT of a literal equal to its source: TAFC shares the constant",
+    ),
+    (
         re.compile(r"\b[IO]CONVS?\('?-?\d{19,}'?, '(D|MT)"),
         "a date or time past 64 bits: TAFC crashes or gives garbage",
     ),

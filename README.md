@@ -1038,8 +1038,9 @@ OCONV's L and R codes are tests, as in TAFC PB201214
 - `L` followed by no digit gives the length; `Ln` gives the value when it
   has at most n bytes and otherwise `''`; `Ln,m` gives it when it has n to
   m bytes and otherwise `''` with `STATUS()` 1;
-- `Rn,m{;n,m}...` with integer bounds gives a number that lies in any of
-  the ranges and otherwise `''` with `STATUS()` 1. Any other R mask, such
+- `Rn,m{;n,m}...` with integer bounds gives a number whose integer part,
+  truncated toward zero, lies in any of the ranges (`OCONV('10.5',
+  'R1,10')` is 10.5) and otherwise `''` with `STATUS()` 1. Any other R mask, such
   as `'R2,$#15'`, warns `Error in Range Test.` and gives `''`, as the
   guide's FMT chapter shows; FMT formats it.
 
