@@ -5555,11 +5555,15 @@ const char *jbc_convert(const char *text, const char *from, const char *to)
     /* Each byte maps to a byte, or to -1 when it is removed. */
     int map[256];
     for (int i = 0; i < 256; ++i) map[i] = i;
-    /* Install earlier entries last, so the first occurrence wins. */
+    /* Install earlier entries last, so the first occurrence wins, but an
+       occurrence past the end of the replacements removes the byte
+       whatever comes before it: CONVERT('aba', 'xy', 'abc') is yc (TAFC
+       PB201214, tests/tafc/convert-repeats.b). */
     for (size_t i = from_length; i > 0; --i) {
         size_t pos = i - 1;
         map[(unsigned char)from[pos]] = pos < to_length ? (unsigned char)to[pos] : -1;
     }
+    for (size_t pos = to_length; pos < from_length; ++pos) map[(unsigned char)from[pos]] = -1;
     char *out = allocate(length);
     char *write = out;
     for (size_t i = 0; i < length; ++i) {

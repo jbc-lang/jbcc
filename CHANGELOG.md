@@ -91,6 +91,10 @@ Found by the new random differential tester and matched to TAFC PB201214
   does (`OCONV(-1000000, 'D4')` is 02 FEB 00771,
   `tests/tafc/dates-before-year-1.b`).
 
+- CONVERT deletes a byte listed more than once when any of its places has
+  no replacement, as TAFC PB201214 does: `CONVERT('aba', 'xy', 'abc')` is
+  yc, was xyc (TAFC-PROBES.md W9, `tests/tafc/convert-repeats.b`).
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential

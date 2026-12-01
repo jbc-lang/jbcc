@@ -662,9 +662,11 @@ Runtime:
       days as in the year before Christ, and DWA SUNDAY for any day before
       1968. Left as is: `OCONV(X, 'DA')` is '' in TAFC; the STATUS of
       `ICONV('a1', 'MT')` is 1 or 0 from one program to another.
-- [ ] W9. CONVERT with marks and repeated characters:
-      `CONVERT('b':@VM:'a', 'x':@FM, '10':@VM:'9')`: 109 / 10]9;
-      `CONVERT('a b  c', '1E3', ' 12 ')`: 12 / E12E.
+- [x] W9. CONVERT with marks and repeated bytes (`convert-repeats.b`).
+      Marks already matched (the fuzz example printed marks away). Fixed:
+      a byte listed twice takes its first replacement unless one of its
+      places has none, which deletes it: `CONVERT('a b  c', '1E3', ' 12 ')`
+      is 12, `CONVERT('aba', 'xy', 'abc')` yc; the statement form too.
 - [ ] W10. ABSS of text: `ABSS(SQUOTE('-1'))`: 0 / '-1'; batch 18 kept
       text as it is, so probe which text becomes 0.
 - [ ] W11. INDEX with an empty search and a negative occurrence:
