@@ -1727,6 +1727,28 @@ def test_runtime_object_makes_program_hooks_public(monkeypatch):
     )
 
 
+def test_runtime_header_declares_every_public_function():
+    """Generated code compiled against the runtime object sees only jbc.h, so
+    every function jbc.c exports must be declared there. A missing one only
+    fails when some program calls it, which may be no test at all."""
+    import re
+
+    source = (ROOT / 'src/jbcc/jbc.c').read_text()
+    header = (ROOT / 'src/jbcc/jbc.h').read_text()
+    defined = set(
+        re.findall(
+            r'^(?!static)(?:const )?(?:[a-z_]+ \**)+\**(jbc_\w+)\(',
+            source,
+            re.M,
+        )
+    )
+    assert len(defined) > 300, 'the pattern no longer finds the definitions'
+    missing = sorted(
+        name for name in defined if not re.search(rf'\b{name}\b', header)
+    )
+    assert missing == [], f'declare in src/jbcc/jbc.h: {missing}'
+
+
 def test_runtime_object_keeps_report_output(monkeypatch, tmp_path):
     """A program with HEADING, built against the runtime compiled once for
     its feature macros, pages its output as when it is built whole: the
