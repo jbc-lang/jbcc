@@ -577,15 +577,19 @@ Runtime:
       give TAFC garbage (KNOWN, now judged from TAFC's value of the
       argument, at any depth). Left to W12: positions that come from
       division.
-- [ ] W12. TAFC keeps the kind of a number: the result of a division, or
-      of arithmetic on a number held as text, is floating point and rounds
-      to the nearest integer as a count or position, while an exact decimal
-      truncates. `SPACE((80 - LEN('Title')) / 2)`: 38 spaces / 37;
-      `STR('x', 7 / 2)`: xxxx / xxx; `'ABCDEFGH'[1, 7 / 2]`: ABCD / ABC;
-      `FIELD('a.b.c.d', '.', 5 / 2)`: c / b; but `SPACE(5 * 0.5)`: 2 / 2.
-      Also, under PRECISION 4, `A = 3 - 0.000001` prints 3 but is 2 as a
-      position. jbcc keeps every value as text, so matching this needs the
-      runtime to carry the kind with the value.
+- [x] W12. Floating-point results as counts and positions
+      (`float-positions.b`, `banner-frame.b`). TAFC keeps the result of `/`,
+      DIV, SADD, SSUB, SMUL and SDIV as a double, and so it stays through
+      `+`, `-`, `*`, ABS, assignment and an empty FMT or OCONV mask, but not
+      concatenation, TRIM or INT. As a count or position it rounds half up,
+      where a decimal or text truncates: `SPACE((80 - LEN('Title')) / 2)` is
+      38 spaces, `STR('x', 7 / 2)` xxxx, `FIELD('a.b.c.d', '.', 5 / 2)` c;
+      `SPACE(5 * 0.5)` stays 2. jbcc marks such values in a set of text
+      addresses, as it does buffers that hold byte 0, and positions round
+      them. tests/programs/banner.b now draws TAFC's frame. Kept:
+      `'2.999999' * 1` acts as 3 in TAFC (a tolerance near whole numbers),
+      and under PRECISION 4 `3 - 0.000001` prints 3 but is 2 as a position,
+      as TAFC keeps the exact value; jbcc keeps the rounded one.
 - [ ] W3. Zero, empty and text divisors (and a computed 0: `Y = 0.00001
       + 0 ; 1 / Y` is 0.0inf in TAFC, 0 in jbcc; and the PRECISION a
       program states anywhere sets how TAFC reads divisors): `MOD('a.b.c', 0)`: a.b.c / 0;

@@ -1,7 +1,5 @@
 import fcntl
-import math
 import os
-import re
 import select
 import signal
 import struct
@@ -1179,7 +1177,6 @@ def test_banner(compiler):
     source = ROOT / 'tests/programs/banner.b'
     binary = compiler.work / 'banner'
     subprocess.run([CLI, '--exe', source, '-o', binary], check=True)
-    home = b'\x1b[H\n'
     blank = expected_bytes('banner.stdout')
     with subprocess.Popen(
         [binary],
@@ -1201,23 +1198,10 @@ def test_banner(compiler):
         finally:
             process.kill()
     assert frames[: len(blank)] == blank
-    # Project the fixture's artwork independently at time zero.
-    art = re.findall(r'^M\( *\d+\) = "([ X]+)"', source.read_text(), re.M)
-    expected = bytearray(home)
-    for row in range(24):
-        y = 2 * row / 24 - 1
-        for col in range(79):
-            x = 2 * (col - 39.5) / 79
-            scale = 2 / (
-                1
-                + 0.08 * (math.sin(math.tau * (1 + x)) + math.cos(math.tau * y))
-            )
-            u = 39.5 + int(0.6 * x * scale * 39.5)
-            v = 12 + int(0.6 * y * scale * 12)
-            pixel = art[v][int(u)] if 0 <= u < 79 and 0 <= v < 24 else ' '
-            expected.append(ord(pixel))
-        expected.append(10)
-    assert frames[len(blank) : 2 * len(blank)] == expected
+    # The first frame, as TAFC PB201214 draws it: its positions come from
+    # divisions, which round (tests/tafc/banner-frame.b).
+    tafc = (ROOT / 'tests/tafc/banner-frame.tafc.stdout').read_bytes()
+    assert frames[: 2 * len(blank)] == tafc[: 2 * len(blank)]
 
 
 def test_snake(compiler, request):

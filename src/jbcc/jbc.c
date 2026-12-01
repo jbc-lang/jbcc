@@ -142,6 +142,91 @@ static void nul_forget(struct jbc_buffer *buffer)
     }
 }
 
+/* Values that hold a floating-point number, by text address: TAFC PB201214
+   keeps a division's result, and SADD, SSUB, SMUL and SDIV's, as a double,
+   and so does arithmetic on one. Used as a count or position it rounds to
+   the nearest integer, where a decimal truncates: STR('x', 7 / 2) is xxxx
+   (tests/tafc/float-positions.b). Only buffers jbcc made are marked, and a
+   buffer leaves the set when it is freed. */
+static const char **float_table;
+static size_t float_capacity, float_count, float_used;
+
+static size_t float_slot(const char *text)
+{
+    size_t h = (size_t)(uintptr_t)text;
+    h ^= h >> 15;
+    h *= (size_t)2654435761u;
+    h ^= h >> 13;
+    return h & (float_capacity - 1);
+}
+
+static int float_find(const char *text, size_t *found)
+{
+    if (!float_count) return 0;
+    for (size_t i = float_slot(text);; i = (i + 1) & (float_capacity - 1)) {
+        if (!float_table[i]) return 0;
+        if (float_table[i] == text) {
+            *found = i;
+            return 1;
+        }
+    }
+}
+
+static int is_floating(const char *text)
+{
+    size_t i;
+    return float_find(text, &i);
+}
+
+static void float_insert(const char *text)
+{
+    if (2 * (float_used + 1) > float_capacity) {
+        const char **old = float_table;
+        size_t old_capacity = float_capacity;
+        float_capacity = float_capacity ? 2 * float_capacity : 64;
+        while (2 * (float_count + 1) > float_capacity) float_capacity *= 2;
+        float_table = calloc(float_capacity, sizeof *float_table);
+        if (!float_table) fail("out of memory");
+        float_used = 0;
+        for (size_t i = 0; i < old_capacity; ++i) {
+            if (!old[i] || old[i] == NUL_TOMBSTONE) continue;
+            size_t k = float_slot(old[i]);
+            while (float_table[k]) k = (k + 1) & (float_capacity - 1);
+            float_table[k] = old[i];
+            ++float_used;
+        }
+        free(old);
+    }
+    size_t i = float_slot(text);
+    while (float_table[i] && float_table[i] != NUL_TOMBSTONE) i = (i + 1) & (float_capacity - 1);
+    if (!float_table[i]) ++float_used;
+    float_table[i] = text;
+    ++float_count;
+}
+
+static void forget_buffer(struct jbc_buffer *buffer)
+{
+    size_t i;
+    nul_forget(buffer);
+    if (float_find(buffer->text, &i)) {
+        float_table[i] = NUL_TOMBSTONE;
+        --float_count;
+    }
+}
+
+/* value as a floating-point number: a fresh copy, marked. A whole number
+   is marked too, as arithmetic on it stays floating: (5/2)+(5/2)-2.5 is a
+   floating 2.5. */
+static const char *floating(const char *value)
+{
+    if (is_floating(value)) return value;
+    size_t length = strlen(value);
+    char *copy = memcpy(allocate(length), value, length + 1);
+    float_insert(copy);
+    return copy;
+}
+
+
 /* The byte length of a value, which may hold byte 0. */
 size_t jbc_size(const char *value)
 {
@@ -390,6 +475,13 @@ static int64_t whole_number(struct decimal n)
     int64_t value = 0;
     for (size_t i = 0; i < n.digits; ++i) value = value * 10 + (n.whole[i] - '0');
     return n.sign * value;
+}
+
+/* A number's integer as a position or count takes it: rounded to the nearest
+   when the value is floating, else at the PRECISION and truncated. */
+static void position_rounding(const char *text, struct decimal *n)
+{
+    if (is_floating(text)) limit_places(n, 0);
 }
 
 /* Leading and trailing spaces and tabs around a number are skipped. */
@@ -1113,7 +1205,7 @@ const char *jbc_quiet_number(const char *value)
     return parse_decimal(trim_blanks(value), &n) ? value : "0";
 }
 
-const char *jbc_div(const char *dividend, const char *divisor,
+static const char *div_value(const char *dividend, const char *divisor,
                     const char *file, int line, int column)
 {
     /* TAFC PB201214 takes '' and text as 0 without a warning, and gives 0
@@ -1122,6 +1214,11 @@ const char *jbc_div(const char *dividend, const char *divisor,
     if (!parse_decimal(trim_blanks(dividend), &a)) return "0";
     if (!parse_decimal(trim_blanks(divisor), &b) || !b.sign) return "0";
     return jbc_arithmetic('/', dividend, divisor, file, line, column);
+}
+
+const char *jbc_div(const char *dividend, const char *divisor, const char *file, int line, int column)
+{
+    return floating(div_value(dividend, divisor, file, line, column));
 }
 
 static const char *add_sum_item(const char *total, const char *item, struct decimal b,
@@ -1779,7 +1876,7 @@ void jbc_collect(struct jbc_buffer *mark, const char ***live)
 #ifdef JBC_SEQUENTIAL
             release_sequential(buffer->text);
 #endif
-            nul_forget(buffer);
+            forget_buffer(buffer);
             free(buffer);
         }
     }
@@ -1845,8 +1942,9 @@ static const char *array_part(const char *s, size_t len, const int64_t *index,
 static int64_t index_value(const char *text)
 {
     struct decimal n;
-    text = trim_blanks(text);
-    if (!*text || !parse_decimal(text, &n)) return 0;
+    const char *trimmed = trim_blanks(text);
+    if (!*trimmed || !parse_decimal(trimmed, &n)) return 0;
+    position_rounding(text, &n);
     return whole_number(n);
 }
 
@@ -1933,6 +2031,7 @@ const char *jbc_extract(const char *text, const char **indices, int count,
         /* Text as a position selects nothing (TAFC PB201214,
            tests/tafc/fuzz-batch-1.b). */
         if (!parse_decimal(trim_blanks(indices[i]), &number)) return "";
+        position_rounding(indices[i], &number);
         /* A 0 after the field selects the element before it, whatever
            follows: EXTRACT(R, 2, 0, 1) is R<2> (TAFC PB201214,
            tests/tafc/zero-positions.b). */
@@ -1975,6 +2074,7 @@ static const char *delete_component(const char *text, const char **indices, int 
            under PRECISION 0 DELETE(R, 1.5) is DELETE(R, 2), and '.5' is 0
            (tests/tafc/replace-positions.b). */
         /* Past 64 bits a position is 0, as for REPLACE and INSERT. */
+        position_rounding(indices[i], &number);
         int64_t rounded = number.digits > 18 ? 0 : whole_number(number);
         if (!rounded) number.sign = 0;
         /* A 0 after the field deletes the element before it: DELETE(R, 1,
@@ -2875,7 +2975,7 @@ static uintmax_t string_math_places(const char *precision, unsigned default_plac
     return value < 0 ? default_places : (uintmax_t)value;
 }
 
-const char *jbc_smul(const char *left, const char *right, const char *precision,
+static const char *smul_value(const char *left, const char *right, const char *precision,
                      const char *file, int line, int column)
 {
     struct decimal a, b;
@@ -2918,6 +3018,11 @@ const char *jbc_smul(const char *left, const char *right, const char *precision,
     while (result.places && result.fraction[result.places - 1] == '0') --result.places;
     if (!result.digits && !result.places) return "0";
     return fmt_decimal(result, result.places);
+}
+
+const char *jbc_smul(const char *left, const char *right, const char *precision, const char *file, int line, int column)
+{
+    return floating(smul_value(left, right, precision, file, line, column));
 }
 
 static const char *add_sum_item(const char *total, const char *item, struct decimal b,
@@ -3001,7 +3106,7 @@ static char decimal_division_digit(char *start, const char *divisor, size_t widt
     return digit;
 }
 
-const char *jbc_sdiv(const char *left, const char *right, const char *precision,
+static const char *sdiv_value(const char *left, const char *right, const char *precision,
                      const char *file, int line, int column)
 {
     struct decimal a, b;
@@ -3054,6 +3159,11 @@ const char *jbc_sdiv(const char *left, const char *right, const char *precision,
     while (used && fraction[used - 1] == '0') --used;
     struct decimal result = {whole, fraction, length, used, a.sign * b.sign};
     return fmt_decimal(result, used);
+}
+
+const char *jbc_sdiv(const char *left, const char *right, const char *precision, const char *file, int line, int column)
+{
+    return floating(sdiv_value(left, right, precision, file, line, column));
 }
 
 const char *jbc_rnd(const char *value, const char *file, int line, int column)
@@ -3255,7 +3365,9 @@ const char *jbc_abs(const char *value, const char *file, int line, int column)
     const char *number = jbc_emulation_prime ? trim_blanks(value) : value;
     if (!*value) return "0";
     if (!parse_decimal(number, &n)) return value;
-    return absolute_value(number, "ABS requires a numeric value", file, line, column);
+    const char *result = absolute_value(number, "ABS requires a numeric value", file, line, column);
+    /* ABS keeps a floating-point number floating (tests/tafc/float-positions.b). */
+    return is_floating(value) ? floating(result) : result;
 }
 
 static const char *negate_decimal(struct decimal n)
@@ -6210,7 +6322,11 @@ const char *jbc_operator(char op, const char *left, const char *right,
 {
     if (jbc_has_marks(left) || jbc_has_marks(right))
         return jbc_reuse_operator(op, left, right, 0, 0, file, line, column);
-    return arithmetic(op, left, right, 0, file, line, column);
+    const char *result = arithmetic(op, left, right, 0, file, line, column);
+    /* Division gives a floating-point number, and so does arithmetic on one
+       (tests/tafc/float-positions.b). */
+    if (op == '/' || is_floating(left) || is_floating(right)) return floating(result);
+    return result;
 }
 
 static const char *array_sign(const char *source, int absolute, const char *file, int line, int column)
@@ -6406,7 +6522,7 @@ static void free_record_text(char *text)
 {
     if (!text) return;
     struct jbc_buffer *buffer = buffer_of(text);
-    nul_forget(buffer);
+    forget_buffer(buffer);
     free(buffer);
 }
 
@@ -7441,6 +7557,7 @@ static int64_t truncated(const char *value, const char *file, int line, int colu
     if (!parse_decimal(value, &n)) return 0;
     /* Nineteen digits and more are read exactly, up to the 64-bit range. */
     if (n.digits > 18) return integer(value, file, line, column);
+    position_rounding(value, &n);
     return whole_number(n);
 }
 
@@ -12007,7 +12124,7 @@ static const char *decimal_sum(struct decimal a, struct decimal b, const char *p
     return fmt_decimal(result, result.places);
 }
 
-const char *jbc_sadd(const char *left, const char *right, const char *precision,
+static const char *sadd_value(const char *left, const char *right, const char *precision,
                      const char *file, int line, int column)
 {
     struct decimal a, b;
@@ -12016,7 +12133,12 @@ const char *jbc_sadd(const char *left, const char *right, const char *precision,
     return decimal_sum(a, b, precision, "SADD", file, line, column);
 }
 
-const char *jbc_ssub(const char *left, const char *right, const char *precision,
+const char *jbc_sadd(const char *left, const char *right, const char *precision, const char *file, int line, int column)
+{
+    return floating(sadd_value(left, right, precision, file, line, column));
+}
+
+static const char *ssub_value(const char *left, const char *right, const char *precision,
                      const char *file, int line, int column)
 {
     struct decimal a, b;
@@ -12024,6 +12146,11 @@ const char *jbc_ssub(const char *left, const char *right, const char *precision,
     parse_decimal(numeric_operand(right, file, line, column), &b);
     b.sign = -b.sign;
     return decimal_sum(a, b, precision, "SSUB", file, line, column);
+}
+
+const char *jbc_ssub(const char *left, const char *right, const char *precision, const char *file, int line, int column)
+{
+    return floating(ssub_value(left, right, precision, file, line, column));
 }
 
 const char *jbc_scmp(const char *left, const char *right, const char *file, int line, int column)
