@@ -1,5 +1,20 @@
 # News
 
+## 2026-12-01 · TAFC's runtime, case by case (0.15.0)
+
+[jbcc 0.15.0](https://pypi.org/project/jbcc/0.15.0/) works through the
+differences a new random differential tester, `just tafc-fuzz`, found
+between jbcc and TAFC PB201214: thousands of generated expressions run on
+both and every difference is traced to its innermost cause. Positions and
+counts follow TAFC's rounding, including results of division; REPLACE,
+INSERT and DELETE place fields as TAFC does; FOLD, CONVERT, INT, DROUND,
+ABS, INDEX, MOD and the element comparisons take text and empty values as
+TAFC does; and many conversions now match, from ICONV times and short
+dates to commas and blanks in MD, MR and FMT, MCT and dates before year 1.
+Programs that stopped on such values now run on, as in TAFC. TAFC's
+`0.0nan` and `0.0inf` results of division by zero stay a documented
+difference: jbcc gives 0.
+
 ## 2026-11-30 · INPUT in the browser (0.14.1)
 
 [jbcc 0.14.1](https://pypi.org/project/jbcc/0.14.1/) makes the browser
