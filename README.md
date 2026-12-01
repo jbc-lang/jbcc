@@ -2091,10 +2091,12 @@ must be `L` or `R`.
 EQS and NES compare corresponding fields, values and subvalues using
 scalar equality, including numeric comparison for numeric pairs. Both
 retain the combined array structure. EQS returns 1 for an equal pair and
-0 for an unequal pair. NES returns 0 and 1 respectively. A missing
-element counts as unequal. For the guide's null-element rule, jbcc
-provisionally treats an explicitly empty element as null and leaves
-that result position empty. A scalar occupies the first position.
+0 for an unequal pair. NES returns 0 and 1 respectively. As in TAFC
+PB201214, every pair gets a result: an empty or missing element is 0,
+then compared as the operators compare, so `EQS('', '-0')` is 1 and
+`GTS('', ' ')` 1, as '0' sorts after a blank; LTS, LES, GTS and GES do
+the same (`tests/tafc/element-comparisons.b`). A scalar occupies the
+first position.
 A direct `REUSE(scalar)` in either argument repeats it at every position;
 `REUSE` of a dynamic array has no effect, as in TAFC.
 [EQS](https://jbc-lang.org/pages/eqs.html), [NES](https://jbc-lang.org/pages/nes.html).

@@ -6417,6 +6417,11 @@ enum array_order { ARRAY_LESS = 1, ARRAY_EQUAL = 2, ARRAY_GREATER = 4 };
 
 static int array_pair_matches(const char *left, const char *right, unsigned orders)
 {
+    /* An empty element is 0, then compared as the operators compare: EQS('',
+       '-0') is 1 and GTS('', ' ') is 1, as '0' sorts after ' ' (TAFC
+       PB201214, tests/tafc/element-comparisons.b). */
+    if (!jbc_size(left)) left = "0"; /* byte 0 is not empty */
+    if (!jbc_size(right)) right = "0";
     int compare = jbc_compare(left, right, jbc_precision);
     unsigned order = compare < 0 ? ARRAY_LESS : compare > 0 ? ARRAY_GREATER : ARRAY_EQUAL;
     return (orders & order) != 0;

@@ -73,6 +73,10 @@ Found by the new random differential tester and matched to TAFC PB201214
   3), and signs, digits and points that make no number, such as
   `'1.2.3'`, are 0 (`tests/tafc/dround-arguments.b`).
 
+- EQS, NES, LTS, LES, GTS and GES take an empty element as 0, as TAFC
+  PB201214 does: `EQS('', '-0')` is 1 and `GTS('', ' ')` is 1, as '0' sorts
+  after a blank (TAFC-PROBES.md W7, `tests/tafc/element-comparisons.b`).
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential
