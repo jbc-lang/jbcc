@@ -1006,13 +1006,21 @@ worked example and observed T24 usage. For example, `OCONV(16454,'D4/')` returns
 `01/17/2013`. Append `E` for day-first order. The guide’s syntax table
 instead describes day-first order for the plain numeric form. Component
 masks include `DD`, `DM`, `DMA`, `DJ`, `DQ`, `DW`, `DWA`, and `DY` with
-optional year width; a width above 4 shows four digits. The runtime
-accepts Gregorian years 1 through 9999. As in TAFC PB201214, a fractional
-day count is truncated toward zero (`OCONV(732.75, 'D')` is 01 JAN 1970),
-and a value that is not a number comes back unchanged with `STATUS()` 1.
+optional year width; a width above 4 shows four digits. As in TAFC
+PB201214, a fractional day count is truncated toward zero
+(`OCONV(732.75, 'D')` is 01 JAN 1970), blanks alone are day 0, and a
+value that is not a number comes back unchanged with `STATUS()` 1 (DWA
+gives it in upper case). Before year 1 the calendar runs on, proleptic
+Gregorian, and the year before Christ is written in five digits where
+TAFC reads four: `OCONV(-1000000, 'D4')` is `02 FEB 00771`, `D2` gives
+`02 FEB 771`, `D4/` `02/02/0077` and `DG` `-0771020`; DWA is `SUNDAY` for
+any day before 1968 (`tests/tafc/dates-before-year-1.b`).
 The time masks `MT` and `MTS` let hours pass 23 (`99999` is `27:46:39`),
-show a negative count's magnitude, give `00:00:00` for text and `''` for
-`''`; `MTH` uses a 12-hour clock (`OCONV(0, 'MTH')` is `12:00AM`).
+show a negative count's magnitude, give `00:00:00` for text, 0 for
+blanks and `''` for `''`; `MTH` uses a 12-hour clock (`OCONV(0, 'MTH')`
+is `12:00AM`). ICONV MT takes any byte but a digit, `A` or `P` as a
+separator, so `ICONV('1E3', 'MT')` is 1:03, and `A` or `P` as AM or PM
+(`tests/tafc/conversion-text.b`).
 
 OCONV's L and R codes are tests, as in TAFC PB201214
 (`tests/tafc/conversion-tests.b`), not FMT masks:
@@ -1341,8 +1349,9 @@ character outside ASCII shows as the bytes of the source encoding.
 `FMT` and `OCONV` accept the `MC` conversions of the guide's `OCONV`
 table. `MCA`, `MCN` and `MCB` keep only ASCII letters, digits, or both,
 and `MC/A`, `MC/N` and `MC/B` remove them. `MCL` and `MCU` change case,
-and `MCT` capitalises each word and lowers the rest, so `LONG STRING`
-becomes `Long String`. `MCC;s1;s2` replaces every `s1` with `s2`, using
+and `MCT` capitalises the first letter of each blank-separated word,
+wherever it is, and lowers the rest, so `LONG STRING` becomes `Long
+String` and `3rd street` `3Rd Street`. `MCC;s1;s2` replaces every `s1` with `s2`, using
 the character after `MCC` as the separator. `MCDX` (or `MCD`) writes a
 32-bit integer in hexadecimal and `MCXD` (or `MCX`) reads it back, so
 `OCONV('FB', 'MCXD')` returns `251`; they read what leads the text, so

@@ -77,6 +77,20 @@ Found by the new random differential tester and matched to TAFC PB201214
   PB201214 does: `EQS('', '-0')` is 1 and `GTS('', ' ')` is 1, as '0' sorts
   after a blank (TAFC-PROBES.md W7, `tests/tafc/element-comparisons.b`).
 
+- Conversions of text follow TAFC PB201214 (TAFC-PROBES.md W8,
+  `tests/tafc/conversion-text.b`): ICONV MT takes any byte but a digit, A
+  or P as a separator (`'1E3'` is 1:03) and A or P as AM or PM; MD, MR, ML
+  and FMT drop commas before the point of a number (`OCONV('1,234', 'MD2')`
+  is 12.34) and take blanks alone as 0 for MR and FMT, '' for MD, ML and
+  FMT L without a width; MCT capitalises a word's first letter wherever it
+  is (`3Rd`); date and time codes take blanks or a leading byte 0 as 0 and
+  DWA upper-cases text.
+
+- Dates before year 1 no longer stop the program: OCONV runs the proleptic
+  Gregorian calendar on and writes the year before Christ as TAFC PB201214
+  does (`OCONV(-1000000, 'D4')` is 02 FEB 00771,
+  `tests/tafc/dates-before-year-1.b`).
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential
