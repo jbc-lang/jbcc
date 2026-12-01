@@ -2025,8 +2025,10 @@ const char *jbc_array(const char *s, const char **indices, int count, const char
     int64_t index[3];
     for (int i = 0; i < count; ++i) {
         int64_t n = index_value(indices[i]);
-        /* TAFC appends at any negative position (tests/tafc/negative-array-index.b). */
-        if (n < -1) n = replacement ? -1 : 0;
+        /* TAFC appends at any negative position (tests/tafc/negative-array-index.b)
+           and reads '' at one, as at -1: X<3, -2> is '' (tests/tafc/
+           negative-positions.b). */
+        if (n < -1) n = -1;
         if (n == 0) {
             /* TAFC: a leading 0 reads '' and, assigned, prepends the value
                without a delimiter; a later 0 means the whole element
@@ -3272,7 +3274,9 @@ const char *jbc_mod(const char *left, const char *right, const char *operand_err
        zero one gives the dividend back as it is, an array included:
        MOD('a.b.c', 0) is a.b.c and MOD('-0', 0) is 0
        (tests/tafc/zero-divisors.b). */
-    if (!*right) return "0";
+    /* An array divided by '' goes element by element (TAFC PB201214,
+       tests/tafc/zero-divisors.b). */
+    if (!*right && !jbc_has_marks(left)) return "0";
     if (!jbc_has_marks(right) && parse_decimal(right, &b)) {
         limit_places(&b, jbc_precision < 0 ? 4 : jbc_precision);
         if (!b.sign) {
@@ -3280,8 +3284,10 @@ const char *jbc_mod(const char *left, const char *right, const char *operand_err
             return a.sign ? left : "0";
         }
     }
-    if (operand_error && (jbc_has_marks(left) || jbc_has_marks(right)))
+    if (jbc_has_marks(left) || jbc_has_marks(right))
         return array_arithmetic('R', 0, left, right, 0, 0, file, line, column);
+    /* Prime skips blanks around the dividend: REM(' 12  ', 5) is 2. */
+    if (jbc_emulation_prime) left = trim_blanks(left);
     /* Text that is not a number is 0 (TAFC PB201214, tests/tafc/mod-text.b:
        T24 code takes MOD(DATE[1,4], 4) of unset dates). */
     (void)operand_error, (void)file, (void)line, (void)column;
@@ -3435,6 +3441,11 @@ const char *jbc_abs(const char *value, const char *file, int line, int column)
     struct decimal n;
     const char *number = jbc_emulation_prime ? trim_blanks(value) : value;
     if (!*value) return "0";
+    /* A dynamic array less than 0, as a comparison reads it, is negated as
+       NEG negates it; another comes back as it is: ABS('-1':@FM:'2') is
+       1^0 and ABS('1':@FM:'-2') 1^-2 (TAFC PB201214, tests/tafc/abs-text.b). */
+    if (jbc_has_marks(value))
+        return jbc_compare(value, "0", jbc_precision) < 0 ? jbc_neg(value, file, line, column) : value;
     if (!parse_decimal(number, &n)) return text_absolute(value);
     const char *result = absolute_value(number, "ABS requires a numeric value", file, line, column);
     /* ABS keeps a floating-point number floating (tests/tafc/float-positions.b). */
@@ -8167,11 +8178,26 @@ static const char *float_result(long double value)
     return format_decimal(value);
 }
 
+/* A number rounded at the PRECISION, as TAFC PB201214 reads the operands of
+   SQRT, LN, EXP, the trigonometric functions and PWR: SQRT('0.00004') is 0
+   and PWR('2.00005', 2) 4.0004 under the default precision
+   (tests/tafc/math-operands.b). */
+static const char *at_precision(const char *text)
+{
+    struct decimal n;
+    /* A floating-point value is read whole: SQRT(SADD('x', '0.000001'))
+       is 0.001. */
+    if (is_floating(text) || !parse_decimal(text, &n)) return text;
+    limit_places(&n, jbc_precision < 0 ? 4 : jbc_precision);
+    return fmt_decimal(n, n.places);
+}
+
 static long double math_operand(const char *text)
 {
     struct decimal n;
-    text = trim_blanks(text);
-    return parse_decimal(text, &n) ? (long double)strtod(text, NULL) : 0;
+    const char *number = trim_blanks(text);
+    if (!parse_decimal(number, &n)) return 0;
+    return (long double)strtod(is_floating(text) ? number : at_precision(number), NULL);
 }
 
 const char *jbc_ln(const char *text, const char *file, int line, int column)
@@ -8198,8 +8224,8 @@ const char *jbc_pwr(const char *left, const char *right, const char *file, int l
 {
     /* Operands as the other arithmetic reads them: '' ** 2 is 0 and
        2 ** '' is 1 (tests/tafc/rare-operators.b). */
-    left = numeric_operand(left, file, line, column);
-    right = numeric_operand(right, file, line, column);
+    left = at_precision(numeric_operand(left, file, line, column));
+    right = at_precision(numeric_operand(right, file, line, column));
     struct decimal base, exponent;
     if (!parse_decimal(left, &base) || !parse_decimal(right, &exponent))
         numeric_error(file, line, column, "PWR requires numeric operands");
@@ -12148,7 +12174,7 @@ const char *jbc_ioctl(const char *handle, const char *command, jbc_variable *out
 static long double angle_operand(const char *s, const char *name, const char *file, int line, int column)
 {
     struct decimal n;
-    long double value = strtold(s, NULL);
+    long double value = strtold(at_precision(s), NULL);
     if (!parse_decimal(s, &n) || !isfinite(value)) {
         char message[64];
         snprintf(message, sizeof message, "%s requires a numeric operand", name);
@@ -12196,7 +12222,10 @@ const char *jbc_atan(const char *s, const char *file, int line, int column)
 static long double float_operand(const char *s, const char *name, const char *file, int line, int column)
 {
     (void)name, (void)file, (void)line, (void)column;
-    return math_operand(s);
+    /* Read as written, not at the PRECISION: FSUB(10, 0.00004) is 9.99996. */
+    struct decimal n;
+    s = trim_blanks(s);
+    return parse_decimal(s, &n) ? (long double)strtod(s, NULL) : 0;
 }
 
 /* The guide's FDIV and FMUL examples, 0.1428571429 and 14.48652932, both

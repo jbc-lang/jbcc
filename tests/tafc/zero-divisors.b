@@ -22,3 +22,6 @@ A = 7 ; B = '0' ; CRT 'e [' : A / B : ']'
 A = '7' ; B = '' ; CRT 'f [' : A / B : ']'
 A = 'x' ; B = 'x' ; CRT 'g [' : A / B : ']'
 A = '7' ; B = '0' ; CRT 'h [' : DIV(A, B) : ']'
+* Blanks around a dividend are skipped, but a zero divisor keeps them; an
+* array divided by '' goes element by element.
+CRT 'k [' : REM(' 12  ', 5) : '] [' : MOD(' 12 ', 5) : '] [' : MOD('12 ', 5) : '] [' : REM(' 7', 0) : '] [' : OCONV(MOD('b':@VM:'a', ''), 'MCP') : '] [' : OCONV(REM('1':@SM:'2':@VM:'3', ''), 'MCP') : ']'

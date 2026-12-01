@@ -115,6 +115,15 @@ Found by the new random differential tester and matched to TAFC PB201214
   and, but for +, 0 to MD and MR; a date past 64 bits comes back as it is
   instead of stopping the program.
 
+- From the work list's closing fuzz seeds (TAFC-PROBES.md, closing check):
+  SQRT, LN, EXP, the trigonometric functions and PWR read their operands at
+  the PRECISION (`SQRT('0.00004')` is 0 under the default precision,
+  `tests/tafc/math-operands.b`); reading a position below -1 gives ''
+  (`tests/tafc/negative-positions.b`); ABS of a dynamic array less than 0
+  negates it as NEG does, and leaves another as it is; MOD and REM skip
+  blanks around the dividend and take an array divided by '' element by
+  element.
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential

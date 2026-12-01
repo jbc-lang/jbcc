@@ -41,3 +41,8 @@ V = ' -x' ; CRT '13 [' : ABSS(V) : '] [' : ABS(V) : ']'
 V = 'é' ; CRT '14 [' : ABSS(V) : '] [' : ABS(V) : ']'
 V = '@' ; CRT '16 [' : ABSS(V) : '] [' : ABS(V) : ']'
 CRT 'p [' : ABS('/x') : '] [' : ABS('!x') : '] [' : ABS(':x') : '] [' : ABS(';x') : '] [' : ABS('(1)') : '] [' : ABS('0x') : '] [' : ABS('Ax') : ']'
+* A dynamic array is multiplied by 1, as NEG multiplies it by -1.
+CRT 'arr [' : OCONV(ABS('-1':@FM:'-2'), 'MCP') : '] [' : OCONV(ABS('"':@FM:'x'), 'MCP') : '] [' : OCONV(ABS('-1':@VM:'a'), 'MCP') : '] [' : OCONV(NEG('-1':@FM:'2'), 'MCP') : '] [' : OCONV(INT('1.5':@FM:'2.5'), 'MCP') : ']'
+CRT '1 [' : OCONV(ABS(1:@VM:2), 'MCP') : '] [' : OCONV(ABS('-1':@VM:'-2'), 'MCP') : '] [' : OCONV(ABS(1:@FM:2), 'MCP') : '] [' : OCONV(ABS('-1':@FM:'-2'), 'MCP') : '] [' : OCONV(ABS(-1:@SM:-2), 'MCP') : ']'
+CRT '2 [' : OCONV((1:@VM:2) * 1, 'MCP') : '] [' : OCONV((1:@FM:2) * 1, 'MCP') : '] [' : OCONV(NEG(1:@VM:2), 'MCP') : '] [' : OCONV(NEG(1:@FM:2), 'MCP') : '] [' : OCONV(-(1:@FM:2), 'MCP') : ']'
+A = '-1':@FM:'-2' ; B = '-1':@VM:'-2' ; CRT '3 [' : OCONV(ABS(A), 'MCP') : '] [' : OCONV(ABS(B), 'MCP') : '] [' : OCONV(ABS('-1':@FM:'2'), 'MCP') : '] [' : OCONV(ABS('1':@FM:'-2'), 'MCP') : ']'
