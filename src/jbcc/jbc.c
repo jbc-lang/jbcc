@@ -1,43 +1,22 @@
-#if defined(JBC_SEQUENTIAL) && defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE 1
-#endif
-#if (defined(JBC_SEQUENTIAL) || defined(JBC_SAVED_LISTS) || defined(JBC_REPORT) || defined(JBC_TERMINAL) || defined(JBC_HUSH) || defined(JBC_SLEEP) || defined(JBC_EXECUTE) || defined(JBC_PUTENV) || defined(JBC_HOST_INFO) || defined(JBC_REGEXP) || defined(JBC_XML) || defined(JBC_SESSION) || defined(JBC_TIMESTAMP)) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 /* jbcc runtime for straight-line programs. Values are immutable strings. */
-#include <errno.h>
-#include <float.h>
-#include <limits.h>
-#include <math.h>
-#include <inttypes.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-#if defined(JBC_SESSION) && !defined(__wasi__)
-#include <sys/utsname.h>
-#endif
-#ifdef __wasi__
-#include <wasi/api.h>
-#endif
-#if defined(JBC_XML) && !defined(__wasi__)
-#include <dlfcn.h>
-#endif
+#include "jbc.h"
 
-struct jbc_buffer {
-    struct jbc_buffer *next;
-    size_t length; /* SIZE_MAX unless the text holds byte 0 (NUL-BYTES.md) */
-    char text[];
-};
+/* Private names the generated code uses, exported with the jbc_ prefix
+   that jbc.h declares them by; undefined at the end. */
+#define numeric_error jbc_numeric_error
+#define assign_value jbc_assign_value
+#define file_result jbc_file_result
+#define file_succeeded jbc_file_succeeded
+#define change_substrings jbc_change_substrings
+#define buffers jbc_buffers
+#define select_lists jbc_select_lists
+#define seq_depth jbc_seq_depth
 
-static struct jbc_buffer *buffers;
-static const char *jbc_command_line = "";
+struct jbc_buffer *buffers;
+const char *jbc_command_line = "";
 static int command_argc, next_argument = 1;
 static char **command_argv;
-static const char *jbc_input_prompt = "?";
+const char *jbc_input_prompt = "?";
 /* INPUTNULL: the character that INPUT @ reads as an empty answer. */
 static char input_null_char;
 
@@ -59,7 +38,7 @@ static const char *input_null_value(const char *value, const char *cursor)
 #endif
 /* 1 under prime emulation (the default, as in T24), 0 under jbase. The
    generated main clears it for --emulation jbase. */
-static int jbc_emulation_prime = 1;
+int jbc_emulation_prime = 1;
 
 struct input_chunk {
     struct input_chunk *next;
@@ -70,14 +49,6 @@ struct input_chunk {
 static struct input_chunk *input_data;
 static struct input_chunk **input_data_tail = &input_data;
 
-#ifdef JBC_CALLONEXIT
-static void jbc_run_exit_callbacks(void);
-#else
-#define jbc_run_exit_callbacks() ((void)0)
-#endif
-
-#define jbc_terminate(status) do { jbc_run_exit_callbacks(); exit(status); } while (0)
-
 static void fail(const char *message)
 {
     fprintf(stderr, "jbcc runtime: %s\n", message);
@@ -86,6 +57,9 @@ static void fail(const char *message)
 
 /* Buffers allocated so far, and when jbc_collect last ran. */
 static size_t allocated_buffers, collected_at;
+/* Set when a sequential file opens: freeing a buffer can then close it,
+   so collections run at once (jbc_collect). */
+static int sequential_opened;
 
 static char *allocate(size_t length)
 {
@@ -370,7 +344,7 @@ const char *jbc_num(const char *value)
 }
 
 /* -1 preserves jbcc's default formatting until a PRECISION statement runs. */
-static int jbc_precision = -1;
+int jbc_precision = -1;
 
 /* Round a decimal half away from zero to precision places, as TAFC reads a
    number at the current precision (TAFC-CROSSCHECK.md, "TAFC's number
@@ -471,7 +445,7 @@ int jbc_compare(const char *left, const char *right, int precision)
     return compare_decimals(a, b, precision);
 }
 
-static void numeric_error(const char *file, int line, int column, const char *message)
+void numeric_error(const char *file, int line, int column, const char *message)
 {
     fprintf(stderr, "%s:%d:%d: %s\n", file, line, column, message);
     jbc_terminate(EXIT_FAILURE);
@@ -548,9 +522,9 @@ const char *jbc_sentence(const char *position, const char *file, int line, int c
 #include <fcntl.h>
 #include <unistd.h>
 
-static int jbc_hushed;
+int jbc_hushed;
 
-static void jbc_hush(const char *value, const char *file, int line, int column)
+void jbc_hush(const char *value, const char *file, int line, int column)
 {
     static int saved_out, saved_err;
     int enabled = !jbc_hushed;
@@ -1253,13 +1227,6 @@ int jbc_for_test(const char *value, const char *limit, const char *step,
     return n.sign < 0 ? cmp >= 0 : cmp <= 0;
 }
 
-/* Cursor state belongs to the variable, including when passed by reference. */
-typedef struct {
-    const char *value;
-    size_t remove_offset;
-    int array_list;
-} jbc_variable;
-
 /* A matrix element by its matrix_index offset: in a unit test, SIZE_MAX
    names none, and a spare that reads as '' stands for it. */
 jbc_variable *jbc_element(jbc_variable *base, size_t index)
@@ -1285,23 +1252,16 @@ int jbc_callj(const char *class_name, const char *method, const char *argument,
     return 0;
 }
 
-static jbc_variable select_lists[12];
+jbc_variable select_lists[12];
 /* SELECT TO 11 and the like: TAFC PB201214 compiles a list number past 10
    and cannot change the constant, so the list goes nowhere. */
 jbc_variable jbc_constant_list;
-static jbc_variable jbc_record_id = {"", 0, 0};
-static jbc_variable jbc_record = {"", 0, 0};
-static jbc_variable jbc_filename = {"", 0, 0};
-static jbc_variable jbc_company_no = {"", 0, 0};
+jbc_variable jbc_record_id = {"", 0, 0};
+jbc_variable jbc_record = {"", 0, 0};
+jbc_variable jbc_filename = {"", 0, 0};
+jbc_variable jbc_company_no = {"", 0, 0};
 
-typedef struct {
-    jbc_variable *values;
-    const int *bounds;
-    int rank;
-    size_t count;
-} jbc_matrix;
-
-static void assign_value(jbc_variable *slot, const char *value)
+void assign_value(jbc_variable *slot, const char *value)
 {
     slot->value = value;
     slot->remove_offset = 0;
@@ -1356,26 +1316,10 @@ const char *jbc_getcwd(jbc_variable *target)
 }
 #endif
 
-/* Live matrix and COMMON slots can hold values allocated inside a loop. */
-struct jbc_slots {
-    struct jbc_slots *next;
-    const char *name;
-    size_t count;
-    int rank;
-    int *bounds;
-    jbc_variable values[];
-};
-
 static struct jbc_slots *storages;
 
 /* The elements of all storages, which pace collections (jbc_collect). */
 static size_t storage_elements;
-
-#ifdef JBC_COMMON_SIZES
-/* Generated beside the routines: the most members any unit of the program
-   declares for the named COMMON block, or 0. */
-static size_t jbc_common_size(const char *name);
-#endif
 
 static struct jbc_slots *storage(size_t count, const char *name)
 {
@@ -1812,9 +1756,7 @@ void jbc_collect(struct jbc_buffer *mark, const char ***live)
        the values once, so that its cost per buffer stays constant; a few
        elements are scanned at once. Freeing a buffer can close a
        sequential file, so those programs collect at once. */
-#ifndef JBC_SEQUENTIAL
-    if (allocated_buffers - collected_at < storage_elements / 8) return;
-#endif
+    if (!sequential_opened && allocated_buffers - collected_at < storage_elements / 8) return;
     collected_at = allocated_buffers;
     struct value_set set = {NULL, 0};
     if (storage_elements >= 256) set = storage_values(live);
@@ -2096,9 +2038,6 @@ static const char *size_value(uintmax_t n)
 }
 
 #ifdef JBC_CALLONEXIT
-typedef void (*jbc_exit_callback)(jbc_variable *argument);
-static jbc_exit_callback jbc_find_exit_callback(const char *name, size_t length);
-
 struct exit_registration {
     struct exit_registration *next;
     jbc_exit_callback callback;
@@ -2133,7 +2072,7 @@ const char *jbc_callonexit(const char *request)
     return "0";
 }
 
-static void jbc_run_exit_callbacks(void)
+void jbc_run_exit_callbacks(void)
 {
     if (running_exit_callbacks) return;
     running_exit_callbacks = 1;
@@ -2372,7 +2311,6 @@ const char *jbc_inmat(int rank, const int *bounds)
     return out;
 }
 
-enum { JBC_LOCKED = -2 };
 
 static int last_file_status;
 static size_t blocked_record_locks;
@@ -2414,7 +2352,7 @@ static const char *assigned_system_key(const char *key)
 }
 #endif
 
-static int file_result(int status)
+int file_result(int status)
 {
     last_file_status = status;
     return status;
@@ -2467,7 +2405,7 @@ void jbc_check_file(const char *variable, const char *message, const char *file,
     if (last_file_status == -1) jbc_file_failed(variable, message, file, line, column);
 }
 
-static int file_succeeded(int status)
+int file_succeeded(int status)
 {
     return file_result(status) == 0;
 }
@@ -3400,7 +3338,7 @@ static const char *hex_bytes(const char *text)
 }
 
 static int byte_class(unsigned char c, char kind);
-static const char *change_substrings(const char *text, const char *search, const char *replacement,
+const char *change_substrings(const char *text, const char *search, const char *replacement,
                                      int64_t limit, int64_t first);
 
 /* MCP{c}: the guide's table says MCP turns every non-printable byte into
@@ -5557,7 +5495,7 @@ static size_t occurrences(const char *s, const char *separator)
     return count_bytes(s, jbc_size(s), separator, jbc_size(separator), 0);
 }
 
-static const char *change_substrings(const char *text, const char *search, const char *replacement,
+const char *change_substrings(const char *text, const char *search, const char *replacement,
                                      int64_t limit, int64_t first)
 {
     size_t width = jbc_size(search), length = jbc_size(text);
@@ -8907,7 +8845,6 @@ const char *jbc_cursor(const char *col, const char *row, const char *file, int l
 #include <unistd.h>
 
 
-#define JBC_SCREEN (-1)
 struct report_banner {
     char *text;
     const char *file;
@@ -8923,7 +8860,7 @@ struct report {
 };
 
 static struct report screen, printers[128];
-static int jbc_print_channel = JBC_SCREEN;
+int jbc_print_channel = JBC_SCREEN;
 
 static int printer_number(const char *unit, const char *file, int line, int column)
 {
@@ -8988,7 +8925,6 @@ static struct report *open_report(int channel, const char *file, int line, int c
     return r;
 }
 
-enum printer_mode { JBC_PRINTER_ON, JBC_PRINTER_OFF, JBC_PRINTER_CLOSE, JBC_PRINTER_RESET };
 
 static int report_footer(struct report *r);
 
@@ -9284,10 +9220,6 @@ void jbc_output(int channel, const char *text, const char *file, int line, int c
     }
     if (ferror(r->out)) numeric_error(file, line, column, "report write failed");
 }
-#else
-#define JBC_SCREEN (-1)
-#define jbc_print_channel JBC_SCREEN
-#define jbc_output(channel, text, file, line, column) ((void)(channel), (void)fwrite((text), 1, jbc_size(text), stdout))
 #endif
 
 /* OUT writes one byte, the integer part of its argument modulo 256, with
@@ -9335,7 +9267,6 @@ void jbc_out(const char *value, const char *file, int line, int column)
 #include <unistd.h>
 
 enum sequential_buffering { SEQ_PRISTINE, SEQ_USED, SEQ_UNBUFFERED };
-enum sequential_access { SEQ_READ_WRITE, SEQ_READ_ONLY, SEQ_WRITE_ONLY };
 
 /* The immutable token is shared by scalar aliases. Only its address identifies
    the handle. A pending handle remembers a missing file until the first write. */
@@ -9348,7 +9279,7 @@ struct sequential_file {
     unsigned depth;
 };
 static struct sequential_file *sequential_files;
-static unsigned seq_depth;
+unsigned seq_depth;
 
 /* Whether this process already has the file behind fd open as a sequential
    file. Its own lock then does not block it: TAFC PB201214 lets a program
@@ -9498,6 +9429,7 @@ int jbc_openseq(const char *path, const char *name, int existing, int append,
     file->buffering = SEQ_PRISTINE;
     file->next = sequential_files;
     sequential_files = file;
+    sequential_opened = 1;
     assign_value(out, file->token);
     return file_result(status);
 }
@@ -10328,12 +10260,6 @@ const char *jbc_crypt(const char *value, const char *key, const char *method, in
    does is inferred from how the tests use it. A UTF argument is a scalar
    by reference, or a whole matrix (scalar NULL); by_value marks an
    expression, whose temporary the call copies before keeping it. */
-typedef struct {
-    jbc_variable *scalar;
-    jbc_matrix matrix;
-    int by_value;
-} jbc_utf_argument;
-
 #ifdef JBC_UTF
 #include <setjmp.h>
 
@@ -10341,8 +10267,8 @@ typedef struct {
    parameters and returns 1, or 0 when no routine of the program has that
    name, or -1 when the parameters do not fit its arguments. Missing
    trailing parameters are passed empty (inferred). */
-static int jbc_utf_call_target(const char *name, int count, const jbc_utf_argument *params,
-                               const char **result);
+int jbc_utf_call_target(const char *name, int count, const jbc_utf_argument *params,
+                        const char **result);
 
 /* A stub for a routine the target calls (UTF.addStub). Each
    addStubParam describes the next parameter: the value the call must
@@ -10668,8 +10594,8 @@ static int utf_stub_matches(const struct utf_stub *stub, int count, const jbc_ut
     return 1;
 }
 
-static int jbc_utf_call_target(const char *name, int count, const jbc_utf_argument *params,
-                               const char **result);
+int jbc_utf_call_target(const char *name, int count, const jbc_utf_argument *params,
+                        const char **result);
 
 static void utf_write(const char *file, const char *key, const char *value);
 
@@ -10718,7 +10644,7 @@ static int utf_conditions_hold(const struct utf_stub *stub)
 static int utf_data_access(const char *name, int count, jbc_utf_argument *args,
                            const char **result);
 static int utf_tf_list(const char *name, int count, jbc_utf_argument *args, const char **result);
-static const char *jbc_utf_routine_name(const char *method);
+const char *jbc_utf_routine_name(const char *method);
 
 /* How much a stub constrains its call: the parameters it expects a value
    or a matcher for, and its conditions. Among the stubs that match, the
@@ -10964,7 +10890,7 @@ static const char *utf_read(const char *file, const char *key, jbc_variable *int
     return value;
 }
 
-static const char *jbc_utf_table_file(const char *table);
+const char *jbc_utf_table_file(const char *table);
 
 /* The T24 data-access routines over the test's records, for a call that
    no stub answers: F.READ and the like, and a component table's
@@ -12787,3 +12713,12 @@ const char *jbc_cache_set_option(const char *name, const char *option, const cha
     return "";
 }
 #endif
+
+#undef numeric_error
+#undef assign_value
+#undef file_result
+#undef file_succeeded
+#undef change_substrings
+#undef buffers
+#undef select_lists
+#undef seq_depth

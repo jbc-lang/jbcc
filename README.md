@@ -3092,11 +3092,10 @@ errors. Different argument counts for one target produce a
 each call against its target's actual parameter list.
 For indirect calls and exit callbacks it checks the dispatch code using the
 current unit. Native tests exercise lookup across multiple linked units.
-With Clang the runtime is compiled once per set of feature macros, into an
-object and a precompiled header in `.cache/corpus-runtime`
+The runtime is compiled once, with every feature, in `.cache/corpus-runtime`
 (`tools/runtime_object.py`, as the native tests and `run_tuts.py` use it),
-so each unit's check parses only its own code under the same flags; this
-roughly halves a scan. `--no-runtime-object` checks every unit with the
+and each unit's check parses only its own code after the runtime's header
+(`src/jbcc/jbc.h`), precompiled with Clang; this roughly halves a scan. `--no-runtime-object` checks every unit with the
 whole runtime in its C, as before.
 Additional include directories can be supplied with `-I`.
 Legacy T24 sources include `JBC.h`, `jportB.h` and `jimiB.h` from the
@@ -3580,11 +3579,13 @@ just test-parallel
 just test-parallel 4 -k executable_mode
 ```
 
-With Clang as `cc`, native tests share one compiled object for the default
-runtime, including across pytest-xdist workers. Feature-specific runtime
-builds and compiler driver tests use embedded C. Other C compilers use
-embedded C for every native build. Pass `--embedded-runtime` to compare
-both modes.
+Native tests share the runtime compiled once with every feature, and
+once more for unit tests (`JBC_UTF`), across pytest-xdist workers: each
+test compiles only its program after the runtime's header
+(`src/jbcc/jbc.h`), precompiled with Clang, and links the object
+(`tools/runtime_object.py`). Compiler driver tests use embedded C. Pass
+`--embedded-runtime` to compile the runtime into every native build, as
+`jbcc --exe` does.
 
 Use a full run after changing the compiler, C runtime, or fixtures.
 The tests exercise these files through subprocesses, so Python

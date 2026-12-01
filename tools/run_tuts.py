@@ -159,7 +159,7 @@ CACHE_SIZE = 3000
 synthesized = None
 disk_cache = None  # (directory, version) of the translated units on disk
 insert_files = {}  # FILE.CONTROL by filecontrol, from the I_F inserts
-runtime_objects = None  # runtime_object.RuntimeObjects, when cc is Clang
+runtime_objects = None  # runtime_object.RuntimeObjects
 unit_objects = None  # the directory of the routines' objects (routine_objects)
 C_FLAGS = ["-std=c99", "-w"]
 # A test's body is one C function, with a slot for each temporary, and
@@ -705,7 +705,7 @@ def routine_objects(linked, directory):
     if missing:
         # The header, precompiled when runtime_object could (its PCH).
         pch = directory / runtime_object.PCH
-        prefix = (
+        prefix = ["-I", str(runtime_object.SOURCE_DIRECTORY)] + (
             ["-include-pch", str(pch)]
             if pch.exists()
             else ["-include", str(directory / runtime_object.HEADER)]
@@ -1030,7 +1030,7 @@ def main():
         if path.is_file()
     }
     runtime_directory = objects_directory = None
-    if not options.no_runtime_object and runtime_object.clang_available():
+    if not options.no_runtime_object:
         runtime_directory = (
             Path(__file__).resolve().parents[1] / ".cache/tut-runtime"
         )

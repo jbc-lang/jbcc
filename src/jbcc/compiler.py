@@ -3134,7 +3134,7 @@ class Compiler:
             value = self.temporary(f"jbc_array({value}, {indices}, NULL)")
         if change:
             value = self.temporary(
-                f"change_substrings({value}, {search}, {replacements}, -1, 1)"
+                f"jbc_change_substrings({value}, {search}, {replacements}, -1, 1)"
             )
         else:
             value = self.temporary(
@@ -3144,7 +3144,7 @@ class Compiler:
             value = self.temporary(
                 f"jbc_array({slot}.value, {indices}, {value})"
             )
-        self.emit(f"assign_value(&{slot}, {value});")
+        self.emit(f"jbc_assign_value(&{slot}, {value});")
         if scalar:
             self.assigned.add(target.word)
 
@@ -3324,7 +3324,7 @@ class Compiler:
             self.advance()
             delimiter = self.expression()
         self.emit(
-            f"assign_value(&{slot}, jbc_groupstore(jbc_read(&{slot}, "
+            f"jbc_assign_value(&{slot}, jbc_groupstore(jbc_read(&{slot}, "
             f"{c_string(target.word)}, {self.location(target)}), {value}, {start}, "
             f"{replace}, {delimiter}, {self.location(opening)}));"
         )
@@ -3508,9 +3508,9 @@ class Compiler:
         if self.word == 'LOCKED':
             self.advance()
             self.emit("case JBC_LOCKED: {")
-            self.emit("    file_result(JBC_LOCKED);")
+            self.emit("    jbc_file_result(JBC_LOCKED);")
             if setting != "NULL":
-                self.emit(f'    assign_value({setting}, "-2");')
+                self.emit(f'    jbc_assign_value({setting}, "-2");')
             self.clause(opening)
             self.emit("    break;")
             self.emit("}")
@@ -3641,7 +3641,7 @@ class Compiler:
                     or self.word in stops
                     or self.word in clauses
                 ):
-                    outputs[clause] = "&select_lists[0]"
+                    outputs[clause] = "&jbc_select_lists[0]"
                     continue
                 if self.current.kind in ('number', 'string'):
                     outputs[clause] = self.value_argument(self.primary())
@@ -4069,7 +4069,7 @@ class Compiler:
             self.depth += 1
         elif opening.word == 'OSREAD':
             self.emit(
-                f'if ({status} > 128) numeric_error({self.location(opening)}, "OSREAD failed");'
+                f'if ({status} > 128) jbc_numeric_error({self.location(opening)}, "OSREAD failed");'
             )
         elif opening.word in RECORD_READS or opening.word in SEQUENTIAL_CHECKED:
             arguments = self.file_failure_arguments(opening)
@@ -4099,7 +4099,7 @@ class Compiler:
                 self.depth += 1
             elif not sequential_open:
                 self.emit(
-                    f'if ({status} == JBC_LOCKED) numeric_error({self.location(opening)}, '
+                    f'if ({status} == JBC_LOCKED) jbc_numeric_error({self.location(opening)}, '
                     f'"{opening.word} cannot wait for a simulated foreign lock");'
                 )
         if opening.word in (
@@ -4119,7 +4119,7 @@ class Compiler:
 
     def select_list(self, keyword, *, quoted_number=False):
         if self.word != keyword:
-            return "&select_lists[0]"
+            return "&jbc_select_lists[0]"
         self.advance()
         return self.list_operand(
             assigning=keyword == 'TO', quoted_number=quoted_number
@@ -4145,7 +4145,7 @@ class Compiler:
                     f"select list number must be between 0 and {maximum}"
                 )
             self.advance()
-            return f"&select_lists[{number}]"
+            return f"&jbc_select_lists[{number}]"
         target = self.identifier()
         slot = self.variable_slot(target)
         if assigning:
@@ -4155,7 +4155,7 @@ class Compiler:
     def clearselect_statement(self):
         opening = self.current
         self.advance()
-        slot = "&select_lists[0]"
+        slot = "&jbc_select_lists[0]"
         if self.word == 'ALL' and self.following.word in OUTPUT_END | {''}:
             # CLEARSELECT ALL clears every numbered list (TAFC PB201214,
             # tests/tafc/select-lists.b).
@@ -4245,7 +4245,7 @@ class Compiler:
             self.file_error_arm(opening, call, setting)
         elif setting == 'NULL':
             self.emit(
-                f'if (!{call}) numeric_error({self.location(opening)}, "SELECT requires an open default file");'
+                f'if (!{call}) jbc_numeric_error({self.location(opening)}, "SELECT requires an open default file");'
             )
         else:
             self.emit(f"{call};")
@@ -4291,7 +4291,7 @@ class Compiler:
                 self.emit("}")
                 return
             self.emit(
-                f'if (!{call}) numeric_error({self.location(target)}, "CLOSE requires an open record file");'
+                f'if (!{call}) jbc_numeric_error({self.location(target)}, "CLOSE requires an open record file");'
             )
             if self.word != ',':
                 return
@@ -4624,7 +4624,7 @@ class Compiler:
         self.for_candidates.append(candidate)
         self.emit(
             f"{candidate} = jbc_for_start({initial}); "
-            f"if (!jbc_emulation_prime) assign_value(&{symbol}, {candidate});"
+            f"if (!jbc_emulation_prime) jbc_assign_value(&{symbol}, {candidate});"
         )
         was_assigned = counter.word in self.assigned
         self.assigned.add(counter.word)
@@ -4648,7 +4648,7 @@ class Compiler:
             f"{limit}, {step}, {location})) break;"
         )
         self.emit(
-            f"if (jbc_emulation_prime) assign_value(&{symbol}, {candidate});"
+            f"if (jbc_emulation_prime) jbc_assign_value(&{symbol}, {candidate});"
         )
         before = (
             self.assigned.copy()
@@ -4675,7 +4675,7 @@ class Compiler:
         self.end_loop_body()
         if self.for_stack[-1] in self.saved_steps:
             self.emit(
-                f'if (!{step}) numeric_error({self.location(terminator)}, '
+                f'if (!{step}) jbc_numeric_error({self.location(terminator)}, '
                 '"NEXT requires the STEP expression from the FOR header");'
             )
         if step_tokens is not None:
@@ -4686,7 +4686,7 @@ class Compiler:
         increment = self.arithmetic(opening, value, step, '+')
         self.emit(
             f"{candidate} = {increment}; "
-            f"if (!jbc_emulation_prime) assign_value(&{symbol}, {candidate});"
+            f"if (!jbc_emulation_prime) jbc_assign_value(&{symbol}, {candidate});"
         )
         self.for_stack.pop()
         self.end_loop()
@@ -5097,7 +5097,7 @@ class Compiler:
         reason = c_string(
             f"C function '{target.word}' requires the jBASE C runtime"
         )
-        return f"(numeric_error({self.location(target)}, {reason}), (const char *)NULL)"
+        return f"(jbc_numeric_error({self.location(target)}, {reason}), (const char *)NULL)"
 
     def runtime_c_function_call(self, target, count):
         self.expect('(')
@@ -5494,7 +5494,7 @@ class Compiler:
         matrix = self.matrices[token.word]
         if matrix.shape is None:
             self.emit(
-                f'if (!{matrix.rank}) numeric_error({self.location(token)}, '
+                f'if (!{matrix.rank}) jbc_numeric_error({self.location(token)}, '
                 '"MAT parameter requires a matrix argument or DIM");'
             )
         elif None in matrix.shape:
@@ -5515,7 +5515,7 @@ class Compiler:
                 )
                 self.emit("#endif")
             self.emit(
-                f'if (!frame->{matrix.field}) numeric_error({self.location(token)}, '
+                f'if (!frame->{matrix.field}) jbc_numeric_error({self.location(token)}, '
                 f'"{kind} matrix declaration has not executed");'
             )
         return matrix
@@ -5551,7 +5551,7 @@ class Compiler:
             f"jbc_matbuild({matrix.base}, {matrix.rank}, {matrix.limits}, "
             f"{start}, {end}, {delimiter}, {c_string(source.word)}, {self.location(opening)})"
         )
-        self.emit(f"assign_value(&{dest}, {result});")
+        self.emit(f"jbc_assign_value(&{dest}, {result});")
         if target.word not in self.matrices:
             self.assigned.add(target.word)
 
@@ -5607,12 +5607,12 @@ class Compiler:
         self.expect(')')
         if matrix.shape is None:
             self.emit(
-                f'if ({rank} < {len(subscripts)}) numeric_error({self.location(token)}, '
+                f'if ({rank} < {len(subscripts)}) jbc_numeric_error({self.location(token)}, '
                 '"wrong number of MAT parameter subscripts");'
             )
         elif matrix.common_block is not None:
             self.emit(
-                f'if ({rank} != {len(subscripts)}) numeric_error({self.location(token)}, '
+                f'if ({rank} != {len(subscripts)}) jbc_numeric_error({self.location(token)}, '
                 '"COMMON matrix subscript count is unsupported");'
             )
         elif len(subscripts) > rank:
@@ -5656,12 +5656,12 @@ class Compiler:
         )
         scalar = target.word not in self.matrices
         if self.word in ('THEN', 'ELSE'):
-            self.emit(f"if ({value}) assign_value(&{slot}, {value});")
+            self.emit(f"if ({value}) jbc_assign_value(&{slot}, {value});")
             if scalar:
                 self.assignment_facts[value, True] = {target.word}
 
             def assign_empty():
-                self.emit(f'assign_value(&{slot}, "");')
+                self.emit(f'jbc_assign_value(&{slot}, "");')
                 if scalar:
                     self.assigned.add(target.word)
 
@@ -5669,7 +5669,7 @@ class Compiler:
                 opening, value, value, default_else=assign_empty
             )
         else:
-            self.emit(f'assign_value(&{slot}, {value} ? {value} : "");')
+            self.emit(f'jbc_assign_value(&{slot}, {value} ? {value} : "");')
             if scalar:
                 self.assigned.add(target.word)
 
@@ -5683,7 +5683,7 @@ class Compiler:
             self.unassigned_read(target, f"unassigned variable '{target.word}'")
         old = self.checked_read(slot, target)
         value = self.arithmetic(operator, old, '"1"', operator.word[0])
-        self.emit(f"assign_value(&{slot}, {value});")
+        self.emit(f"jbc_assign_value(&{slot}, {value});")
         if scalar:
             self.assigned.add(target.word)
         return old if postfix else value
@@ -5785,7 +5785,7 @@ class Compiler:
                 target = self.local_label()
                 if not self.routine:
                     self.emit(
-                        f'if (!entry) numeric_error({self.location(opening)}, '
+                        f'if (!entry) jbc_numeric_error({self.location(opening)}, '
                         '"RETURN TO without an outstanding GOSUB");'
                     )
                 self.return_targets[target.word] = target
@@ -5832,7 +5832,7 @@ class Compiler:
             opening = self.current
             self.advance()
             self.emit(
-                f'numeric_error({self.location(opening)}, "DEBUG requires a jBC debugger");'
+                f'jbc_numeric_error({self.location(opening)}, "DEBUG requires a jBC debugger");'
             )
         elif (
             self.word == 'CALLJ'
@@ -5888,7 +5888,9 @@ class Compiler:
             )
             call = f"jbc_release_lock({handle}, {key})"
             if self.word == 'ON':
-                self.file_error_arm(opening, f"file_succeeded({call})", "NULL")
+                self.file_error_arm(
+                    opening, f"jbc_file_succeeded({call})", "NULL"
+                )
             else:
                 self.emit(f"{call};")
         elif (
@@ -6237,7 +6239,7 @@ class Compiler:
             slot = self.variable_slot(target)
             if target.word not in self.matrices:
                 self.assigned.add(target.word)
-            self.emit(f"assign_value(&{slot}, jbc_collectdata());")
+            self.emit(f"jbc_assign_value(&{slot}, jbc_collectdata());")
         elif self.statement_word('RTNDATA'):
             # For the RTNDATA clause of the EXECUTE that ran this program.
             self.advance()
@@ -6388,7 +6390,7 @@ class Compiler:
             )
             self.advance()
             self.expect('=')
-            self.emit(f"assign_value(&{slot}, {self.expression()});")
+            self.emit(f"jbc_assign_value(&{slot}, {self.expression()});")
         elif self.word == '@' and self.following.word == 'USER.ROOT':
             target = self.current
             self.uses_session = True
@@ -6505,7 +6507,7 @@ class Compiler:
                 )
             if indices:
                 value = self.temporary(f"jbc_array({base}, {indices}, {value})")
-            self.emit(f"assign_value(&{var}, {value});")
+            self.emit(f"jbc_assign_value(&{var}, {value});")
             if not matrix:
                 self.assigned.add(start.word)
                 if (
@@ -6752,7 +6754,7 @@ class Compiler:
                 ]
             )
             lines.extend(
-                f'    assign_value(&{var}, "0");' for var in local_scalars
+                f'    jbc_assign_value(&{var}, "0");' for var in local_scalars
             )
             for field in self.local_arrays:
                 lines.append(
@@ -6770,7 +6772,7 @@ class Compiler:
             or self.has_goto
             or (self.return_targets and self.gosub_sites)
         ):
-            lines.append("    struct jbc_buffer *entry_mark = buffers;")
+            lines.append("    struct jbc_buffer *entry_mark = jbc_buffers;")
             for step in [*self.saved_steps.values(), *self.for_candidates]:
                 lines.append(f"    const char *{step} = NULL;")
             roots = ["&" + var + ".value" for var in self.names.values()]
@@ -6868,7 +6870,7 @@ class Compiler:
         )
         if seq_scope:
             lines.extend(
-                ["#ifdef JBC_SEQUENTIAL", "    ++seq_depth;", "#endif"]
+                ["#ifdef JBC_SEQUENTIAL", "    ++jbc_seq_depth;", "#endif"]
             )
         lines.append(f"    body_{u}(&frame, 0);")
         if self.opens_local_files:
@@ -7056,7 +7058,7 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
     if not any(unit.uses_utf for unit in units):
         return ""
     lines = [
-        "static const char *jbc_utf_table_file(const char *table)",
+        "const char *jbc_utf_table_file(const char *table)",
         "{",
         "    (void)table;",
         *(
@@ -7065,7 +7067,7 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
         ),
         "    return NULL;",
         "}",
-        "static const char *jbc_utf_routine_name(const char *method)",
+        "const char *jbc_utf_routine_name(const char *method)",
         "{",
         "    (void)method;",
         *(
@@ -7074,8 +7076,8 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
         ),
         "    return NULL;",
         "}",
-        "static int jbc_utf_call_target(const char *name, int count, const jbc_utf_argument *params,",
-        "                               const char **result)",
+        "int jbc_utf_call_target(const char *name, int count, const jbc_utf_argument *params,",
+        "                        const char **result)",
         "{",
         "    (void)name;",
         "    (void)count;",
@@ -7152,11 +7154,10 @@ def render_utf_targets(units, aliases=None, tables=None, routines=None):
 def render_common_sizes(layouts):
     """jbc_common_size: the most members any unit declares for each named
     COMMON block, so that its storage holds them all whichever unit runs
-    first (tests/tafc/common-members.b)."""
-    if not layouts:
-        return ""
+    first (tests/tafc/common-members.b), or 0. Every program defines it,
+    as the runtime compiled once with every feature calls it (jbc.h)."""
     lines = [
-        "static size_t jbc_common_size(const char *name)",
+        "size_t jbc_common_size(const char *name)",
         "{",
         "    (void)name;",
     ]
@@ -7169,15 +7170,15 @@ def render_common_sizes(layouts):
 
 
 def render_exit_callbacks(units):
-    if not any(unit.uses_callonexit for unit in units):
-        return ""
+    """jbc_find_exit_callback: the routine CALLONEXIT names, or NULL. Every
+    program defines it (jbc.h)."""
     lines = [
-        "static jbc_exit_callback jbc_find_exit_callback(const char *name, size_t length)",
+        "jbc_exit_callback jbc_find_exit_callback(const char *name, size_t length)",
         "{",
         "    (void)name;",
         "    (void)length;",
     ]
-    for unit in units:
+    for unit in units if any(u.uses_callonexit for u in units) else ():
         if (
             not unit.routine
             or unit.is_function
@@ -7201,7 +7202,7 @@ def render_subroutine_exists(units):
         "static const char *jbc_subroutine_exists(const char *name, jbc_variable *info)",
         "{",
         "    (void)name;",
-        '    assign_value(info, "");',
+        '    jbc_assign_value(info, "");',
     ]
     for unit in units:
         if unit.routine and not unit.is_function:
@@ -7287,8 +7288,22 @@ def builtin_include_note(names):
     )
 
 
+RUNTIME_INCLUDE = '#include "jbc.h"\n'
+
+
+def read_header():
+    """The runtime's interface (jbc.h), which a program includes when the
+    runtime is compiled apart from it."""
+    return Path(__file__).with_name('jbc.h').read_text(encoding='utf-8')
+
+
 def read_runtime():
-    return Path(__file__).with_name('jbc.c').read_text(encoding='utf-8')
+    """The runtime as a standalone program holds it: jbc.h, then jbc.c
+    without its include of jbc.h."""
+    source = Path(__file__).with_name('jbc.c').read_text(encoding='utf-8')
+    if RUNTIME_INCLUDE not in source:
+        raise AssertionError('jbc.c must include jbc.h')
+    return read_header() + source.replace(RUNTIME_INCLUDE, '', 1)
 
 
 def compile_program(

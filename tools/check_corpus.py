@@ -1222,7 +1222,7 @@ def main():
     files = {}
     suppressed_next_warnings = 0
     runtime_directory = None
-    if not options.no_runtime_object and runtime_object.clang_available():
+    if not options.no_runtime_object:
         runtime_directory = ROOT / ".cache/corpus-runtime"
     with ProcessPoolExecutor(
         max_workers=options.j,

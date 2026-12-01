@@ -1727,6 +1727,45 @@ def test_runtime_object_makes_program_hooks_public(monkeypatch):
     )
 
 
+def test_runtime_object_keeps_report_output(monkeypatch, tmp_path):
+    """A program with HEADING, built against the runtime compiled once for
+    its feature macros, pages its output as when it is built whole: the
+    header takes jbc_output and jbc_print_channel as JBC_REPORT defines
+    them, not from the #else branch, and exports jbc_print_channel, whose
+    initializer is a macro."""
+    monkeypatch.syspath_prepend(str(ROOT / 'tools'))
+    import runtime_object
+
+    if not runtime_object.clang_available():
+        pytest.skip('needs Clang')
+    flags = ['-std=c99', '-Wall', '-Wextra', '-Werror', '-pedantic']
+    source = ROOT / 'tests/snippets/heading-page-break.b'
+    generated = tmp_path / 'whole.c'
+    subprocess.run([CLI, source, '-o', generated], check=True)
+    objects = runtime_object.RuntimeObjects(tmp_path / 'runtime', flags)
+    features, program = objects.split(generated.read_bytes())
+    assert b'JBC_REPORT' in features
+    directory, hooks = objects.for_features(features)
+    thin = tmp_path / 'program.c'
+    thin.write_bytes(runtime_object.thin_program(program, hooks))
+    binary = tmp_path / 'program'
+    subprocess.run(
+        [
+            'cc',
+            *flags,
+            *runtime_object.include_flags(directory),
+            thin,
+            directory / runtime_object.OBJECT,
+            '-lm',
+            '-o',
+            binary,
+        ],
+        check=True,
+    )
+    run = subprocess.run([binary], capture_output=True, timeout=5)
+    assert run.stdout == source.with_suffix('.stdout').read_bytes()
+
+
 def test_corpus_checks_a_unit_with_named_common_alone(compiler):
     """A unit rendered alone, as the corpus checker renders each one, has
     no jbc_common_size: only a linked program sizes its COMMON blocks
