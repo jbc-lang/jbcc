@@ -22,6 +22,10 @@ test *args:
 test-parallel jobs="auto" *args:
     @jobs="$1"; shift; uvx --from 'pytest>=9,<10' --with pytest-xdist pytest -n "$jobs" "$@"
 
+# Run the tests with the whole runtime compiled into every program, as jbcc -o and --exe build it.
+test-embedded jobs="auto" *args:
+    @jobs="$1"; shift; uvx --from 'pytest>=9,<10' --with pytest-xdist pytest -n "$jobs" --embedded-runtime "$@"
+
 # Show the package version in pyproject.toml.
 version:
     @uv version --short

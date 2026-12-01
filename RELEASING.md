@@ -25,11 +25,17 @@ On a branch such as `release/jbcc-X.Y.Z`:
 
    ```sh
    just test-parallel
+   just test-embedded
    uv build -o /tmp/jbcc-dist
    just check-dist /tmp/jbcc-dist
    ```
 
-   Both distributions must pass `twine check --strict`. List the wheel
+   `just test-parallel` builds each program against the runtime compiled
+   once with every feature; `just test-embedded` compiles the whole
+   runtime into every program for its own feature macros, as `jbcc -o`
+   and `--exe` do, and so catches a runtime that fails under `-Werror` for
+   some set of features. Both distributions must pass `twine check
+   --strict`. List the wheel
    (`unzip -l`) if a release adds package data, such as
    `jbcc/include/JBC.h`.
 6. Open a pull request, then merge it.
