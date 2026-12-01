@@ -3409,12 +3409,21 @@ static const char *absolute_value(const char *value, const char *error,
 
 /* TAFC PB201214 (tests/tafc/abs-non-numeric.b): ABS('') is 0, and text
    that is not a number comes back unchanged, without a warning. */
+/* ABS and ABSS of text that is not a number: 0 when it starts with a byte
+   below '0', a blank, sign, point, quote or $ among them, and the text as
+   it is otherwise: ABS('$5') is 0, ABS('12abc') 12abc and ABS('_x') _x
+   (TAFC PB201214, tests/tafc/abs-text.b). */
+static const char *text_absolute(const char *text)
+{
+    return (unsigned char)*text < '0' ? "0" : text;
+}
+
 const char *jbc_abs(const char *value, const char *file, int line, int column)
 {
     struct decimal n;
     const char *number = jbc_emulation_prime ? trim_blanks(value) : value;
     if (!*value) return "0";
-    if (!parse_decimal(number, &n)) return value;
+    if (!parse_decimal(number, &n)) return text_absolute(value);
     const char *result = absolute_value(number, "ABS requires a numeric value", file, line, column);
     /* ABS keeps a floating-point number floating (tests/tafc/float-positions.b). */
     return is_floating(value) ? floating(result) : result;
@@ -6461,11 +6470,12 @@ static const char *array_sign(const char *source, int absolute, const char *file
         const char *value = "";
         if (!*item) value = "0"; /* TAFC PB201214 under both emulations */
         else if (*item && absolute) {
-            /* A text element stays as it is (TAFC PB201214). */
+            /* A text element as ABS takes it (TAFC PB201214). */
             struct decimal n;
             const char *number = jbc_emulation_prime ? trim_blanks(item) : item;
             value = parse_decimal(number, &n)
-                ? absolute_value(number, "ABSS requires numeric elements", file, line, column) : item;
+                ? absolute_value(number, "ABSS requires numeric elements", file, line, column)
+                : text_absolute(item);
         }
         else if (*item)
             value = negative_value(item, "NEGS", file, line, column);

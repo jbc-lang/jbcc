@@ -95,6 +95,10 @@ Found by the new random differential tester and matched to TAFC PB201214
   no replacement, as TAFC PB201214 does: `CONVERT('aba', 'xy', 'abc')` is
   yc, was xyc (TAFC-PROBES.md W9, `tests/tafc/convert-repeats.b`).
 
+- ABS and ABSS give 0 for text that starts with a byte below '0' (a blank,
+  sign, point, quote or $), as TAFC PB201214 does: `ABS('$5')` is 0, while
+  `ABS('12abc')` stays 12abc (TAFC-PROBES.md W10, `tests/tafc/abs-text.b`).
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential

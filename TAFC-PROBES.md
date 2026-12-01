@@ -667,8 +667,11 @@ Runtime:
       a byte listed twice takes its first replacement unless one of its
       places has none, which deletes it: `CONVERT('a b  c', '1E3', ' 12 ')`
       is 12, `CONVERT('aba', 'xy', 'abc')` yc; the statement form too.
-- [ ] W10. ABSS of text: `ABSS(SQUOTE('-1'))`: 0 / '-1'; batch 18 kept
-      text as it is, so probe which text becomes 0.
+- [x] W10. ABS and ABSS of text (`abs-text.b`). Fixed: text that is not
+      a number is 0 when its first byte is below '0' (a blank, sign,
+      point, quote or $: `ABSS(SQUOTE('-1'))` is 0, `ABS('$5')` 0) and stays
+      as it is otherwise (`'12abc'`, `'_x'`, `'@'`). Left as is: ABSS of an
+      array of byte 0 elements is 0]0 in TAFC, 0 in jbcc.
 - [ ] W11. INDEX with an empty search and a negative occurrence:
       `INDEX(x, '', -1)`: 1 / 0.
 - [ ] W13. Conversion differences the conversion fuzz run found after W8
