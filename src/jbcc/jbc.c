@@ -3218,6 +3218,18 @@ const char *jbc_mod(const char *left, const char *right, const char *operand_err
                     const char *file, int line, int column)
 {
     struct decimal a, b;
+    /* An empty divisor is 0 (or 0.0nan in TAFC, TAFC-PROBES.md W3); a
+       zero one gives the dividend back as it is, an array included:
+       MOD('a.b.c', 0) is a.b.c and MOD('-0', 0) is 0
+       (tests/tafc/zero-divisors.b). */
+    if (!*right) return "0";
+    if (!jbc_has_marks(right) && parse_decimal(right, &b)) {
+        limit_places(&b, jbc_precision < 0 ? 4 : jbc_precision);
+        if (!b.sign) {
+            if (jbc_has_marks(left) || !parse_decimal(left, &a)) return left;
+            return a.sign ? left : "0";
+        }
+    }
     if (operand_error && (jbc_has_marks(left) || jbc_has_marks(right)))
         return array_arithmetic('R', 0, left, right, 0, 0, file, line, column);
     /* Text that is not a number is 0 (TAFC PB201214, tests/tafc/mod-text.b:

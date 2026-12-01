@@ -1,7 +1,7 @@
 * tafc-emulation: prime
 * TAFC-CROSSCHECK.md section 3: division by zero warns, gives 0, continues.
-* The divisor is a decimal: TAFC prints 0.0nan for an integer variable
-* and 0.0inf for the string '0', a formatting quirk not to reproduce.
+* The divisor is a decimal: TAFC gives 0.0nan or 0.0inf for other kinds
+* of operands, a deliberate discrepancy (TAFC-PROBES.md W3, zero-divisors.b).
 Z = 0.0
 X = 7 / Z
 CRT 'x=':X:' len ':LEN(X)

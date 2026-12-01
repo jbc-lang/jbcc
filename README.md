@@ -451,7 +451,12 @@ As in TAFC, arithmetic does not stop on bad operands. An empty string, a
 lone sign or a lone point is 0. Any other operand that is not a decimal
 number, such as `'abc'` or `'1E3'`, warns `Non-numeric value -- ZERO
 USED` at the operator and counts as 0. Division by zero, including `DIV`
-and `/=`, warns at the operator and gives 0.
+and `/=`, warns at the operator and gives 0. TAFC PB201214 gives 0,
+`0.0nan` or `0.0inf` there, depending on whether each operand holds a
+whole number, a decimal or text, and keeps that string as the value;
+jbcc deliberately does not reproduce it. MOD and REM by 0 give the
+dividend back as it is, so `MOD('a.b.c', 0)` is a.b.c
+(`tests/tafc/zero-divisors.b`).
 
 `+`, `-`, `*`, `/`, their assignment forms, `++`, `--`, unary minus, MOD
 and REM work element by element on a dynamic array, as ADDS does under

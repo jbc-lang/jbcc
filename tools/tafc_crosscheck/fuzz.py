@@ -354,6 +354,19 @@ def stale_count(node, theirs, number, nodes):
     return None
 
 
+def zero_division(node, theirs, ours, number, nodes):
+    """Why TAFC's value differs here when a division by zero inside gave
+    0.0nan or 0.0inf in TAFC and not in jbcc, or None. Which of 0, 0.0nan
+    and 0.0inf TAFC gives depends on whether each operand holds a whole
+    number, a decimal or text; jbcc gives 0 (TAFC-PROBES.md W3)."""
+    for item in node.nodes():
+        key = (number, nodes.index(item))
+        tafc = theirs.get(key) or ""
+        if re.search(r"0\.0(nan|inf)", tafc) and tafc != ours.get(key):
+            return "division by zero: TAFC's 0.0nan or 0.0inf, deliberately 0 in jbcc"
+    return None
+
+
 def known_reason(expression):
     reason = next(
         (why for pattern, why in KNOWN if pattern.search(expression)), None
@@ -642,8 +655,10 @@ def main():
             if node is None:
                 node, key = nodes[-1], top
             expression = node.text
-            reason = known_reason(expression) or stale_count(
-                node, theirs, number, nodes
+            reason = (
+                known_reason(expression)
+                or stale_count(node, theirs, number, nodes)
+                or zero_division(node, theirs, ours, number, nodes)
             )
             if reason:
                 known[reason] += 1
