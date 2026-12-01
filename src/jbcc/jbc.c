@@ -2934,16 +2934,29 @@ const char *jbc_dround(const char *value, const char *precision,
     struct decimal n;
     /* Text that is not a number, '' among it, comes back as it is (TAFC
        PB201214, tests/tafc/text-operands.b). */
-    if (!parse_decimal(value, &n)) return value;
+    if (!parse_decimal(value, &n)) {
+        /* Only a sign, digits and points that make no number, a lone
+           minus among them, are 0: DROUND('1.2.3') and DROUND('.') are 0
+           (TAFC PB201214, tests/tafc/dround-arguments.b). */
+        const char *rest = value + (*value == '-');
+        return *value && !rest[strspn(rest, "0123456789.")] ? "0" : value;
+    }
+    /* A number written with a plus sign is text to DROUND, so
+       DROUND('+3.7', 0) is +3.7 (tests/tafc/int-as-written.b). */
+    if (*value == '+') return value;
 
     /* Four places without an argument, whatever the PRECISION (TAFC
        PB201214, tests/snippets/dround.b). */
     int64_t digits = 4;
     if (precision) {
-        /* Text, '' and a negative precision are 0 places and a fraction
-           truncates, as TAFC PB201214 gives DROUND(1, -1) as 1. */
+        /* '' is 0 places and a fraction truncates; text, a negative
+           count and one past 99 are the four places of no argument
+           (TAFC PB201214, tests/tafc/dround-arguments.b):
+           DROUND('3.14159', -1) is 3.1416. */
+        struct decimal count;
         digits = index_value(precision);
-        if (digits < 0) digits = 0;
+        if (*precision && !parse_decimal(trim_blanks(precision), &count)) digits = 4;
+        if (digits < 0 || digits > 99) digits = 4;
     }
     size_t places = (uintmax_t)digits < n.places ? (size_t)digits : n.places;
     char *out = fmt_decimal(n, places);
@@ -7721,27 +7734,26 @@ const char *jbc_index(const char *text, const char *needle, const char *occurren
 
 const char *jbc_int(const char *value, const char *file, int line, int column)
 {
-    struct decimal d;
-    if (!*value) return "0";
-    /* With no whole digits or more than 64 bits hold, INT keeps the text's
-       leading sign and digits too: INT('.5') is '' and a 20-digit number
-       comes back as written (TAFC PB201214, tests/tafc/no-stops.b). */
-    if (!parse_decimal(value, &d) || !d.digits || d.digits > 18) {
-        /* TAFC PB201214 (tests/tafc/int-text.b): INT of text that is not a
-           number keeps its leading sign and digits, so INT('12abc') is 12
-           and INT('abc') is ''; INT('') is 0. */
-        size_t n = *value == '+' || *value == '-';
-        while (value[n] >= '0' && value[n] <= '9') ++n;
-        char *out = allocate(n);
-        memcpy(out, value, n);
-        return finish_bytes(out, n);
+    (void)file, (void)line, (void)column;
+    if (!jbc_size(value)) return "0"; /* INT(CHAR(0)) is '' */
+    /* INT keeps the text's leading sign and digits as written (TAFC
+       PB201214, tests/tafc/int-text.b and int-as-written.b): INT('+3.7')
+       is +3, INT('007') 007, INT('12abc') 12, INT('.5') and INT('abc') '',
+       and a 20-digit number comes back as written. It truncates the
+       number, so under PRECISION 0 INT(1.5) is still 1
+       (tests/tafc/precision-integers.b). A number written as jbcc writes
+       one is truncated as a number: INT(-0.4) is 0, where INT('-0.0') is
+       -0. */
+    size_t n = *value == '+' || *value == '-';
+    while (value[n] >= '0' && value[n] <= '9') ++n;
+    if (n == 2 && value[0] == '-' && value[1] == '0' && value[2] == '.') {
+        size_t end = 3;
+        while (value[end] >= '0' && value[end] <= '9') ++end;
+        if (end > 3 && !value[end] && value[end - 1] != '0') return "0";
     }
-    /* INT truncates the number as written: under PRECISION 0 INT(1.5) is
-       still 1 (tests/tafc/precision-integers.b). */
-    int64_t n = integer(numeric_operand(value, file, line, column), file, line, column);
-    char *out = allocate(20);
-    snprintf(out, 21, "%" PRId64, n);
-    return out;
+    char *out = allocate(n);
+    memcpy(out, value, n);
+    return finish_bytes(out, n);
 }
 
 static uint32_t decimal_word(const char *value, const char *message,
