@@ -44,6 +44,13 @@ Found by the new random differential tester and matched to TAFC PB201214
   length, `STR('x', 7 / 2)` is xxxx (TAFC-PROBES.md W12,
   `tests/tafc/float-positions.b`).
 
+- MOD and REM by 0 give the dividend back as it is, text and blanks
+  included, as TAFC PB201214 does: `MOD('a.b.c', 0)` is a.b.c, not 0
+  (`tests/tafc/zero-divisors.b`). Division by zero stays 0: TAFC's
+  `0.0nan` and `0.0inf` values, which depend on whether each operand holds
+  a whole number, a decimal or text, are a deliberate discrepancy
+  (TAFC-PROBES.md W3).
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential

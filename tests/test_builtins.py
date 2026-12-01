@@ -443,14 +443,15 @@ def test_bitxor_diagnostics(compiler):
 @pytest.mark.parametrize(
     'fixture_name, output',
     [
-        pytest.param('mod_1.b', b'0\n', id='mod-1'),
+        pytest.param('mod_1.b', b'x\n', id='mod-1'),
         pytest.param('mod_2.b', b'1\n', id='mod-2'),
         pytest.param('mod_3.b', b'1\n', id='mod-3'),
     ],
 )
 def test_mod_takes_text_as_zero(compiler, fixture_name, output):
     # TAFC takes text that is not a number as 0 (tests/tafc/mod-text.b);
-    # a zero divisor returns the dividend.
+    # a zero divisor returns the dividend as it is, text included
+    # (tests/tafc/zero-divisors.b).
     source = (
         ROOT / 'tests/programs/mod-requires-numeric-operands' / fixture_name
     )

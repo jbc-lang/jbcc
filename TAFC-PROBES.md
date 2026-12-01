@@ -590,12 +590,22 @@ Runtime:
       `'2.999999' * 1` acts as 3 in TAFC (a tolerance near whole numbers),
       and under PRECISION 4 `3 - 0.000001` prints 3 but is 2 as a position,
       as TAFC keeps the exact value; jbcc keeps the rounded one.
-- [ ] W3. Zero, empty and text divisors (and a computed 0: `Y = 0.00001
-      + 0 ; 1 / Y` is 0.0inf in TAFC, 0 in jbcc; and the PRECISION a
-      program states anywhere sets how TAFC reads divisors): `MOD('a.b.c', 0)`: a.b.c / 0;
-      `REM(' 12 ', 0)`: ' 12' / 0; `REM('0.000001', '')`: 0.0nan /
-      0.000001; `'-0' / '-0'`: 0.0nan / 0; `DIVS(x, 'x')`: 0.0nan / 0;
-      `SDIV(1:@VM:2, ...)` element counts.
+- [x] W3. Zero, empty and text divisors (`zero-divisors.b`). Fixed: MOD
+      and REM by 0 give the dividend back as it is (`MOD('a.b.c', 0)` is
+      a.b.c, `REM(' 12 ', 0)` is ' 12 ', `MOD('-0', 0)` is 0).
+      Deliberate discrepancy, not reproduced: `/`, `/=`, DIV, SDIV, DIVS
+      and MOD or REM by '' give 0, 0.0nan or 0.0inf in TAFC depending on
+      whether each operand holds a whole number, a decimal or text, not on
+      its value: 7 / 0 and '7' / 0 are 0.0nan, 7 / 0.0, 7.5 / 0, '7' / '0'
+      and 7 / '0' are 0, '0' / '0' is 0.0nan, '7.5' / '0' is 0.0inf,
+      SDIV(0, '0') is 0 but SDIV('0', 0) is 0.0nan. TAFC keeps the string
+      as the value (`X + 1` is 0.0nan, `IF X` is true). jbcc has no such
+      per-variable kind and gives 0 with a warning; a computed zero
+      divisor (`1 / (0.00001 + 0)`, or a divisor the PRECISION truncates
+      to 0) is division by zero too. The fuzz tester skips TAFC's 0.0nan
+      and 0.0inf.
+      Left as is: `MOD(5:@VM:6, 0:@VM:4)` is 5]6 in TAFC, 5]2 in jbcc
+      (an array divisor read whole); `SDIV('5.', '')` is 0 in TAFC.
 - [ ] W4. FOLD of dynamic arrays: `FOLD(5:@FM:'':@FM:7, '')`: 5 and four
       marks then 7 / 5]]7.
 - [ ] W5. Text where a count or position is expected, when TAFC's result

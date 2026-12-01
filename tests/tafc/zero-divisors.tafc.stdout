@@ -1,0 +1,36 @@
+1 [x] [x]
+2 [] []
+3 [ 12 ] [ 12 ]
+4 [a.b.c] [a.b.c]
+5 [12 ] [12 ]
+6 [007] [007]
+7 [7.50] [7.50]
+8 [0] [0]
+Divide by zero !!
+Line    17 , Source zero-divisors.b
+a [0]
+Divide by zero !!
+Line    18 , Source zero-divisors.b
+b [0]
+Divide by zero !!
+Line    19 , Source zero-divisors.b
+c [0]
+Divide by zero !!
+Line    20 , Source zero-divisors.b
+d [0]
+Divide by zero !!
+Line    21 , Source zero-divisors.b
+e [0]
+Divide by zero !!
+Line    22 , Source zero-divisors.b
+f [0]
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line    23 , Source zero-divisors.b
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line    23 , Source zero-divisors.b
+Divide by zero !!
+Line    23 , Source zero-divisors.b
+g [0]
+Divide by zero !!
+Line    24 , Source zero-divisors.b
+h [0]
