@@ -1990,7 +1990,10 @@ jBC tables in the guide. [RAISE](https://jbc-lang.org/pages/raise.html),
 
 `CONVERT from TO to IN target` maps each input byte once. A source byte
 without a corresponding replacement is deleted, so `CONVERT '-' TO '' IN S`
-removes every hyphen. The target may be a scalar, a matrix element, or a
+removes every hyphen. A byte listed twice takes its first replacement,
+but is deleted when any of its places has no replacement, as in TAFC
+PB201214: `CONVERT('aba', 'xy', 'abc')` is `yc`
+(`tests/tafc/convert-repeats.b`). The target may be a scalar, a matrix element, or a
 selected dynamic-array component. CONVERT and CHANGE check conditionally
 assigned scalar targets at runtime before updating them. The function
 form returns a new value. Under prime emulation its arguments are
