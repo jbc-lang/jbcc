@@ -57,6 +57,11 @@ Found by the new random differential tester and matched to TAFC PB201214
   drops the blanks around it and an empty rest is still a line.
   `FOLD(5:@FM:'':@FM:7, 1)` is 5, four marks and 7, not 5]]7.
 
+- The EXTRACT function reads an empty position as 0 and rounds a position
+  at the PRECISION before truncating it, as `X<...>` does (TAFC-PROBES.md
+  W5): `EXTRACT(@FM:'y', 2, '')` is y, and under PRECISION 0
+  `EXTRACT(X, 1.5)` is `X<2>`.
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential

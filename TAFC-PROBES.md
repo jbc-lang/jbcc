@@ -614,11 +614,15 @@ Runtime:
       last blank past the first byte, without the blanks before it, or is
       cut at the width; blanks after a break are skipped and an empty rest
       is a line (`FOLD('abc  ', 3)` is abc and '').
-- [ ] W5. Text where a count or position is expected, when TAFC's result
-      is not garbage: `LEFT('x':@FM, 'x')`: x] / ''; `RIGHT('007',
-      5:@FM:'':@FM:7)`: 07 / ''; `FIELD(2, ',', 'b':@VM:'a')`: '' / 2;
-      `X<2, 'x'>`: '' / y; `EXTRACT(@FM:'y', 2, '')`: y / ''. Probe
-      first: some may be stale numbers (KNOWN).
+- [x] W5. Text where a count or position is expected
+      (`extract-empty-positions.b`, `precision-positions.b`). Text and
+      arrays as counts or positions are stale numbers in TAFC, not a rule:
+      the same `X<2, 1, T>` with T = 'x' is '' in one program and y in
+      another, and `FIELD(..., T)` differs between a literal and a
+      variable. The fuzz tester already counts them as known. Fixed: the
+      EXTRACT function reads '' as 0, as `X<2, ''>` does (`EXTRACT(@FM:'y',
+      2, '')` is y, not ''), and rounds a position at the PRECISION before
+      truncating it (under PRECISION 0 `EXTRACT(X, 1.5)` is X<2>).
 - [ ] W6. INT and DROUND keep text that looks like a number as written:
       `INT('+3')`: +3 / 3; `INT('007')`: 007 / 7; `DROUND('+3', 100)`:
       +3 / 3.
