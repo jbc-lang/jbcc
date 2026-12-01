@@ -439,6 +439,14 @@ Comparisons and truth tests round numeric operands the same way, so
 compare every digit, as TAFC PB201214 does
 (`tests/tafc/compare-precision.b`).
 
+A number used as a count or position, such as a substring's start, STR's
+count or FIELD's occurrence, is rounded at the PRECISION and truncated,
+except one that TAFC holds as floating point: the result of `/`, DIV,
+SADD, SSUB, SMUL or SDIV, and arithmetic, ABS or assignment of one, which
+rounds to the nearest integer. So `STR('x', 7 / 2)` is `xxxx` and
+`SPACE((80 - LEN('Title')) / 2)` 38 blanks, while `STR('x', 3.5)` is `xxx`
+(`tests/tafc/float-positions.b`).
+
 As in TAFC, arithmetic does not stop on bad operands. An empty string, a
 lone sign or a lone point is 0. Any other operand that is not a decimal
 number, such as `'abc'` or `'1E3'`, warns `Non-numeric value -- ZERO

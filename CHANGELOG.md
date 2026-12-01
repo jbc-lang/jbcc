@@ -37,6 +37,13 @@ Found by the new random differential tester and matched to TAFC PB201214
   `<1,1,s>` and pads subvalues past the last field; a position past 64
   bits is 0; DELETE rounds its positions at the PRECISION.
 
+- The result of a division (and of DIV, SADD, SSUB, SMUL and SDIV), and
+  arithmetic on it, used as a count or position rounds to the nearest
+  integer, as TAFC PB201214 takes it, where other numbers truncate:
+  `SPACE((80 - LEN(T)) / 2)` gives one blank more for a title of odd
+  length, `STR('x', 7 / 2)` is xxxx (TAFC-PROBES.md W12,
+  `tests/tafc/float-positions.b`).
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential
