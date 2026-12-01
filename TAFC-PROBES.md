@@ -675,17 +675,29 @@ Runtime:
 - [x] W11. INDEX with an empty search (`index-empty.b`). Fixed: it is 1
       for any occurrence, negative, 0, text or past the end, and any
       source, '' included.
-- [ ] W13. Conversion differences the conversion fuzz run found after W8
-      (`just tafc-fuzz --seed 101 --functions OCONV,ICONV,OCONVS,ICONVS,
-      FMT,FMTS`): ICONV of an array as a date is '' in TAFC
-      (`ICONV(1:@VM:2:@VM:3, 'D')`: '' / 12786); ICONVS of short numbers as
-      dates (`ICONVS('007', 'D')`: 21192 / ''); OCONV MT of text that
-      starts with digits (`OCONV('12abc', 'MTS')`: 00:00:12 / 00:00:00);
-      ICONV MR and MD of blanks (`ICONV(' ', 'MR2')`: 0 / ''); -0 under MD,
-      MR and ML (`OCONV('-0', 'MD2')`: -0.00 / 0.00); ICONV MX of signed
-      text (`ICONV('-1', 'MX')`: a / ''); FMT with a quoted fill
-      (`FMT(' ', "8'0'R")`: 0.00000000 / ''); dates and times past 64 bits
-      (`OCONV('99999999999999999999', 'DW')`: 9 / jbcc stops).
+- [x] W13. Conversion differences the conversion fuzz run found after W8
+      (`conversion-input.b`). Fixed: ICONV D reads three digits alone as a
+      day of this year, 000 to the year's length (`'007'` 7 January,
+      `'100'` 10 April), a year of one digit as no date (`'1/2/3'` and
+      `1:@VM:2:@VM:3` give ''; marks separate like /); OCONV MT of text
+      that starts with digits reads them as seconds (`'12abc'` 00:00:12,
+      `' 7x'` still 0); ICONV MD and MR of blanks are 0; a minus sign
+      stays on zero under MD, MR and ML (`OCONV('-0', 'MD2')` -0.00, MD0
+      -0); FMT with a one-digit mask takes blanks as 0 and drops commas
+      (`FMTS(' ', '8')` 0.00000000; the fuzz mask `'8''0''R'` is the
+      literal '8'); a division's result rounds as a date or time where
+      text truncates (`OCONV(3 / 2, 'D')` 02 JAN 1968); a lone point or
+      sign is day 0, and but for + 0 to MD and MR (`OCONV('-', 'MD3-')`
+      0.000-); a date past 64 bits comes back as it is with STATUS 1
+      instead of stopping; OCONV MT skips blanks after the number and
+      ICONV MD of a lone point is 0. Left as is: OCONV of a blank-padded
+      FMTS result as DW (`FMTS('-2.5', '12R2Z')`: 4 / 5); `ICONVS('4159', 'D2/')` is 16961
+      where ICONV gives ''; a 1.5 literal rounding as a time or date in
+      some fuzz programs (stale); ICONV MX of text that is not hex pairs,
+      which TAFC decodes pair by pair with arithmetic that does not fit
+      `.` (`'-1'` is a, `'1.5'` 07): the fuzz tester now counts it as
+      garbage (it read ICONV MX as decimal before); dates past about
+      10^9 days, where TAFC itself crashes and jbcc stops.
 
 ## Next
 

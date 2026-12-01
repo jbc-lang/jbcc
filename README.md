@@ -1011,7 +1011,9 @@ instead describes day-first order for the plain numeric form. Component
 masks include `DD`, `DM`, `DMA`, `DJ`, `DQ`, `DW`, `DWA`, and `DY` with
 optional year width; a width above 4 shows four digits. As in TAFC
 PB201214, a fractional day count is truncated toward zero
-(`OCONV(732.75, 'D')` is 01 JAN 1970), blanks alone are day 0, and a
+(`OCONV(732.75, 'D')` is 01 JAN 1970), but a division's result rounds
+(`OCONV(3 / 2, 'D')` is 02 JAN 1968); blanks, a lone point or a lone sign
+are day 0, a day count past 64 bits comes back as it is, and a
 value that is not a number comes back unchanged with `STATUS()` 1 (DWA
 gives it in upper case). Before year 1 the calendar runs on, proleptic
 Gregorian, and the year before Christ is written in five digits where
@@ -1023,7 +1025,10 @@ show a negative count's magnitude, give `00:00:00` for text, 0 for
 blanks and `''` for `''`; `MTH` uses a 12-hour clock (`OCONV(0, 'MTH')`
 is `12:00AM`). ICONV MT takes any byte but a digit, `A` or `P` as a
 separator, so `ICONV('1E3', 'MT')` is 1:03, and `A` or `P` as AM or PM
-(`tests/tafc/conversion-text.b`).
+(`tests/tafc/conversion-text.b`); OCONV MT of text that starts with
+digits reads them as seconds. ICONV D reads three digits alone as a day
+of this year (`ICONV('100', 'D')` is 10 April) and gives `''` for a year
+of one digit (`tests/tafc/conversion-input.b`).
 
 OCONV's L and R codes are tests, as in TAFC PB201214
 (`tests/tafc/conversion-tests.b`), not FMT masks:

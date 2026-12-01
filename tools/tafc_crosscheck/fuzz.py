@@ -294,8 +294,8 @@ KNOWN = [
         "INSERT with a fractional position: TAFC can ask for garbage sizes and crash",
     ),
     (
-        re.compile(r"\b[IO]CONVS?\('?-?\d{19,}'?, 'D"),
-        "a date past 64 bits: TAFC crashes or gives garbage",
+        re.compile(r"\b[IO]CONVS?\('?-?\d{19,}'?, '(D|MT)"),
+        "a date or time past 64 bits: TAFC crashes or gives garbage",
     ),
 ]
 # A literal TAFC reads as a whole decimal or hexadecimal number.
@@ -316,9 +316,13 @@ def garbage(expression):
     if not match:
         return None
     function, value, code = match.groups()
-    reading_decimal = (code in ("MCD", "MCDX")) == function.startswith("O")
     if code == "MX" and function.startswith("O"):
         return None
+    # ICONV MX reads hexadecimal like OCONV MCX; TAFC decodes every pair of
+    # anything else with arithmetic jbcc does not model (TAFC-PROBES.md W13).
+    reading_decimal = code != "MX" and (
+        code in ("MCD", "MCDX")
+    ) == function.startswith("O")
     pattern = DECIMAL_LITERAL if reading_decimal else HEX_LITERAL
     if not pattern.match(value):
         return "%s %s of what it cannot read gives garbage in TAFC" % (

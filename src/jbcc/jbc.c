@@ -1070,6 +1070,10 @@ static const char *md_output(const char *value, const struct md_mask *md)
     int empty = !value[strspn(value, " ")];
     if (empty && md->justify != 'R') return "";
     const char *text = empty ? "0" : without_commas(value);
+    /* A lone point is 0 and a lone minus -0: OCONV('-', 'MD3-') is 0.000-
+       (TAFC PB201214, tests/tafc/conversion-input.b). */
+    if (!strcmp(text, ".")) text = "0";
+    else if (!strcmp(text, "-") || !strcmp(text, "-.")) text = "-0";
     struct decimal check;
     /* The number as FMT reads it (fmt_number): '+5' is text, and leading
        zeros stay, shifted with the digits: OCONV('0001234', 'MD2') is
@@ -1080,7 +1084,9 @@ static const char *md_output(const char *value, const struct md_mask *md)
     parse_decimal(text, &check);
     struct exact n;
     exact_parse(text, check.places, &n);
-    int negative = check.sign < 0;
+    /* A minus sign stays on zero: OCONV('-0', 'MD2') is -0.00 (TAFC
+       PB201214, tests/tafc/conversion-input.b). */
+    int negative = check.sign < 0 || *text == '-';
     size_t scale = md->keep_point && strchr(text, '.') ? 0 : (size_t)md->scale;
     n.scale += scale;
     n = exact_round(n, (size_t)md->places, md->truncate);
@@ -1122,8 +1128,14 @@ static const char *md_output(const char *value, const struct md_mask *md)
 
 static const char *md_input(const char *value, const struct md_mask *md, int *status)
 {
-    /* Prime skips blanks around the number: ICONV(' 3 ', 'MD2') is 300. */
-    if (jbc_emulation_prime) value = trim_blanks(value);
+    /* Prime skips blanks around the number: ICONV(' 3 ', 'MD2') is 300,
+       and blanks alone are 0 (TAFC PB201214, tests/tafc/conversion-input.b). */
+    if (jbc_emulation_prime) {
+        int blanks = *value != '\0';
+        value = trim_blanks(value);
+        if (blanks && !*value) return "0";
+    }
+    if (!strcmp(value, ".")) return "0"; /* ICONV('.', 'MD0') is 0 */
     size_t length = strlen(value);
     char *plain = allocate(length), *w = plain;
     for (const char *p = value; *p; ++p)
@@ -4012,7 +4024,9 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
        (TAFC PB201214, tests/tafc/fmt-masks.b). */
     if (ascii_digit((unsigned char)*mask) && !mask[1]) {
         struct decimal n;
-        const char *number = *text ? text : "0";
+        /* Blanks alone are 0 too, and commas in a number are dropped:
+           FMT(' ', '8') is 0.00000000 (tests/tafc/conversion-input.b). */
+        const char *number = text[strspn(text, " ")] ? without_commas(text) : "0";
         if (!fmt_number(&number, &n)) return text;
         return fmt_number_text(n, (size_t)(*mask - '0'));
     }
@@ -4844,6 +4858,17 @@ static const char *input_date(const char *value, int european, int *status)
         if (year < 1 || day_of_year < 1) goto invalid;
         *status = 0;
         return internal_date((int)year, (int)day_of_year);
+    } else if (!month && count == 1 && widths[0] == 3
+               && ascii_digit((unsigned char)value[strlen(value) - 1])) {
+        /* Three digits alone are a day of this year, 000 the day before
+           it: 100 is 10 April (TAFC PB201214, tests/tafc/conversion-input.b). */
+        time_t now = time(NULL);
+        const struct tm *today = now == (time_t)-1 ? NULL : localtime(&now);
+        if (!today) goto invalid;
+        year = today->tm_year + 1900;
+        if (numbers[0] > 365 + leap_year((int)year)) goto invalid;
+        *status = 0;
+        return internal_date((int)year, (int)numbers[0]);
     } else if (!month && count == 1 && widths[0] <= 2 && numbers[0] >= 1 && numbers[0] <= 12
                && ascii_digit((unsigned char)value[strlen(value) - 1])) {
         /* A month alone is its first day this year: 5 and -5 are 1 May
@@ -4864,6 +4889,9 @@ static const char *input_date(const char *value, int european, int *status)
     } else {
         goto invalid;
     }
+    /* A year of one digit is no date: 1/2/3 gives '' (TAFC PB201214,
+       tests/tafc/conversion-input.b). */
+    if (year >= 0 && year_width == 1) goto invalid;
     if (year < 0) {
         time_t now = time(NULL);
         const struct tm *today = now == (time_t)-1 ? NULL : localtime(&now);
@@ -5147,16 +5175,25 @@ static const char *convert_output(const char *value, const struct output_convers
     int something = jbc_size(value) > 0;
     if (conversion->part == 'T') {
         long seconds = 0;
-        if (jbc_emulation_prime) value = value + strspn(value, " \t");
+        const char *written = value;
+        if (jbc_emulation_prime) value = trim_blanks(value); /* ' 12 ' is 12 */
         if (something && !*value) value = "0";
-        if (parse_decimal(value, &n) && n.sign >= 0 && n.digits <= 9)
+        /* A floating-point count rounds: OCONV(3 / 2, 'MTS') is 00:00:02
+           (tests/tafc/conversion-input.b). */
+        int parsed = parse_decimal(value, &n);
+        if (parsed) position_rounding(written, &n);
+        if (parsed && n.sign >= 0 && n.digits <= 9)
             for (size_t i = 0; i < n.digits; ++i) seconds = seconds * 10 + (n.whole[i] - '0');
-        else if (parse_decimal(value, &n))
+        else if (parsed)
             for (size_t i = 0; i < n.digits && n.digits <= 9; ++i) seconds = seconds * 10 + (n.whole[i] - '0');
         else {
-            /* '' gives '' and text 00:00:00, both with STATUS() 1. */
+            /* '' gives '' and text 00:00:00, both with STATUS() 1; text
+               that starts with digits is that many seconds: 12abc is
+               00:00:12 (TAFC PB201214, tests/tafc/conversion-input.b). */
             last_file_status = 1;
             if (!*value) return "";
+            for (size_t i = 0; i < 9 && ascii_digit((unsigned char)written[i]); ++i)
+                seconds = seconds * 10 + (written[i] - '0');
         }
         long hours = seconds / 3600;
         const char *suffix = "";
@@ -5179,15 +5216,23 @@ static const char *convert_output(const char *value, const struct output_convers
     const char *written = value;
     if (jbc_emulation_prime) value = trim_blanks(value);
     if (something && !*value) value = "0";
+    /* A lone point or sign is day 0 (tests/tafc/conversion-input.b). */
+    if (!strcmp(value, ".") || !strcmp(value, "-") || !strcmp(value, "-.") || !strcmp(value, "+"))
+        value = "0";
     if (!parse_decimal(value, &n)) {
         last_file_status = 1;
         /* DWA gives such text in upper case: OCONV('x', 'DWA') is X. */
         return conversion->part == 'W' && conversion->name ? convert_case(written, 'U') : written;
     }
+    /* A floating-point day count rounds: OCONV(3 / 2, 'D') is 02 JAN 1968,
+       where text truncates (tests/tafc/conversion-input.b). */
+    position_rounding(written, &n);
     char whole[32];
+    /* Past 64 bits the value comes back as it is with STATUS() 1, as TAFC
+       PB201214 gives it for D4; other codes give garbage there. */
     if (n.digits > 18) {
-        *error = "integer operand out of range";
-        return NULL;
+        last_file_status = 1;
+        return written;
     }
     snprintf(whole, sizeof whole, "%s%.*s", n.sign < 0 ? "-" : "", (int)n.digits, n.whole);
     if (!n.digits) strcpy(whole, "0");
