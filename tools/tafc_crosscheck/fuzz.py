@@ -367,6 +367,15 @@ def zero_division(node, theirs, ours, number, nodes):
     return None
 
 
+def negative_zero(expression, tafc, jbcc):
+    """Why INT's -0 in TAFC is known, or None: INT of a value between -1
+    and 0 is -0 or 0 in TAFC depending on where the value came from; jbcc
+    gives 0 (TAFC-PROBES.md W6)."""
+    if expression.startswith("INT(") and tafc == "-0" and jbcc == "0":
+        return "INT between -1 and 0: TAFC's -0 depends on the value's source"
+    return None
+
+
 def known_reason(expression):
     reason = next(
         (why for pattern, why in KNOWN if pattern.search(expression)), None
@@ -659,6 +668,7 @@ def main():
                 known_reason(expression)
                 or stale_count(node, theirs, number, nodes)
                 or zero_division(node, theirs, ours, number, nodes)
+                or negative_zero(expression, theirs[key], ours.get(key))
             )
             if reason:
                 known[reason] += 1

@@ -478,8 +478,16 @@ reports a zero divisor at the DIV call for nonempty operands.
 `DROUND(value[, places])` rounds decimal values and removes trailing
 fractional zeros. It defaults to four places whatever the PRECISION, as
 TAFC PB201214 does (`DROUND(1.235)` is 1.235 at PRECISION 2). An
-explicit nonnegative integer overrides that default. Rounding is exact
-decimal rounding with midpoint ties away from zero.
+explicit count from 0 to 99 overrides that default; `''` is 0 places,
+and text, a negative count or one past 99 keep the default four
+(`tests/tafc/dround-arguments.b`). Rounding is exact
+decimal rounding with midpoint ties away from zero. Text comes back as it
+is, and so does a number written with a plus sign (`DROUND('+3.7', 0)` is
++3.7); a lone minus, and other signs, digits and points that make no
+number (`'1.2.3'`), are 0. `INT` keeps numeric text's sign and digits as
+written (`INT('007.5')` is 007, `INT('+3')` +3), but truncates a number
+written as jbcc writes one, so `INT(-0.4)` is 0
+(`tests/tafc/int-as-written.b`).
 [jBASE DROUND](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/jbc2_DROUND.htm).
 
 `SMUL(left, right[, places])` multiplies decimal strings exactly before

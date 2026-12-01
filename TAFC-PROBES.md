@@ -623,9 +623,18 @@ Runtime:
       EXTRACT function reads '' as 0, as `X<2, ''>` does (`EXTRACT(@FM:'y',
       2, '')` is y, not ''), and rounds a position at the PRECISION before
       truncating it (under PRECISION 0 `EXTRACT(X, 1.5)` is X<2>).
-- [ ] W6. INT and DROUND keep text that looks like a number as written:
-      `INT('+3')`: +3 / 3; `INT('007')`: 007 / 7; `DROUND('+3', 100)`:
-      +3 / 3.
+- [x] W6. INT and DROUND of numeric text (`int-as-written.b`). Fixed: INT
+      keeps the text's sign and digits before the point as written
+      (`INT('+3.7')` is +3, `INT('007.5')` 007, `INT('-01.9')` -01); a
+      number written as jbcc writes one truncates as a number, so
+      `INT('-0.4')` is 0 where `INT('-0.0')` is -0. DROUND takes text with
+      a plus sign as text (`DROUND('+3.7', 0)` is +3.7), and signs, digits and
+      points that make no number (`'1.2.3'`, `'-'`) as 0; its places are
+      four for text, a negative count or one past 99, 0 for ''
+      (`dround-arguments.b`). Left as is: INT of a value between -1 and 0
+      is 0 in TAFC from a literal, arithmetic or a concatenation, but -0
+      from FIELD, NEGS, MOD or OCONV (`INT(OCONV(-1, 'MD2,'))`); jbcc
+      gives 0, and the fuzz tester counts -0 against 0 for INT as known.
 - [ ] W7. Element comparisons with '', -0 and blanks:
       `NES('':@FM:'x', '-0')`: 0]1 / 1]1; `LTS('':@FM:'x', ' ')`: 0]0 /
       1]0; `GTS(-1, MINIMUM('ABC def'))`: 0 / 1.

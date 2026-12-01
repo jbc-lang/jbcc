@@ -62,6 +62,17 @@ Found by the new random differential tester and matched to TAFC PB201214
   W5): `EXTRACT(@FM:'y', 2, '')` is y, and under PRECISION 0
   `EXTRACT(X, 1.5)` is `X<2>`.
 
+- INT keeps numeric text's sign and digits as written, as TAFC PB201214
+  does: `INT('+3.7')` is +3, `INT('007')` 007, `INT('-01.9')` -01, while
+  `INT(-0.4)` is 0. DROUND returns a number written with a plus sign as it
+  is and takes a lone minus as 0 (TAFC-PROBES.md W6,
+  `tests/tafc/int-as-written.b`).
+
+- DROUND's places follow TAFC PB201214: text, a negative count or one
+  past 99 keep the default four (`DROUND('3.14159', -1)` is 3.1416, was
+  3), and signs, digits and points that make no number, such as
+  `'1.2.3'`, are 0 (`tests/tafc/dround-arguments.b`).
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential
