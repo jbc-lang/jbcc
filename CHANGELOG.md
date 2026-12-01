@@ -103,6 +103,18 @@ Found by the new random differential tester and matched to TAFC PB201214
   gives it: `INDEX(X, '', -1)` is 1, was 0 (TAFC-PROBES.md W11,
   `tests/tafc/index-empty.b`).
 
+- More conversions follow TAFC PB201214 (TAFC-PROBES.md W13,
+  `tests/tafc/conversion-input.b`): ICONV D reads three digits alone as a
+  day of this year (`ICONV('100', 'D')` is 10 April) and a one-digit year
+  as no date (`'1/2/3'` gives ''); OCONV MT of text that starts with digits
+  reads them as seconds (`'12abc'` is 00:00:12); ICONV MD and MR of blanks
+  are 0; a minus sign stays on zero under MD, MR and ML (`OCONV('-0',
+  'MD2')` is -0.00); FMT with a one-digit mask takes blanks as 0 and drops
+  commas; a division's result rounds as a date or time (`OCONV(3 / 2, 'D')`
+  is 02 JAN 1968) where text still truncates; a lone point or sign is day 0
+  and, but for +, 0 to MD and MR; a date past 64 bits comes back as it is
+  instead of stopping the program.
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential
