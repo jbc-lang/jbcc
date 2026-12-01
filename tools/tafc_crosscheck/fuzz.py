@@ -246,6 +246,8 @@ FUNCTIONS = {
     "NES": "vv",
     "LTS": "vv",
     "GTS": "vv",
+    "LES": "vv",
+    "GES": "vv",
     "ANDS": "vv",
     "ORS": "vv",
     "NOTS": "v",
@@ -356,13 +358,13 @@ def stale_count(node, theirs, number, nodes):
 
 def zero_division(node, theirs, ours, number, nodes):
     """Why TAFC's value differs here when a division by zero inside gave
-    0.0nan or 0.0inf in TAFC and not in jbcc, or None. Which of 0, 0.0nan
-    and 0.0inf TAFC gives depends on whether each operand holds a whole
-    number, a decimal or text; jbcc gives 0 (TAFC-PROBES.md W3)."""
+    0.0nan or 0.0inf in TAFC, or None. Which of 0, 0.0nan and 0.0inf TAFC
+    gives depends on whether each operand holds a whole number, a decimal
+    or text, and TAFC compares a NaN as false either way; jbcc gives 0
+    (TAFC-PROBES.md W3)."""
     for item in node.nodes():
         key = (number, nodes.index(item))
-        tafc = theirs.get(key) or ""
-        if re.search(r"0\.0(nan|inf)", tafc) and tafc != ours.get(key):
+        if re.search(r"0\.0(nan|inf)", theirs.get(key) or ""):
             return "division by zero: TAFC's 0.0nan or 0.0inf, deliberately 0 in jbcc"
     return None
 

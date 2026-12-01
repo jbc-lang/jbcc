@@ -635,9 +635,15 @@ Runtime:
       is 0 in TAFC from a literal, arithmetic or a concatenation, but -0
       from FIELD, NEGS, MOD or OCONV (`INT(OCONV(-1, 'MD2,'))`); jbcc
       gives 0, and the fuzz tester counts -0 against 0 for INT as known.
-- [ ] W7. Element comparisons with '', -0 and blanks:
-      `NES('':@FM:'x', '-0')`: 0]1 / 1]1; `LTS('':@FM:'x', ' ')`: 0]0 /
-      1]0; `GTS(-1, MINIMUM('ABC def'))`: 0 / 1.
+- [x] W7. Element comparisons (`element-comparisons.b`, 15 values each
+      way through EQS, LTS, GTS and =, LT, GT). Fixed: the element
+      functions take an empty element as 0, then compare as the operators
+      do, so `NES('':@FM:'x', '-0')` is 0]1, `LTS('':@FM:'x', ' ')` 0]0
+      ('0' sorts after a blank) and `GTS(-1, MINIMUM('ABC def'))` 0. The
+      operators already matched: they compare '' as text.
+      Left as is: `GTS(OCONVS('99999999999999999999', 'MD3-'), '')` is 0
+      in TAFC (a number past 64 bits); TAFC compares a 0.0nan as false
+      (W3).
 - [ ] W8. Conversions: `ICONV('1E3', 'MTS')`: 3780 / 60; `OCONV('1,234',
       'MD2')`: 12.34 / 1,234; `OCONVS(' ', 'MR2,$')`: $0.00 / '';
       `FMTS(' ', '5R2')`: ' 0.00' / ''; `OCONV(CHAR(0), 'MTH')`: 12:00AM /
