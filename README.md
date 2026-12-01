@@ -642,12 +642,15 @@ for a nonnumeric operand.
 ABS returns the magnitude of a numeric expression. For example,
 `ABS(10 - 15)` returns `5`. jbcc reads decimal strings directly,
 preserving their significant digits, and truncates the result when an
-explicit PRECISION applies. [ABS](https://jbc-lang.org/pages/abs.html).
+explicit PRECISION applies. Text that is not a number is 0 when it starts
+with a byte below `0`, such as a blank, sign, point, quote or `$`, and
+comes back as it is otherwise, as in TAFC PB201214: `ABS('$5')` is 0 and
+`ABS('12abc')` is `12abc` (`tests/tafc/abs-text.b`).
+[ABS](https://jbc-lang.org/pages/abs.html).
 
 `ABSS(array)` applies ABS to each element and preserves array marks.
 An empty element, or an empty argument, gives 0, as in TAFC PB201214
-under both emulations. A nonnumeric
-element produces a diagnostic at the ABSS call.
+under both emulations, and a text element is taken as ABS takes text.
 [ABSS](https://jbc-lang.org/pages/abss.html).
 
 NEG reverses the sign of a numeric expression, including a comparison
