@@ -44,7 +44,9 @@ def _token_end(location):
     return location["offset"] + location["tokLen"]
 
 
-def runtime_interface(source, declarations, names, only_named=False):
+def runtime_interface(
+    source, declarations, names, only_named=False, macros=None
+):
     """(header, offsets of the static keywords to drop, hooks): hooks are
     the functions the runtime declares and the program defines, such as
     jbc_utf_call_target."""
@@ -108,6 +110,9 @@ def runtime_interface(source, declarations, names, only_named=False):
 
         begin = declaration["range"]["begin"]
         end = declaration["range"]["end"]
+        # A declaration that ends in a macro, as int x = JBC_SCREEN, ends
+        # where the macro is expanded.
+        end = end.get("expansionLoc", end)
         if "offset" not in begin or "offset" not in end:
             continue
         start = begin["offset"]
@@ -151,7 +156,7 @@ def runtime_interface(source, declarations, names, only_named=False):
             continue
         if private:
             exports.add(start)
-    header.extend(RUNTIME_MACROS.findall(source))
+    header.extend(RUNTIME_MACROS.findall(source) if macros is None else macros)
     # Guarded, so that a program may include it after its precompiled form.
     body = b"\n".join(dict.fromkeys(header))
     guarded = (
@@ -172,13 +177,17 @@ def prepare(directory, source, flags, names, only_named=False):
         ["cc", *flags, "-fsyntax-only", "-Xclang", "-ast-dump=json", str(full)]
     )
     declarations = json.loads(tree)["inner"]
+    # The runtime's macros as the preprocessor leaves them for these
+    # features: the source defines some in both branches of an #ifdef.
+    defined = subprocess.check_output(["cc", *flags, "-E", "-dM", str(full)])
+    macros = RUNTIME_MACROS.findall(defined)
     # Every struct, as the native tests take them; failing that, only the
     # ones the generated code names: a struct the runtime alone uses may
     # size an array by a private variable, as input_signals. The header
     # must compile alone.
     for named in (False, True) if only_named else (False,):
         header, exports, hooks = runtime_interface(
-            source, declarations, names, named
+            source, declarations, names, named, macros
         )
         (directory / HEADER).write_bytes(header)
         check = subprocess.run(
