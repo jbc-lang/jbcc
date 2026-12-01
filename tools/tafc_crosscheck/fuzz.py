@@ -368,7 +368,8 @@ def zero_division(node, theirs, ours, number, nodes):
     (TAFC-PROBES.md W3)."""
     for item in node.nodes():
         key = (number, nodes.index(item))
-        if re.search(r"0\.0(nan|inf)", theirs.get(key) or ""):
+        values = (theirs.get(key) or "") + (ours.get(key) or "")
+        if re.search(r"0\.0(nan|inf)", values):
             return "division by zero: TAFC's 0.0nan or 0.0inf, deliberately 0 in jbcc"
     return None
 

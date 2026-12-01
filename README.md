@@ -645,7 +645,9 @@ preserving their significant digits, and truncates the result when an
 explicit PRECISION applies. Text that is not a number is 0 when it starts
 with a byte below `0`, such as a blank, sign, point, quote or `$`, and
 comes back as it is otherwise, as in TAFC PB201214: `ABS('$5')` is 0 and
-`ABS('12abc')` is `12abc` (`tests/tafc/abs-text.b`).
+`ABS('12abc')` is `12abc` (`tests/tafc/abs-text.b`). A dynamic array
+less than 0, as a comparison reads it, is negated as NEG negates it, and
+another comes back as it is: `ABS('-1':@FM:'2')` is `1^0`.
 [ABS](https://jbc-lang.org/pages/abs.html).
 
 `ABSS(array)` applies ABS to each element and preserves array marks.

@@ -699,6 +699,26 @@ Runtime:
       garbage (it read ICONV MX as decimal before); dates past about
       10^9 days, where TAFC itself crashes and jbcc stops.
 
+## Closing check
+
+Three fresh seeds after W13 (201 to 203, 200 programs each) gave 5, 4 and
+5 differences. Fixed: math operands at the PRECISION (`math-operands.b`),
+positions below -1 read '' (`negative-positions.b`), ABS of arrays
+(`abs-text.b`), MOD and REM blanks and arrays divided by ''
+(`zero-divisors.b`). The fuzz tester counts a 0.0nan on either side as the
+W3 discrepancy. Left as is: MULS of a 21-digit number by 0.000001 is exact
+in TAFC where `*` gives 0; `MATCHFIELD(('a':@FM:'b'), '0X', 1.5)` is ''.
+
+Three more seeds after those fixes (301 to 303) gave 3, 2 and 4
+differences. Fixed: a floating-point value (a SADD result) is read whole as
+a math operand where a literal rounds (`SQRT(SADD('x', '0.000001'))` is
+0.001). Left as is, most of them numbers past 64 bits:
+`REM('99999999999999999999', 1.5)` 0 / 1, `MOD('99999999999999999999',
+'')` the dividend / 0, a 21-digit number divided by 3.14159 (TAFC's 21
+digits are off from the exact quotient), FMTS 'R2C' of a 20-digit number
+plus text; `INSERT('1', -1, '-1', ''; 1)` 1] / 1]1; `OCONV('.5',
+'R1,10')` .5 / ''; `FMT('-', 'R2D')` 0.00 / -.
+
 ## Next
 
 - The work list above, then fresh seeds for what it does not cover.
