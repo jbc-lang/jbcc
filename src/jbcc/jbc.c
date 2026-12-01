@@ -1047,10 +1047,29 @@ static const char *fixed_digits(struct exact n, size_t places, int thousands)
     return out;
 }
 
+/* Commas before the point of a number are dropped, and commas alone are
+   0: OCONV('1,234', 'MD2') is 12.34 and OCONV(',', 'MD2') 0.00, where
+   '1, 2' and '1.2,3' stay text (TAFC PB201214,
+   tests/tafc/conversion-text.b). */
+static const char *without_commas(const char *value)
+{
+    const char *point = strchr(value, '.');
+    if (!strchr(value, ',') || (point && strchr(point, ','))) return value;
+    size_t n = strlen(value);
+    char *out = allocate(n), *write = out;
+    for (const char *p = value; *p; ++p)
+        if (*p != ',') *write++ = *p;
+    *write = '\0';
+    return *out ? out : "0";
+}
+
 static const char *md_output(const char *value, const struct md_mask *md)
 {
-    if (!*value && md->justify != 'R') return "";
-    const char *text = *value ? value : "0";
+    /* Blanks alone are '' too: MR gives 0.00 and MD '' (TAFC PB201214,
+       tests/tafc/conversion-text.b). */
+    int empty = !value[strspn(value, " ")];
+    if (empty && md->justify != 'R') return "";
+    const char *text = empty ? "0" : without_commas(value);
     struct decimal check;
     /* The number as FMT reads it (fmt_number): '+5' is text, and leading
        zeros stay, shifted with the digits: OCONV('0001234', 'MD2') is
@@ -3566,9 +3585,13 @@ static const char *convert_case(const char *text, char kind)
         int upper = kind == 'U' || (kind == 'T' && !in_word);
         if (upper && c >= 'a' && c <= 'z') c = (unsigned char)(c - 32);
         else if (!upper && c >= 'A' && c <= 'Z') c = (unsigned char)(c + 32);
-        /* MCT starts a word after a space only: a.b.c is A.b.c and
-           world-wide World-wide (TAFC PB201214, tests/tafc/fuzz-batch-1.b). */
-        in_word = kind == 'T' ? c != ' ' : ascii_alpha(c);
+        /* MCT starts a word after a space only, and capitalises the
+           word's first letter wherever it is: a.b.c is A.b.c, world-wide
+           World-wide and 3rd 3Rd (TAFC PB201214, tests/tafc/fuzz-batch-1.b,
+           conversion-text.b). */
+        if (kind != 'T') in_word = ascii_alpha(c);
+        else if (c == ' ') in_word = 0;
+        else if (ascii_alpha(c)) in_word = 1;
         out[i] = (char)c;
     }
     out[n] = '\0';
@@ -3786,11 +3809,17 @@ static const char *numeric_format(const char *text, const char *mask)
     if (ampersand_fill) fill = ampersand_fill;
     if (!extended) return NULL;
     struct decimal n;
-    if (!*text && align == 'L') return "";
-    if (!*text) text = "0";
+    /* Blanks alone are as '', and commas in a number are dropped:
+       FMT(' ', 'R2') is 0.00, FMT('1,234', 'R2') 1234.00 (TAFC PB201214,
+       tests/tafc/conversion-text.b). */
+    int empty = !text[strspn(text, " ")];
+    if (empty && align == 'L') return "";
+    const char *original = text;
+    text = empty ? "0" : without_commas(text);
     /* Z gives '' for zero and drops leading zeros; otherwise the number
        stays as written. */
     int number_read = fmt_number(&text, &n);
+    if (!number_read) text = original;
     while (zero && number_read && n.digits && *n.whole == '0') {
         ++n.whole;
         --n.digits;
@@ -4014,8 +4043,18 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     struct decimal n;
     /* '' is 0 to a precision and blank in a width: FMT('', 'R6') is
        0.000000 and FMT('', '30L') 30 spaces (tests/tafc/fmt-t24-masks.b). */
-    if (!*text && precision >= 0) text = "0";
-    if (precision >= 0 && fmt_number(&text, &n)) text = fmt_number_text(n, (size_t)precision);
+    if (precision >= 0) {
+        /* Blanks alone are as '', 0 but in L without a width, and commas
+           in a number are dropped: FMT(' ', 'R2') is 0.00, FMT('', 'L2')
+           '' and FMT('1,234', 'L2') 1234.00 (TAFC PB201214,
+           tests/tafc/conversion-text.b). */
+        if (!text[strspn(text, " ")]) {
+            if (align == 'L' && !width) return "";
+            text = "0";
+        }
+        const char *number = without_commas(text);
+        if (fmt_number(&number, &n)) text = fmt_number_text(n, (size_t)precision);
+    }
     if (!width) return text;
     size_t length = strlen(text);
     const char *end = text + length;
@@ -4847,6 +4886,12 @@ invalid:
    (13:00PM is 25:00); lower case does nothing. Nothing is range checked.
    A value that does not start with a digit is invalid, with STATUS 1; a
    valid one leaves STATUS as it was. */
+/* ICONV MT reads up to three groups of digits (TAFC PB201214,
+   tests/tafc/conversion-text.b). Any byte but a digit, A or P separates
+   groups, a letter too, and two in a row leave an empty group: 1E3 is
+   1:03, 12abc 12:00 and 1::2 1:00:02. A or P ends the time as AM or PM,
+   so 1:30P is 13:30. A blank after the third group ends the value:
+   12:34:56 AM is 45296, 12:00:00AM is 0. */
 static const char *input_time(const char *value, int *status)
 {
     const char *p = value;
@@ -4854,21 +4899,26 @@ static const char *input_time(const char *value, int *status)
     size_t count = 0, lone = 0;
     int separated = 0;
     if (!ascii_digit((unsigned char)*p)) goto invalid;
-    while (ascii_digit((unsigned char)*p)) {
-        size_t width = strspn(p, "0123456789");
-        if (width > 9) goto invalid;
-        unsigned long group = 0;
-        for (size_t i = 0; i < width; ++i) group = group * 10 + (unsigned long)(p[i] - '0');
-        if (count < 3) groups[count] = group;
-        if (!count) lone = width;
-        ++count;
-        p += width;
-        separated = *p && !ascii_digit((unsigned char)*p) && !ascii_alpha((unsigned char)*p);
-        if (!separated || count == 3) break;
+    while (*p && *p != 'A' && *p != 'P') {
+        if (ascii_digit((unsigned char)*p)) {
+            size_t width = strspn(p, "0123456789");
+            if (width > 9) goto invalid;
+            unsigned long group = 0;
+            for (size_t i = 0; i < width; ++i) group = group * 10 + (unsigned long)(p[i] - '0');
+            groups[count] = group;
+            if (!separated) lone = width;
+            p += width;
+            continue;
+        }
+        separated = 1;
         ++p;
+        if (++count == 3) {
+            p = ""; /* the value ends here, AM or PM after it ignored */
+            break;
+        }
     }
     unsigned long hour, minute, second;
-    if (count == 1 && !separated) {
+    if (!separated) {
         /* One group alone: MM, HMM or HMMSS from the right; a longer one
            is HHMMSS from its first six digits (TAFC PB201214: 20260102 is
            20:26:01, tests/tafc/t24-codes.b). */
@@ -4882,11 +4932,8 @@ static const char *input_time(const char *value, int *status)
         minute = groups[1];
         second = groups[2];
     }
-    /* After a third group a blank ends the value: 12:34:56 AM is 45296,
-       12:00:00AM is 0. */
-    while (count < 3 && *p == ' ') ++p;
-    if (!strncmp(p, "AM", 2) && hour == 12) hour = 0;
-    else if (!strncmp(p, "PM", 2) && hour != 12) hour += 12;
+    if (*p == 'A' && hour == 12) hour = 0;
+    else if (*p == 'P' && hour != 12) hour += 12;
     return size_value((size_t)(hour * 3600 + minute * 60 + second));
 
 invalid:
@@ -5085,9 +5132,14 @@ static const char *convert_output(const char *value, const struct output_convers
        (99999 is 27:46:39), nonnumeric text is 00:00:00 with STATUS 1, a
        fraction is dropped and a negative count gives its magnitude
        (-1 is 00:00:01). */
+    /* Blanks alone, or a value that starts with byte 0, are 0, where '' is
+       '': OCONV(' ', 'MTH') is 12:00AM and OCONV(' ', 'DW') 7 (TAFC
+       PB201214, tests/tafc/conversion-text.b). */
+    int something = jbc_size(value) > 0;
     if (conversion->part == 'T') {
         long seconds = 0;
         if (jbc_emulation_prime) value = value + strspn(value, " \t");
+        if (something && !*value) value = "0";
         if (parse_decimal(value, &n) && n.sign >= 0 && n.digits <= 9)
             for (size_t i = 0; i < n.digits; ++i) seconds = seconds * 10 + (n.whole[i] - '0');
         else if (parse_decimal(value, &n))
@@ -5114,11 +5166,14 @@ static const char *convert_output(const char *value, const struct output_convers
 
     /* A date that is not a number comes back as it is, with STATUS 1, and
        a fractional day count is truncated toward zero, as in TAFC. Prime
-       skips blanks before it: ' 15706' is a date. */
-    if (jbc_emulation_prime) value = value + strspn(value, " \t");
+       skips blanks around it: ' 15706 ' is a date. */
+    const char *written = value;
+    if (jbc_emulation_prime) value = trim_blanks(value);
+    if (something && !*value) value = "0";
     if (!parse_decimal(value, &n)) {
         last_file_status = 1;
-        return value;
+        /* DWA gives such text in upper case: OCONV('x', 'DWA') is X. */
+        return conversion->part == 'W' && conversion->name ? convert_case(written, 'U') : written;
     }
     char whole[32];
     if (n.digits > 18) {
@@ -5136,16 +5191,19 @@ static const char *convert_output(const char *value, const struct output_convers
     /* Past 9999, TAFC PB201214 writes the year's last four digits:
        OCONV(20091224, 'D-') is 11-25-6975, of year 56975, as T24 converts
        YYYYMMDD dates by mistake (tests/tafc/text-operands.b). */
-    if (days < -JBC_DATE_EPOCH || days > INT_MAX / 2) {
-        *error = "OCONV date outside years 1 through 9999";
+    if (days < INT_MIN / 2 || days > INT_MAX / 2) {
+        *error = "OCONV date out of range";
         return NULL;
     }
     char part = conversion->part, separator = conversion->separator;
     int width = conversion->width, european = conversion->european, name = conversion->name;
+    /* The proleptic Gregorian calendar, before year 1 too, in 400-year
+       cycles counted down for a negative day. */
     int ordinal = (int)days + JBC_DATE_EPOCH;
-    int weekday = ordinal % 7;
-    int year = 1 + 400 * (ordinal / 146097);
-    int remaining = ordinal % 146097;
+    int cycles = ordinal / 146097 - (ordinal % 146097 < 0);
+    int weekday = (ordinal % 7 + 7) % 7;
+    int year = 1 + 400 * cycles;
+    int remaining = ordinal - cycles * 146097;
     while (remaining >= 365 + leap_year(year)) {
         remaining -= 365 + leap_year(year);
         ++year;
@@ -5161,25 +5219,43 @@ static const char *convert_output(const char *value, const struct output_convers
     switch (part) {
         case 'D': return size_value(day);
         case 'M': return name ? month_names[month] : size_value(month + 1);
-        case 'J': return size_value(day_of_year);
+        case 'J':
+            /* Before year 1, TAFC PB201214 counts the days before the month
+               as in the year before Christ: 30 DEC of 1 BC, a leap year, is
+               day 364 (tests/tafc/dates-before-year-1.b). */
+            if (year <= 0 && leap_year(year) != leap_year(1 - year))
+                day_of_year += month < 2 ? 0 : leap_year(1 - year) - leap_year(year);
+            return size_value(day_of_year);
         case 'Q': return size_value(month / 3 + 1);
-        case 'W': return name ? weekdays[weekday] : size_value(weekday + 1);
+        /* DWA of a day before 1968 is SUNDAY in TAFC PB201214, where DW is
+           right (tests/tafc/dates-before-year-1.b). */
+        case 'W': return name ? weekdays[days < 0 ? 6 : weekday] : size_value(weekday + 1);
     }
+    /* Before year 1, TAFC PB201214 writes the year before Christ in five
+       digits, where four digits are read: OCONV(-1000000, 'D4') is
+       02 FEB 00771, 'D2' 02 FEB 771, 'D4/' 02/02/0077 and 'DG' -0771020
+       (tests/tafc/dates-before-year-1.b). */
+    int before_christ = year <= 0;
     if (part == 'G') {
-        char *out = allocate(8);
-        snprintf(out, 9, "%04d%02d%02d", year % 10000, month + 1, day);
+        char *out = allocate(16);
+        if (before_christ)
+            snprintf(out, 17, "-%04d%02d%02d", 1 - year, month + 1, day);
+        else
+            snprintf(out, 17, "%04d%02d%02d", year % 10000, month + 1, day);
+        out[8] = '\0';
         return out;
     }
-    char full_year[5];
-    snprintf(full_year, sizeof full_year, "%04d", year % 10000);
-    const char *suffix = full_year + 4 - width;
-    char *out = allocate(11);
-    if (part == 'Y') strcpy(out, suffix);
+    char full_year[8];
+    if (before_christ) snprintf(full_year, sizeof full_year, "%05d", (1 - year) % 100000);
+    else snprintf(full_year, sizeof full_year, "%04d", year % 10000);
+    const char *suffix = width ? full_year + 4 - width : "";
+    char *out = allocate(16);
+    if (part == 'Y') snprintf(out, 17, "%.*s", width, suffix);
     else if (separator)
-        snprintf(out, 12, "%02d%c%02d%s%s", european ? day : month + 1, separator,
-                 european ? month + 1 : day, width ? (char[]){separator, 0} : "", suffix);
+        snprintf(out, 17, "%02d%c%02d%s%.*s", european ? day : month + 1, separator,
+                 european ? month + 1 : day, width ? (char[]){separator, 0} : "", width, suffix);
     else
-        snprintf(out, 12, "%02d %.3s%s%s", day, month_names[month], width ? " " : "", suffix);
+        snprintf(out, 17, "%02d %.3s%s%s", day, month_names[month], width ? " " : "", suffix);
     return out;
 }
 

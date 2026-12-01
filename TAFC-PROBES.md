@@ -644,13 +644,24 @@ Runtime:
       Left as is: `GTS(OCONVS('99999999999999999999', 'MD3-'), '')` is 0
       in TAFC (a number past 64 bits); TAFC compares a 0.0nan as false
       (W3).
-- [ ] W8. Conversions: `ICONV('1E3', 'MTS')`: 3780 / 60; `OCONV('1,234',
-      'MD2')`: 12.34 / 1,234; `OCONVS(' ', 'MR2,$')`: $0.00 / '';
-      `FMTS(' ', '5R2')`: ' 0.00' / ''; `OCONV(CHAR(0), 'MTH')`: 12:00AM /
-      ''; MCT after digits (`12abc`: 12Abc / 12abc); `OCONV(' ', 'DW')`:
-      7 / ''; dates before year 1, which TAFC writes with the year's
-      magnitude in five digits (`OCONV(-1000000, 'D4')`: 02 FEB 00771) and
-      jbcc stops on.
+- [x] W8. Conversions (`conversion-text.b`, `dates-before-year-1.b`).
+      Fixed: ICONV MT takes any byte but a digit, A or P as a separator,
+      two in a row leaving an empty group (`'1E3'` is 3780, `'1::2'`
+      3602), and A or P as AM or PM (`'1:30P'` is 13:30); MD, MR, ML and
+      FMT drop commas before the point of a number (`OCONV('1,234', 'MD2')`
+      12.34; '1, 2' and '1.2,3' stay text) and take blanks alone as 0 for
+      MR and FMT (`OCONVS(' ', 'MR2,$')` $0.00, `FMTS(' ', '5R2')` ' 0.00')
+      but '' for MD, ML and FMT L without a width (`FMT('', 'L2')` too);
+      MCT capitalises each blank-separated word's first letter wherever it
+      is (12abc: 12Abc); date and time codes take blanks or a leading byte
+      0 as 0 (`OCONV(CHAR(0), 'MTH')` 12:00AM, `OCONV(' ', 'DW')` 7) and
+      blanks after a date number are skipped; DWA upper-cases text. Dates
+      before year 1 follow the proleptic Gregorian calendar, with the year
+      before Christ in five digits where four are read (D4 02 FEB 00771,
+      D2 771, D4/ and DY its first four digits, DG -0771020), DJ counting
+      days as in the year before Christ, and DWA SUNDAY for any day before
+      1968. Left as is: `OCONV(X, 'DA')` is '' in TAFC; the STATUS of
+      `ICONV('a1', 'MT')` is 1 or 0 from one program to another.
 - [ ] W9. CONVERT with marks and repeated characters:
       `CONVERT('b':@VM:'a', 'x':@FM, '10':@VM:'9')`: 109 / 10]9;
       `CONVERT('a b  c', '1E3', ' 12 ')`: 12 / E12E.
@@ -658,6 +669,17 @@ Runtime:
       text as it is, so probe which text becomes 0.
 - [ ] W11. INDEX with an empty search and a negative occurrence:
       `INDEX(x, '', -1)`: 1 / 0.
+- [ ] W13. Conversion differences the conversion fuzz run found after W8
+      (`just tafc-fuzz --seed 101 --functions OCONV,ICONV,OCONVS,ICONVS,
+      FMT,FMTS`): ICONV of an array as a date is '' in TAFC
+      (`ICONV(1:@VM:2:@VM:3, 'D')`: '' / 12786); ICONVS of short numbers as
+      dates (`ICONVS('007', 'D')`: 21192 / ''); OCONV MT of text that
+      starts with digits (`OCONV('12abc', 'MTS')`: 00:00:12 / 00:00:00);
+      ICONV MR and MD of blanks (`ICONV(' ', 'MR2')`: 0 / ''); -0 under MD,
+      MR and ML (`OCONV('-0', 'MD2')`: -0.00 / 0.00); ICONV MX of signed
+      text (`ICONV('-1', 'MX')`: a / ''); FMT with a quoted fill
+      (`FMT(' ', "8'0'R")`: 0.00000000 / ''); dates and times past 64 bits
+      (`OCONV('99999999999999999999', 'DW')`: 9 / jbcc stops).
 
 ## Next
 
