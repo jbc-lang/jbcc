@@ -51,6 +51,12 @@ Found by the new random differential tester and matched to TAFC PB201214
   a whole number, a decimal or text, are a deliberate discrepancy
   (TAFC-PROBES.md W3).
 
+- FOLD folds as TAFC PB201214 does (TAFC-PROBES.md W4,
+  `tests/tafc/fold-lines.b`): the whole text is one line, a field mark in
+  it an ordinary byte; the rest keeps its blanks once it fits; a break
+  drops the blanks around it and an empty rest is still a line.
+  `FOLD(5:@FM:'':@FM:7, 1)` is 5, four marks and 7, not 5]]7.
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential

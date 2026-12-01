@@ -606,8 +606,14 @@ Runtime:
       and 0.0inf.
       Left as is: `MOD(5:@VM:6, 0:@VM:4)` is 5]6 in TAFC, 5]2 in jbcc
       (an array divisor read whole); `SDIV('5.', '')` is 0 in TAFC.
-- [ ] W4. FOLD of dynamic arrays: `FOLD(5:@FM:'':@FM:7, '')`: 5 and four
-      marks then 7 / 5]]7.
+- [x] W4. FOLD (`fold-lines.b`, 17 texts at widths 0 to 6 and ''). Fixed:
+      TAFC folds the whole text as one line, a field mark being an
+      ordinary byte (`FOLD(5:@FM:'':@FM:7, '')` is 5, four marks and 7,
+      not 5]]7); the rest is the last line as it is once it fits, blanks
+      included (`FOLD('   7', 10)` keeps its blanks); a line breaks at its
+      last blank past the first byte, without the blanks before it, or is
+      cut at the width; blanks after a break are skipped and an empty rest
+      is a line (`FOLD('abc  ', 3)` is abc and '').
 - [ ] W5. Text where a count or position is expected, when TAFC's result
       is not garbage: `LEFT('x':@FM, 'x')`: x] / ''; `RIGHT('007',
       5:@FM:'':@FM:7)`: 07 / ''; `FIELD(2, ',', 'b':@VM:'a')`: '' / 2;

@@ -1380,8 +1380,8 @@ formats `D` and `MT` masks as `OCONV` does (`FMT(16376, 'D4/')` returns
 
 Width-prefixed `T` masks such as `35T` wrap at spaces when possible.
 They split overlong words, pad each block on the right, and insert
-a text mark between blocks. jbcc provisionally uses the same
-byte widths and edge-space trimming as FOLD.
+a text mark between blocks. jbcc provisionally measures them in bytes
+and trims spaces at block edges.
 
 `FMTS(array, mask)` applies the supported FMT masks to each field,
 value and subvalue, preserving delimiters and empty elements. An empty
@@ -2061,10 +2061,15 @@ The jBASE guide describes Unicode display positions under International
 Mode. [jBASE LENDP](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/jbc2_LENDP.htm).
 
 `FOLD(text, width)` wraps text into fields separated by attribute
-marks. It prefers spaces as break points, trims spaces at line edges,
-and splits words longer than the width. A zero width folds at one byte,
-following the guide's example. jbcc provisionally measures width in
-bytes and folds each existing field independently.
+marks, as TAFC PB201214 does (`tests/tafc/fold-lines.b`). It folds the
+whole text as one line, so a field mark already in it is an ordinary
+byte: `FOLD(5:@FM:7, 1)` is 5, a mark and 7 on lines of their own. The
+rest of the text is the last line as it is, blanks included, once it
+fits. Before that, a line breaks at its last blank past the first byte,
+without the blanks before the break, or is cut at the width, and the
+blanks after a break are skipped; an empty rest is still a line, so
+`FOLD('abc  ', 3)` is abc and an empty field. A zero or negative width
+folds at one byte. Width is in bytes.
 [jBASE FOLD](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/jbc2_FOLD.htm).
 
 `COMPARE(left, right[, justification])` returns -1, 0 or 1 using
