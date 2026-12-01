@@ -672,8 +672,9 @@ Runtime:
       point, quote or $: `ABSS(SQUOTE('-1'))` is 0, `ABS('$5')` 0) and stays
       as it is otherwise (`'12abc'`, `'_x'`, `'@'`). Left as is: ABSS of an
       array of byte 0 elements is 0]0 in TAFC, 0 in jbcc.
-- [ ] W11. INDEX with an empty search and a negative occurrence:
-      `INDEX(x, '', -1)`: 1 / 0.
+- [x] W11. INDEX with an empty search (`index-empty.b`). Fixed: it is 1
+      for any occurrence, negative, 0, text or past the end, and any
+      source, '' included.
 - [ ] W13. Conversion differences the conversion fuzz run found after W8
       (`just tafc-fuzz --seed 101 --functions OCONV,ICONV,OCONVS,ICONVS,
       FMT,FMTS`): ICONV of an array as a date is '' in TAFC
