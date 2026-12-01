@@ -1063,6 +1063,16 @@ static const char *without_commas(const char *value)
     return *out ? out : "0";
 }
 
+/* A lone point is 0 and a lone minus -0 to MD, MR, ML and FMT:
+   OCONV('-', 'MD3-') is 0.000- and FMT('-', 'R2') -0.00 (TAFC PB201214,
+   tests/tafc/conversion-input.b). */
+static const char *lone_number(const char *text)
+{
+    if (!strcmp(text, ".")) return "0";
+    if (!strcmp(text, "-") || !strcmp(text, "-.")) return "-0";
+    return text;
+}
+
 static const char *md_output(const char *value, const struct md_mask *md)
 {
     /* Blanks alone are '' too: MR gives 0.00 and MD '' (TAFC PB201214,
@@ -1070,10 +1080,7 @@ static const char *md_output(const char *value, const struct md_mask *md)
     int empty = !value[strspn(value, " ")];
     if (empty && md->justify != 'R') return "";
     const char *text = empty ? "0" : without_commas(value);
-    /* A lone point is 0 and a lone minus -0: OCONV('-', 'MD3-') is 0.000-
-       (TAFC PB201214, tests/tafc/conversion-input.b). */
-    if (!strcmp(text, ".")) text = "0";
-    else if (!strcmp(text, "-") || !strcmp(text, "-.")) text = "-0";
+    text = lone_number(text);
     struct decimal check;
     /* The number as FMT reads it (fmt_number): '+5' is text, and leading
        zeros stay, shifted with the digits: OCONV('0001234', 'MD2') is
@@ -3847,7 +3854,7 @@ static const char *numeric_format(const char *text, const char *mask)
     int empty = !text[strspn(text, " ")];
     if (empty && align == 'L') return "";
     const char *original = text;
-    text = empty ? "0" : without_commas(text);
+    text = empty ? "0" : lone_number(without_commas(text));
     /* Z gives '' for zero and drops leading zeros; otherwise the number
        stays as written. */
     int number_read = fmt_number(&text, &n);
@@ -4037,7 +4044,7 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
         struct decimal n;
         /* Blanks alone are 0 too, and commas in a number are dropped:
            FMT(' ', '8') is 0.00000000 (tests/tafc/conversion-input.b). */
-        const char *number = text[strspn(text, " ")] ? without_commas(text) : "0";
+        const char *number = text[strspn(text, " ")] ? lone_number(without_commas(text)) : "0";
         if (!fmt_number(&number, &n)) return text;
         return fmt_number_text(n, (size_t)(*mask - '0'));
     }
@@ -4086,7 +4093,7 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
             if (align == 'L' && !width) return "";
             text = "0";
         }
-        const char *number = without_commas(text);
+        const char *number = lone_number(without_commas(text));
         if (fmt_number(&number, &n)) text = fmt_number_text(n, (size_t)precision);
     }
     if (!width) return text;
@@ -5359,7 +5366,17 @@ static const char *range_test(const char *value, const char *mask, const char *f
                               int column)
 {
     struct decimal n;
-    int numeric = *value && parse_decimal(value, &n), inside = 0;
+    /* The value's integer part, truncated toward zero, is tested, a lone
+       point being 0: OCONV('10.5', 'R1,10') is 10.5 and OCONV('.5',
+       'R1,10') '' (TAFC PB201214, tests/tafc/range-fractions.b). */
+    const char *number = lone_number(value);
+    int numeric = *number && parse_decimal(number, &n), inside = 0;
+    const char *whole = "0";
+    if (numeric && n.digits) {
+        char *digits = allocate(n.digits + 1);
+        snprintf(digits, n.digits + 2, "%s%.*s", n.sign < 0 ? "-" : "", (int)n.digits, n.whole);
+        whole = digits;
+    }
     const char *p = mask + 1;
     for (;;) {
         char *end;
@@ -5376,9 +5393,9 @@ static const char *range_test(const char *value, const char *mask, const char *f
         if (numeric) {
             char bound[24];
             snprintf(bound, sizeof bound, "%lld", low);
-            int above = jbc_compare(value, bound, -1) >= 0;
+            int above = jbc_compare(whole, bound, -1) >= 0;
             snprintf(bound, sizeof bound, "%lld", high);
-            if (above && jbc_compare(value, bound, -1) <= 0) inside = 1;
+            if (above && jbc_compare(whole, bound, -1) <= 0) inside = 1;
         }
         p = end;
         if (!*p) break;
