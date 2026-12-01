@@ -5544,39 +5544,46 @@ const char *jbc_checksum(const char *text, const char *file, int line, int colum
     return size_value(sum);
 }
 
+/* FOLD folds the whole text as one line, a field mark being an ordinary
+   byte, as TAFC PB201214 does (tests/tafc/fold-lines.b). What is left is
+   the last line as it is, blanks included, when it fits; otherwise the
+   line breaks at the last blank past its first byte within the width,
+   without the blanks before it, or is cut at the width. Blanks after a
+   break are skipped, and an empty rest is still a line:
+   FOLD('abc  ', 3) is abc]'' and FOLD(5:@FM:7, 1) is 5, a mark and 7. */
 const char *jbc_fold(const char *text, const char *size, const char *file, int line, int column)
 {
     struct decimal n;
     /* A width below 1, text or a fraction folds as TAFC PB201214 does:
        truncated, and at least 1 (FOLD('text', -1) is t, e, x, t). */
+    size = trim_blanks(size); /* FOLD(1.5, ' 12 ') folds at 12 */
     int64_t requested = parse_decimal(size, &n) ? index_value(size) : 0;
     uintmax_t width = requested > 0 ? (uintmax_t)requested : 1;
-    size_t length = strlen(text);
+    size_t length = jbc_size(text);
     if (!length) return "";
-    /* Only a break within a word adds a byte without consuming a space. */
-    size_t extra = (size_t)((length - 1) / width);
-    if (extra > SIZE_MAX - length) numeric_error(file, line, column, "FOLD result too large");
-    char *out = allocate(length + extra), *write = out;
-    const char *field = text;
+    /* Each line takes at least one byte and adds at most one mark. */
+    if (length > SIZE_MAX / 2) numeric_error(file, line, column, "FOLD result too large");
+    char *out = allocate(2 * length), *write = out;
+    const char *start = text, *end = text + length;
     for (;;) {
-        const char *mark = strchr(field, 254);
-        const char *end = mark ? mark : field + strlen(field);
-        const char *start = skip_wrap_spaces(field, end);
-        while (start < end) {
-            const char *next;
-            size_t take = word_wrap_line(start, end, width, &next);
-            memcpy(write, start, take);
-            write += take;
-
-            start = next;
-            if (start < end) *write++ = (char)254;
+        size_t remaining = (size_t)(end - start);
+        if (remaining <= width) {
+            memcpy(write, start, remaining);
+            write += remaining;
+            break;
         }
-        if (!mark) break;
+        size_t take = (size_t)width, split = take;
+        while (split > 1 && start[split - 1] != ' ') --split;
+        if (split > 1) {
+            take = split - 1;
+            while (take > 1 && start[take - 1] == ' ') --take;
+        }
+        memcpy(write, start, take);
+        write += take;
         *write++ = (char)254;
-        field = mark + 1;
+        start = skip_wrap_spaces(start + take, end);
     }
-    *write = '\0';
-    return out;
+    return finish_bytes(out, (size_t)(write - out));
 }
 
 const char *jbc_not(const char *s)

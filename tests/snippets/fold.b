@@ -1,4 +1,5 @@
-* The guide wraps at spaces, splits long words and treats zero as one.
+* The guide wraps at spaces, splits long words and treats zero as one;
+* TAFC PB201214 agrees (tests/tafc/fold-lines.b).
 CRT CONVERT(@FM, '^', FOLD('Words grow longer', 5))
 CRT CONVERT(@FM, '^', FOLD('  ab  cd   ef ', 7))
 CRT CONVERT(@FM, '^', FOLD('xx extraordinary', 5))
