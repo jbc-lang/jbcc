@@ -2008,8 +2008,9 @@ byte uses its first mapping, as TAFC does. [CONVERT](https://jbc-lang.org/pages/
 `INDEX(text, needle, occurrence)` returns the one-based byte position of
 the requested match, or zero when it is missing. For example,
 `INDEX('ab--ab', 'ab', 2)` returns 5. As in TAFC PB201214, matches do
-not overlap, a fractional occurrence is truncated toward zero, an empty
-needle is found at position 1, and a nonpositive occurrence returns zero.
+not overlap, a fractional occurrence is truncated toward zero, a
+nonpositive occurrence returns zero, and an empty needle is found at
+position 1 whatever the occurrence (`tests/tafc/index-empty.b`).
 [INDEX](https://jbc-lang.org/pages/index.html).
 
 LEFT and RIGHT extract leading and trailing bytes respectively. For example,

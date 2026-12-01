@@ -99,6 +99,10 @@ Found by the new random differential tester and matched to TAFC PB201214
   sign, point, quote or $), as TAFC PB201214 does: `ABS('$5')` is 0, while
   `ABS('12abc')` stays 12abc (TAFC-PROBES.md W10, `tests/tafc/abs-text.b`).
 
+- INDEX with an empty search is 1 whatever the occurrence, as TAFC PB201214
+  gives it: `INDEX(X, '', -1)` is 1, was 0 (TAFC-PROBES.md W11,
+  `tests/tafc/index-empty.b`).
+
 ### Added
 
 - `just tafc-fuzz` (`tools/tafc_crosscheck/fuzz.py`): random differential

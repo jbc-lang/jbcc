@@ -7814,11 +7814,13 @@ void jbc_ins(jbc_variable *slot, const char *value, const char **indices, int co
 const char *jbc_index(const char *text, const char *needle, const char *occurrence,
                       const char *file, int line, int column)
 {
-    int64_t remaining = truncated(occurrence, file, line, column);
     size_t width = jbc_size(needle), length = jbc_size(text);
-    if (remaining < 1) return "0";
-    /* An empty needle is found at position 1 (TAFC, tests/tafc/search-edges.b). */
+    /* An empty needle is found at position 1, whatever the occurrence:
+       INDEX(X, '', -1) is 1 (TAFC PB201214, tests/tafc/search-edges.b,
+       index-empty.b). */
     if (!width) return "1";
+    int64_t remaining = truncated(occurrence, file, line, column);
+    if (remaining < 1) return "0";
     const char *cursor = text, *end = text + length;
     while ((cursor = find_bytes(cursor, (size_t)(end - cursor), needle, width)) != NULL) {
         if (--remaining == 0) return size_value((size_t)(cursor - text) + 1);
