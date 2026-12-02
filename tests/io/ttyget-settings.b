@@ -1,5 +1,6 @@
 P = GETENV('JBCC_TEST_PTY')
 OPENDEV P TO F ELSE ABORT
+S = 'kept'
 TTYGET Settings FROM F SETTING S ELSE ABORT
 CRT S:':':STATUS()
 CRT Settings<1,1>:':':Settings<1,2>:':':Settings<1,3>

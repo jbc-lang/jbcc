@@ -1,12 +1,11 @@
-aRN|	0
+aRN|	kept
 en
-short	128	0
+short	kept	1
 d
-eof	128
+eof	32768
 readonly	24576
-pending	128
-wrote	0
+wrote	24576
 A
 B
-nul	0	780079
+nul	24576	780079
 z

@@ -1,3 +1,4 @@
+S = 'kept'
 OSWRITE 'new':CHAR(128) TO 'payload' SETTING S
 CRT S:':':STATUS()
 OSWRITE CHAR(10):'tail' APPEND ON 'payload'

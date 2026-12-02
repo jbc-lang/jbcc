@@ -1,3 +1,4 @@
+S = 'kept'
 OPENDEV GETENV('JBCC_TEST_PTY') TO F ELSE ABORT
 TTYGET Original FROM F ELSE ABORT
 Settings = Original

@@ -135,6 +135,80 @@ other folders are a first count only: their tests run under pytest with
 files, arguments, input or environment that the probe run does not give
 them, so a difference there is not yet a finding, and nothing was recorded.
 
+## Program sweep on 2026-12-02
+
+The programs of `tests/io`, `tests/programs` and `tests/routines` that
+print something else under TAFC, or that jbcc stops in, were gone through
+one by one, as the snippets were (TAFC-PROBES.md, batch 26). A fresh count
+before the sweep had 124 of them (98 differ, 26 where jbcc fails); the
+table above is an older count. After it:
+
+| Folder | Programs | Same output | Differ | jbcc fails | TAFC rejects | jbcc rejects |
+|---|---:|---:|---:|---:|---:|---:|
+| `tests/io` | 179 | 99 | 39 | 7 | 33 | 1 |
+| `tests/programs` | 520 | 238 | 39 | 16 | 225 | 2 |
+| `tests/routines` | 142 | 64 | 12 | 1 | 46 | 19 |
+
+Twelve programs match now, and two that matched differ in this run only
+because TAFC's answer changes from run to run. What a difference was
+found to be decides where it went: a jbcc difference that a TAFC probe
+confirmed was fixed and the probe recorded in `tests/tafc`; the rest stay,
+for the reason given.
+
+Fixed, and matching now:
+
+| Program | Cause |
+|---|---|
+| `io/create-null-handle`, `io/seq-create` | CREATE of `''` takes ELSE; a second pending handle opens the file made meanwhile; WEOFSEQ on READONLY does nothing; SETTING is left alone |
+| `io/nobuf-errors` | NOBUF on an open handle takes THEN; a pending one stops with NOT_FILE_VAR |
+| `io/osdelete-missing` | OSDELETE gives 128 and the system's error, and runs on without ON ERROR |
+| `io/release-on-error-…` | RELEASE with ON ERROR leaves `STATUS()` -1 |
+| `io/write-lists` | WRITELIST leaves SETTING alone |
+| `programs/executable-math-and-exit`, `routines/callonexit-…/exit_1` to `exit_5` | CALLONEXIT returns the number of names and passes the whole text |
+
+The same probes changed READSEQ, READBLK, WRITESEQ, WRITEBLK, SEEK, FLUSH,
+OPENSEQ, OSOPEN, OPENDEV, OSREAD and OSWRITE, whose tests need files the
+probe run does not give them and are compared under pytest only
+(CHANGELOG.md, "Unreleased").
+
+The 114 that remain, by cause:
+
+| Cause | Programs | Count |
+|---|---|---:|
+| An invalid operand: jbcc stops with its own diagnostic or goes on with 0, where TAFC reports another error, reads a stale number or prints odd bytes | `io`: `block-io-operand-diagnostics/invalid_1`–`4`, `cursor_1`, `fileinfo-unsupported-key`, `input-length-diagnostics/input_1`, `ioctl-unsupported-command`, `readt_1`, `readt_2`, `readv`, `report_3`, `rewind_1`, `rewind_2`, `rewind_4`, `timed-input-diagnostics/input-variant-2`, `timeout_2`, `weof_1`–`3`, `writet_1`, `writet_2`, `writev_1`–`4`; `programs`: `insert-nonnumeric-index`, `change-variant-2`, `div_1`, `division-by-zero`, `hex_1`, `date_11`, `date_13`, `indexed-jump-range`, `latin1-…/encoding_1`–`5`, `ln_1`, `readxml`, `readxmlu`, `rnd_2`, `rnd_4`, `rnd_5`, `spaces_5`; `routines`: `forward-matrix-errors-…/forward`, `local-dimension-errors/bad_3`, `runtime-common-dimension-errors/bad_3`, `indirect-call-diagnostics/main_1`, `main_2`, `main_4`, `indirect-matrix-call-…/main_1`, `empty-mat-actual-…/main` | 54 |
+| The test's files, input, terminal, clock or host, which the probe run does not give | `io`: `chdir`, `data-queued-input`, `echo-controls-…`, `fileinfo-sequential-handle`, `host-info`, `input-negative-one-…` (2), `input-underscore-…`, `keyin-…` (2), `putenv`, `timezone`; `programs`: `account-…` (2), `banner`, `date-and-time`, `invalid-port-number-…`, `pid-…`, `port-number-…`, `snake`, `tafc-strict/accepts/in-else-of-if`, `timedate-midnight`, `timestamp-clock`, `unique-key`, `userstats-…` (2), `who-…`; `routines`: `parasentence-main`, `sentence-function-…/caller` | 29 |
+| A printer: jbcc needs `JBCC_PRINT_DIR`, TAFC its spooler | `io`: `footing-printer-page`, `hush-terminal-input-and-printer`, `lptrhigh-print-destination`, `print-units`, `report_1`, `report_2` | 6 |
+| A backend jbcc does not have | `programs`: `cipher-diagnostics/decrypt-5`, `encrypt-5`, `itype-missing-backend`, `jbasecoredump-missing-backend`, `transactions_1`–`5`, `license` | 10 |
+| A difference that is kept (below) | `io`: `flush-sequential-file`, `oswrite-regular-files`; `programs`: `capturing`, `execute-large-stdout-and-stderr`, `execute-variant-2`, `duplicate-package`, `increment-…/step`, `jump-discards-step-…`, `return-to-bypasses-for-…`, `life`, `case-assignment-without-semicolon`, `lit-equates-…/main`; `routines`: `conditional-calls/main`, `forward-matrix-declarations-…/main`, `local-dimensions-per-invocation/main` | 15 |
+
+The kept differences:
+
+- EXECUTE: TAFC runs the command without a shell and gives RETURNING two
+  values; jbcc runs a shell (`capturing`, `execute-…`,
+  `flush-sequential-file`).
+- `OSWRITE value APPEND TO path`: TAFC replaces the file, jbcc appends, as
+  the guide says (`oswrite-regular-files`).
+- The order of evaluation inside one expression: TAFC evaluates the right
+  operand first and reads a variable when it is used, so `N - N++` with N
+  at 4 is 1 and `N + (IF N THEN BUMP(N) ELSE 0)` reads N after BUMP has
+  changed it; jbcc goes from left to right (`increment-…/step`,
+  `conditional-calls`, `local-dimensions-per-invocation`).
+- `EQUATE name LIT "text"`: TAFC does not replace equated names inside
+  the text; jbcc does, as T24's `CONV.DR.DEL` expects (`lit-equates-…`).
+- `CASE X Y = 2`: TAFC reads the condition `X:Y = 2`; jbcc reads `CASE X`
+  and the statement `Y = 2` (`case-assignment-without-semicolon`).
+- A jump into a FOR loop with a STEP: jbcc stops at NEXT with its own
+  diagnostic; TAFC goes on, without end in `jump-discards-step-…`
+  (`return-to-bypasses-for-…` is the other).
+- A matrix used before its DIM runs, and element (0,0) of a
+  two-dimensional matrix exists; both stop in TAFC
+  (`forward-matrix-declarations-…`, `life`).
+- A second `$PACKAGE`: TAFC prints nothing and ends (`duplicate-package`).
+
+`change-variant-2` and `spaces_5` matched in the count before the sweep:
+TAFC reads a stale number there and answers differently from run to run,
+and one run of this kind printed 7 GB.
+
 The sections below are the list as written before the first run.
 
 ## What the check needs

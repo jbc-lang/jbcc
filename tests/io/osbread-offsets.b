@@ -1,3 +1,4 @@
+S = 'kept'
 OSOPEN 'data' READONLY TO F ELSE ABORT
 AT = 1
 LENGTH = 2

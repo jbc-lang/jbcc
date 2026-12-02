@@ -1,9 +1,9 @@
-0
+kept
 [first]
 []
 1024
 last
-eof 128
-24576
+eof 32768
+readonly 24576
 already closed
 done

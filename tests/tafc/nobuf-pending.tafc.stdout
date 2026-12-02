@@ -1,0 +1,2 @@
+ ** Error [ NOT_FILE_VAR ] ** 
+Variable is not an opened file descriptor , Line     6 , Source nobuf-pending.b

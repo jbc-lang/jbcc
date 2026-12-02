@@ -57,6 +57,58 @@ Found by running the snippets that differed from TAFC PB201214 one by one
 - `@(column, row)` keeps the low 32 bits of a coordinate:
   `@(4294967301,0)` is column 5.
 
+Found by running the programs of `tests/io`, `tests/programs` and
+`tests/routines` that differed from TAFC PB201214 (TAFC-PROBES.md, batch
+26; `tests/tafc/sequential-status.b`, `sequential-arms.b`,
+`os-file-status.b`, `seek-offsets.b`, `callonexit*.b` and the
+`*-pending.b` probes):
+
+- The sequential and OS file statements leave their SETTING variable
+  alone when they work; jbcc gave it 0. This holds for OPENSEQ, OPENDEV,
+  OSOPEN, CREATE, READSEQ, READBLK, WRITESEQ, WRITEBLK, WEOFSEQ, FLUSH,
+  NOBUF, SEEK, DELETESEQ, OSREAD, OSWRITE, OSDELETE, OSBREAD, OSBWRITE,
+  TTYGET, TTYSET and WRITELIST. A program that prints the variable after a
+  success without assigning it first now gets the unassigned-variable
+  warning.
+- READSEQ and READBLK at the end of the file keep the variable's value
+  and give SETTING 32768 with `STATUS()` 1; jbcc cleared the variable and
+  gave 128. READBLK takes THEN with the bytes that are left when they
+  are fewer than it asked for; jbcc took ELSE.
+- WRITESEQ to a READONLY handle takes ELSE even when the statement has
+  ON ERROR, with 24576 in SETTING and the system's error 13 in
+  `STATUS()`. WEOFSEQ on a READONLY handle does nothing and takes THEN;
+  jbcc took ON ERROR or ELSE with 24576.
+- SEEK, WRITEBLK and NOBUF leave `STATUS()` as it was.
+- SEEK takes THEN for every numeric offset: a fraction is cut off, a
+  position before the start leaves the file where it is and an offset too
+  large for the host is the end of the file; jbcc took ELSE with 32768.
+- SEEK, NOBUF, READBLK and WRITEBLK on a handle whose file OPENSEQ did
+  not find stop with NOT_FILE_VAR, as READSEQ and FLUSH did; jbcc took
+  ELSE with 128. NOBUF on an open handle always takes THEN; after a read
+  jbcc took ELSE with 32768 or stopped.
+- CREATE on a pending handle whose file another handle has made opens the
+  file and takes THEN; jbcc took ELSE. CREATE of an empty value or of an
+  open handle takes ELSE; for the empty value jbcc stopped with "CREATE
+  requires an OPENSEQ handle".
+- OPENSEQ, OPENDEV and OSOPEN leave `STATUS()` 0 for a missing file (was
+  128) and the system's error 9 for a directory (was 32768).
+- OSDELETE that fails gives SETTING 128 for a missing file and 32768
+  otherwise, leaves the system's error number in `STATUS()` and, without
+  ON ERROR, runs on; jbcc gave 1 to both and stopped with "OSDELETE
+  failed". DELETESEQ of a missing file leaves `STATUS()` 2.
+- OSWRITE writes byte 128 as it is, where jbcc wrote byte 0, and ends the
+  file with a newline: `OSWRITE 'x' TO F` writes `x` and a newline, and a
+  field mark the text ends with becomes that newline. OSREAD drops the
+  final newline, so the text reads back as written.
+- RELEASE with ON ERROR of a variable that holds no file sets `STATUS()`
+  to -1; jbcc gave 128.
+- CALLONEXIT returns the number of names registered so far, where jbcc
+  returned 0 for success and an error number otherwise; the subroutine
+  receives the whole text, its name first, where jbcc passed the text
+  after the first value mark. A name without a linked subroutine is
+  counted and passed over, and names registered while the subroutines
+  run are counted from 1 again and not called.
+
 ### Added
 
 - `--tafc-strict` also refuses `THEN` or `ELSE` after an IN without FOR,
