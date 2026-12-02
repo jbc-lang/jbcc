@@ -65,6 +65,12 @@ Found by running the snippets that differed from TAFC PB201214 one by one
 
 ### Fixed
 
+- In a unit test (`tools/run_tuts.py`), a READ, READU or MATREAD of a file
+  the target never opened takes ELSE again, and CLOSESEQ of one, or of a
+  file OPENSEQ did not find, does nothing. Since 0.14.0 they stopped with
+  NOT_FILE_VAR or "CLOSESEQ failed" there as in a compiled program, where
+  TAFC stops too, and 52 R19 unit tests that had passed ended in an
+  error. Compiled programs are unchanged.
 - The runtime compiles with GCC 15 under `-Wall -Wextra -Werror`, as
   jbcc's tests and corpus tools build it: GCC 15 (Ubuntu 26.04) rejected
   seven `snprintf` calls whose buffers only fitted the values they are

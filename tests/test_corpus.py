@@ -1495,6 +1495,19 @@ def test_utf_matread_and_opened_file_stubs(compiler):
     )
 
 
+def test_utf_reads_and_closeseq_of_files_never_opened(compiler):
+    """In a unit test, READ, READU and MATREAD of a file the target never
+    opened take ELSE, and CLOSESEQ of one, or of a file OPENSEQ did not
+    find, does nothing (TUT.md)."""
+    run = utf_build(
+        compiler, 'unopened.tut', 'SAMPLE.UNOPENED.b', stub_missing=True
+    )
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 1 checks in 1 runs\n',
+    )
+
+
 def test_utf_stubbed_reads_and_empty_record_parameters(compiler):
     """A stubbed read without a value of its own answers from the records;
     a stub's '' takes a record when no stub matches exactly."""
