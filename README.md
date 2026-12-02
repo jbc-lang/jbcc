@@ -451,6 +451,13 @@ uses scalar and matrix targets for these statements.
 In expressions, a prefix operator returns the updated value and a
 postfix operator returns the previous value. jbcc evaluates operands
 from left to right, including when they refer to the same variable.
+TAFC PB201214 evaluates the right operand of an operator first and reads
+a plain variable when the operator runs, so an expression that changes a
+variable it also reads gives another answer there: with N at 4,
+`N - N++` is 1 in TAFC and 0 in jbcc, and `N++ + N++ * 2` is 13 in TAFC
+and 14 in jbcc. The same holds for a function that changes its argument:
+with N at 1 and a BUMP that adds 1 to it, `N + BUMP(N)` is 4 in TAFC and
+3 in jbcc (TAFC-PROBES.md, batch 26).
 [Numeric variables](https://jbc-lang.org/pages/numeric_variables.html).
 
 The generated file includes the C runtime. Values are immutable strings. Assignment preserves a copied value, and loop
@@ -1615,7 +1622,9 @@ is reported on standard error as `!!! Error message ... not found !!!`
 DIM and DIMENSION accept comma-separated declarations with positive integer
 bounds, including expanded EQUATE constants. Indices run from zero through
 the declared bound, inclusive, in this subset. Supply one index per
-dimension.
+dimension. TAFC PB201214 has element 0 of a vector only: a zero subscript
+of a two-dimensional matrix, as in `G(0,1)`, stops there with ARRAY_SUBS
+(TAFC-PROBES.md, batch 26).
 
 Local matrices belong to one invocation. Passing an element to CALL passes
 that slot by reference.
@@ -1625,7 +1634,12 @@ source than the DIM or COMMON declaration. The compiler determines their
 rank from the declaration, including in inserts. Fixed-size matrices are
 available from routine entry. Runtime-sized matrices still require
 execution of the declaration before use. This follows the reference
-compiler's assumed-array rule.
+compiler's assumed-array rule. At run time TAFC PB201214 wants the
+declaration executed first for every matrix: `Rows(2) = 'x'` before
+`DIM Rows(3)` has run stops with ARRAY_NOT_ARRAY, where jbcc runs on. A
+DIM later in the source that a GOSUB has already run is fine in both; a
+COMMON matrix used above its COMMON line stops in TAFC all the same
+(TAFC-PROBES.md, batch 26).
 
 Before a local DIM appears in the source, an unsubscripted assignment,
 expression or CALL argument can use the same name as a scalar. jbcc
@@ -1845,7 +1859,11 @@ callee reads the status field, selects a CASE arm, and updates the output.
   the current counter and the loop then checks its current bound. The
   caller must assign the counter before reaching NEXT. For a loop with
   an explicit STEP, NEXT reports a source diagnostic if the jump skipped
-  the step expression. This policy is provisional. T24's
+  the step expression. TAFC PB201214 goes on there with a step of its
+  own: `RETURN TO` a label inside `FOR I = 99 TO 2 STEP 2` with I at 0
+  prints 0 and 2, and a GOTO back into a finished loop can run without
+  end (UT-TAFC-COMPILE-CHECK.md, "Program sweep on 2026-12-02"). This
+  policy is provisional. T24's
   BL.BILL.CROSSVAL assigns the counter before jumping and can set the
   bound before NEXT. The reference generator emits a direct jump and
   delegates NEXT to its runtime macro. [FOR](https://jbc-lang.org/pages/for.html)
@@ -1924,6 +1942,12 @@ callee reads the status field, selects a CASE arm, and updates the output.
   or multiple statements. For example, `EQUATE SHOW.IT LIT "CRT 'ready'"`
   defines a statement, and `EQUATE MESSAGE TO 'ready'` defines a string
   value. Tokens from quoted expansions point inside the definition.
+  Names in LIT text that are equated themselves are replaced, as T24's
+  `CONV.DR.DEL` expects of `EQU AGENCY.NOSTRO LIT
+  "'AGENCY':FM:EB.AG.NOSTRO.ACCT.NO"`. TAFC PB201214 does not replace
+  them: after `EQUATE TWO TO 2` and `EQUATE THREE LIT "TWO + 1"`,
+  `THREE` is 3 in jbcc and 1 in TAFC, where TWO is an unassigned
+  variable in that text (TAFC-PROBES.md, batch 26).
   A name inside its own expansion stays a plain name, as in the local
   reference and the C preprocessor: after `EQU A.B TO A.B`, `A.B` is the
   variable (or, in R19, the component constant) `A.B`.
@@ -1952,7 +1976,12 @@ callee reads the status field, selects a CASE arm, and updates the output.
 - BEGIN CASE evaluates conditions in order, executes the first true arm,
   and resumes after END CASE. Use CASE 1 for a default. The reference
   grammar allows zero arms. When the block is empty or contains only
-  comments, execution continues with the statement after END CASE. [CASE](https://jbc-lang.org/pages/case.html)
+  comments, execution continues with the statement after END CASE. An
+  assignment can follow the condition without `;`: jbcc reads
+  `CASE X Y = 2` as `CASE X` and the statement `Y = 2` when Y has not
+  appeared before. TAFC PB201214 reads Y as a format mask there, the
+  condition being `FMT(X, Y) = 2`, as jbcc does when Y is a known
+  variable (TAFC-PROBES.md, batch 26). [CASE](https://jbc-lang.org/pages/case.html)
 
 ## Built-in functions
 
@@ -2039,7 +2068,8 @@ as array marks in jBC values. For example, `UTF8(@FM)` emits the two
 bytes for U+00FE. `LATIN1(value)` decodes UTF-8 characters in the range
 U+0001 through U+00FF back to bytes. jbcc provisionally reports a
 source-located error for malformed UTF-8 or an unrepresentable
-character. Both functions operate on the supplied runtime value,
+character. TAFC PB201214 returns bytes for such text instead, 02 for a
+lone C2 and AC for the euro sign (TAFC-PROBES.md, batch 26). Both functions operate on the supplied runtime value,
 independently of the source encoding flag.
 [UTF8](https://jbc-lang.org/pages/utf8.html), [LATIN1](https://jbc-lang.org/pages/latin1.html), [jBASE CHAR](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/jbc2_CHAR.htm).
 
@@ -2486,7 +2516,9 @@ return empty values. jbcc maps canonical mode to line mode and
 noncanonical mode to raw mode. A regular file returns 32768 and a
 closed or pending handle returns 128. Errors clear the destination and
 take `ELSE` when supplied. Printer and tape channel forms remain
-unsupported. [TTYGET](https://www.ibm.com/docs/en/iis/11.7.0?topic=functions-ttyget-statement).
+unsupported. TAFC PB201214 does none of this: TTYGET takes THEN for any
+open handle, a regular file included, and gives the variable `''`, and
+TTYSET takes THEN for settings jbcc refuses (TAFC-PROBES.md, batch 26). [TTYGET](https://www.ibm.com/docs/en/iis/11.7.0?topic=functions-ttyget-statement).
 
 `TTYSET Settings ON F [SETTING S]` applies the fields supported by
 `TTYGET` to a POSIX terminal. It accepts either conditional arm.
@@ -3060,7 +3092,10 @@ replaces the named list. jbcc stores field-mark-separated bytes and encodes
 the list name as a single filename. This directory format is specific to
 jbcc. `SETTING Status` is left alone on success and reports 128 for a missing directory,
 24576 for permission errors and 32768 for other write errors. A failed write
-runs the optional `ON ERROR` arm.
+runs the optional `ON ERROR` arm. `WRITELIST Items ON '0'` saves a list
+named 0, which `READLIST L FROM '0'` reads; TAFC PB201214 leaves no list
+after it, neither a saved one nor the default list (TAFC-PROBES.md,
+batch 26).
 
 `READLIST L FROM Name SETTING N THEN ... ELSE ...` assigns the list and
 its element count. Use `READNEXT` to iterate it. An empty saved list takes
@@ -3577,6 +3612,10 @@ from. Two components with different layouts for one class make the
 lookup ambiguous.
 
 The compiler preserves `$PACKAGE` and `$USING` in source order.
+TAFC PB201214 predates components: it runs the statements before a
+`$PACKAGE` line and nothing after it, without an error, so a program with
+the directive on its first line prints nothing there (TAFC-PROBES.md,
+batch 26).
 The JSON reports their names and locations, including directives read
 before a failed include. With `--t24-component-calls`, the checker reads
 catalogued `.component` declarations for fully qualified methods,

@@ -195,15 +195,16 @@ The kept differences:
   `conditional-calls`, `local-dimensions-per-invocation`).
 - `EQUATE name LIT "text"`: TAFC does not replace equated names inside
   the text; jbcc does, as T24's `CONV.DR.DEL` expects (`lit-equates-…`).
-- `CASE X Y = 2`: TAFC reads the condition `X:Y = 2`; jbcc reads `CASE X`
+- `CASE X Y = 2` where Y has not appeared before: TAFC reads Y as a
+  format mask, the condition being `FMT(X, Y) = 2`; jbcc reads `CASE X`
   and the statement `Y = 2` (`case-assignment-without-semicolon`).
 - A jump into a FOR loop with a STEP: jbcc stops at NEXT with its own
   diagnostic; TAFC goes on, without end in `jump-discards-step-…`
   (`return-to-bypasses-for-…` is the other).
-- A matrix used before its DIM runs, and element (0,0) of a
-  two-dimensional matrix exists; both stop in TAFC
+- A matrix used before its DIM has run, and a zero subscript of a
+  two-dimensional matrix; both stop in TAFC
   (`forward-matrix-declarations-…`, `life`).
-- A second `$PACKAGE`: TAFC prints nothing and ends (`duplicate-package`).
+- `$PACKAGE`: TAFC runs nothing after the line (`duplicate-package`).
 
 `change-variant-2` and `spaces_5` matched in the count before the sweep:
 TAFC reads a stale number there and answers differently from run to run,
