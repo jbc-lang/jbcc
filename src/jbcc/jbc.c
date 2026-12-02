@@ -11846,7 +11846,10 @@ const char *jbc_itype(const char *descriptor, const char *file, int line, int co
 /* DYNTOXML, XMLTODYN and XMLTOXML as TAFC PB201214 gives them
    (tests/tafc/xml-transforms.b). TAFC transforms with Xalan; jbcc loads
    libxml2 and libxslt when a program first transforms, so that programs
-   link without them, and stops as before when they are missing. */
+   link without them, and stops as before when they are missing. libxml2
+   is taken through libxslt where the loader allows, so that both are the
+   pair the system built together whatever libxml2 is called there:
+   libxml2.so.2 up to 2.13, libxml2.so.16 from 2.14 (Ubuntu 26.04). */
 static struct {
     int tried;
     void *(*read)(const char *, int, const char *, const char *, int);
@@ -11868,14 +11871,18 @@ static int xslt_load(void)
 {
     if (xslt.tried) return xslt.read != NULL;
     xslt.tried = 1;
-    static const char *xml_names[] = {"libxml2.so.2", "libxml2.2.dylib", "/usr/lib/libxml2.2.dylib"};
+    static const char *xml_names[] = {"libxml2.so.2", "libxml2.so.16", "libxml2.2.dylib",
+                                      "/usr/lib/libxml2.2.dylib"};
     static const char *xslt_names[] = {"libxslt.so.1", "libxslt.1.dylib", "/usr/lib/libxslt.1.dylib"};
     void *xml = NULL, *xsl = NULL;
-    for (size_t i = 0; !xml && i < sizeof xml_names / sizeof *xml_names; ++i)
-        xml = dlopen(xml_names[i], RTLD_NOW | RTLD_GLOBAL);
     for (size_t i = 0; !xsl && i < sizeof xslt_names / sizeof *xslt_names; ++i)
         xsl = dlopen(xslt_names[i], RTLD_NOW | RTLD_GLOBAL);
-    if (!xml || !xsl) return 0;
+    if (!xsl) return 0;
+    /* dlsym on a handle also searches what it depends on. */
+    if (dlsym(xsl, "xmlReadMemory")) xml = xsl;
+    for (size_t i = 0; !xml && i < sizeof xml_names / sizeof *xml_names; ++i)
+        xml = dlopen(xml_names[i], RTLD_NOW | RTLD_GLOBAL);
+    if (!xml) return 0;
     /* POSIX: a function pointer converts through a void * from dlsym. */
 #define XSLT_SYMBOL(handle, field, name) \
     *(void **)(&xslt.field) = dlsym(handle, name)
