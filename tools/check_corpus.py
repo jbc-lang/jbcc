@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
 from decimal import Decimal
@@ -17,10 +17,11 @@ from importlib import import_module
 from pathlib import Path
 
 if __package__:
-    from . import runtime_object
+    from . import c_batch, runtime_object
     from .api_coverage import Coverage, read_catalogues, record_calls
     from .t24_components import read_component_members
 else:
+    import c_batch
     import runtime_object
     from api_coverage import Coverage, read_catalogues, record_calls
     from t24_components import read_component_members
@@ -31,6 +32,8 @@ COMPILER = import_module("jbcc.compiler")
 RUNTIME = COMPILER.read_runtime()
 # The checks every unit's C passes, as jbcc's native builds compile it.
 C_CHECK_FLAGS = ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic"]
+# Units per cc run (--c-batch). Past about 32 the time no longer falls.
+C_BATCH = 32
 R07_LA_PARAMETER_STUB = ROOT / "tools/corpus_stubs/r07/I_F.LA.PARAMETER"
 
 T24_SOURCE_FIXES = {
@@ -512,6 +515,7 @@ worker_component_members = None
 
 
 worker_runtime_objects = None
+worker_header_names = None
 
 
 def initialize_worker(include_index, component_members, runtime_directory=None):
@@ -568,7 +572,11 @@ def check(
     t24_tests=False,
     include_index=None,
     component_members=None,
+    defer_c=False,
 ):
+    """The file's result. With defer_c, a translated unit gives its
+    generated C and a function from cc's (returncode, stderr) to the
+    result instead, so check_chunk can check several units at once."""
     path = root / relative
     fixes = []
     calls = []
@@ -745,13 +753,30 @@ def check(
             + prototypes
             + [unit.render()]
         )
-        returncode, stderr = check_c(generated)
-        if returncode:
+
+        def checked(returncode, stderr):
+            if returncode:
+                return (
+                    relative,
+                    "C diagnostic",
+                    stderr.splitlines()[0],
+                    [],
+                    fixes,
+                    suppressed_next_warnings,
+                    calls,
+                    stubs,
+                    lookups,
+                    package_directives,
+                )
+            warnings = [
+                warning.replace(str(root) + os.sep, "")
+                for warning in unit.warnings
+            ]
             return (
                 relative,
-                "C diagnostic",
-                stderr.splitlines()[0],
-                [],
+                "translated",
+                linkage_diagnostic,
+                warnings,
                 fixes,
                 suppressed_next_warnings,
                 calls,
@@ -759,21 +784,10 @@ def check(
                 lookups,
                 package_directives,
             )
-        warnings = [
-            warning.replace(str(root) + os.sep, "") for warning in unit.warnings
-        ]
-        return (
-            relative,
-            "translated",
-            linkage_diagnostic,
-            warnings,
-            fixes,
-            suppressed_next_warnings,
-            calls,
-            stubs,
-            lookups,
-            package_directives,
-        )
+
+        if defer_c:
+            return generated, checked
+        return checked(*check_c(generated))
     except COMPILER.Diagnostic as error:
         detail = str(error).replace(str(root) + os.sep, "")
         absent = [
@@ -835,25 +849,111 @@ def check(
         )
 
 
-def check_entry(relative, kind, **options):
-    *result, directives = check(
-        relative,
-        catalog_kind=kind,
-        include_index=worker_include_index,
-        component_members=worker_component_members,
-        **options,
-    )
+def with_directive_metadata(result, root):
+    *result, directives = result
     metadata = [
         {
             "kind": token.kind,
             "name": token.word,
             "line": token.line,
             "column": token.column,
-            "file": display_path(token.path, options["root"]),
+            "file": display_path(token.path, root),
         }
         for token in directives
     ]
     return (*result, metadata)
+
+
+def check_entry(relative, kind, **options):
+    result = check(
+        relative,
+        catalog_kind=kind,
+        include_index=worker_include_index,
+        component_members=worker_component_members,
+        **options,
+    )
+    return with_directive_metadata(result, options["root"])
+
+
+def check_chunk(entries, batch_size, **options):
+    """check_entry's results for (relative, kind) entries, and counts of
+    the cc runs they took. The C of up to batch_size units with the same
+    feature macros goes to cc together (tools/c_batch.py). A batch cc
+    accepts passes its units; one it rejects is checked unit by unit, as
+    is a unit that can't be batched."""
+    global worker_header_names
+    if worker_header_names is None:
+        worker_header_names = c_batch.identifiers(
+            (runtime_object.SOURCE_DIRECTORY / "jbc.h").read_bytes()
+        )
+    results = [None] * len(entries)
+    batches = {}  # feature macros -> [(index, generated, program, names, checked)]
+    counts = Counter()
+
+    def alone(index, generated, checked):
+        counts["cc runs"] += 1
+        results[index] = checked(*check_c(generated))
+
+    def flush(features):
+        units = batches.pop(features)
+        if len(units) > 1:
+            directory, _ = worker_runtime_objects.for_features(features)
+            command = [
+                "cc",
+                *runtime_object.include_flags(directory),
+                *C_CHECK_FLAGS,
+                "-fsyntax-only",
+                "-x",
+                "c",
+                "-",
+            ]
+            data = runtime_object.thin_program(
+                c_batch.join(
+                    [(program, names) for _, _, program, names, _ in units]
+                )
+            )
+            counts["cc runs"] += 1
+            if not subprocess.run(
+                command, input=data, capture_output=True
+            ).returncode:
+                counts["units passed in a batch"] += len(units)
+                for index, _, _, _, checked in units:
+                    results[index] = checked(0, "")
+                return
+            counts["batches rejected"] += 1
+        for index, generated, _, _, checked in units:
+            alone(index, generated, checked)
+
+    for index, (relative, kind) in enumerate(entries):
+        result = check(
+            relative,
+            catalog_kind=kind,
+            include_index=worker_include_index,
+            component_members=worker_component_members,
+            defer_c=True,
+            **options,
+        )
+        if len(result) != 2:
+            results[index] = result
+            continue
+        counts["units"] += 1
+        generated, checked = result
+        parts = worker_runtime_objects.split(generated.encode())
+        names = parts and c_batch.declared(parts[1], worker_header_names)
+        if not names:
+            counts["units not batchable"] += 1
+            alone(index, generated, checked)
+            continue
+        features, program = parts
+        batches.setdefault(features, []).append(
+            (index, generated, program, names, checked)
+        )
+        if len(batches[features]) == batch_size:
+            flush(features)
+    for features in list(batches):
+        flush(features)
+    root = options["root"]
+    return [with_directive_metadata(result, root) for result in results], counts
 
 
 def main():
@@ -918,6 +1018,21 @@ def main():
         default=1,
         metavar="JOBS",
         help="Check JOBS units at a time (default: 1).",
+    )
+    general.add_argument(
+        "--c-batch",
+        type=int,
+        metavar="UNITS",
+        help=h(
+            f"""
+            Give cc the C of up to UNITS units in one run (default:
+            {C_BATCH}), each unit's names kept from the others
+            (tools/c_batch.py). A run cc rejects is repeated unit by
+            unit, so results are those of --c-batch 1, which checks
+            every unit alone. When given, prints the cc runs it took on
+            stderr.
+            """
+        ),
     )
     general.add_argument(
         "--no-runtime-object",
@@ -1142,6 +1257,11 @@ def main():
     root = options.directory.resolve()
     if not root.is_dir() or options.j < 1:
         parser.error("expected a corpus directory and a positive job count")
+    c_batch_size = options.c_batch
+    if c_batch_size is None:
+        c_batch_size = 1 if options.no_runtime_object else C_BATCH
+    if c_batch_size < 1 or c_batch_size > 1 and options.no_runtime_object:
+        parser.error("--c-batch needs a positive count and the runtime object")
     if not shutil.which("cc"):
         parser.error("cc is required to check generated C")
     file_kinds = {}
@@ -1235,6 +1355,7 @@ def main():
     include_counts = Counter()
     files = {}
     suppressed_next_warnings = 0
+    c_counts = Counter()
     runtime_directory = None
     if not options.no_runtime_object:
         runtime_directory = ROOT / ".cache/corpus-runtime"
@@ -1243,9 +1364,33 @@ def main():
         initializer=initialize_worker,
         initargs=(include_index, component_members, runtime_directory),
     ) as pool:
-        entries = pool.map(
-            scan, paths, map(file_kinds.get, paths), chunksize=16
-        )
+        if c_batch_size > 1:
+            # Chunks several batches long, so units with rarer feature
+            # macros meet others of their kind.
+            pairs = [(path, file_kinds.get(path)) for path in paths]
+            length = 4 * c_batch_size
+            chunks = pool.map(
+                partial(
+                    check_chunk,
+                    batch_size=c_batch_size,
+                    **scan.keywords,
+                ),
+                [
+                    pairs[at : at + length]
+                    for at in range(0, len(pairs), length)
+                ],
+            )
+
+            def chunk_entries():
+                for results, chunk_counts in chunks:
+                    c_counts.update(chunk_counts)
+                    yield from results
+
+            entries = chunk_entries()
+        else:
+            entries = pool.map(
+                scan, paths, map(file_kinds.get, paths), chunksize=16
+            )
         for (
             name,
             status,
@@ -1288,6 +1433,16 @@ def main():
     if options.quiet_next_warnings:
         print(
             f"Suppressed {suppressed_next_warnings} FOR/NEXT name mismatch warnings.",
+            file=sys.stderr,
+        )
+    if options.c_batch is not None and c_batch_size > 1:
+        print(
+            "C batches: {cc runs} cc runs for {units} units; "
+            "{units passed in a batch} passed in a batch, "
+            "{units not batchable} not batchable, "
+            "{batches rejected} batches rejected.".format_map(
+                defaultdict(int, c_counts)
+            ),
             file=sys.stderr,
         )
     report = dict(
