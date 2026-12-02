@@ -734,6 +734,29 @@ PRECISION (`'3.14159' / SDIV(NEGS('.5'), ' 12 ')` -75.39816 /
 21-digit arithmetic result; `NOTS(CHAR(-1))`; NUM of a `R(###-###)` FMT of
 a blank.
 
+## Snippet sweep on 2026-12-02
+
+After the work list, `just tafc-probe --record-same tests/snippets`: 155 of
+the 205 programs match, 27 differ and TAFC rejects 23. The 155 have their
+TAFC output next to them as `NAME.tafc.stdout`, and
+`tests/test_tafc_probes.py` checks that each snippet's expected output is
+that output.
+
+TAFC rejects 18 for a reserved word used as a name or for `@COMPANYNO`
+and `@SYS_BELL` (`--tafj-syntax`), and `for-body-guards.b`,
+`label-comments.b`, `inline-equate.b`, `hush.b` and `writet.b` for other
+syntax it does not take.
+
+The 27 that differ, not yet looked into one by one: `array_select`,
+`bit-table`, `cursor-position`, `default-readlist`, `execute-returning`,
+`float-arithmetic`, `fmt-numeric-g`, `forward-fixed-matrix`,
+`hexadecimal-conversion`, `mat_copy_shapes`, `matbuild`, `matparse`,
+`nul-locate-sort`, `package-directives`, `power`, `precision`,
+`remove-expression`, `reuse-multiply`, `sdiv`, `selecte`,
+`single-index-substring-assignment`, `smul`, `sort`, `soundex`,
+`string-arithmetic`, `system-return-code` and `timestamps`. Some test
+jbcc's own choices (`package-directives`, `selecte`), some read the clock.
+
 ## Next
 
 - The work list above, then fresh seeds for what it does not cover.

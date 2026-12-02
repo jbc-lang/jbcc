@@ -1,0 +1,9 @@
+1	1	0
+0	1	1
+taken
+Invalid or uninitialised variable -- NULL USED ,
+Var R , Line     5 , Source alternate-comparisons.b
+1	1
+2	2
+1	1	0
+=< and =>

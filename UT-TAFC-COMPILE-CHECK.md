@@ -110,6 +110,31 @@ refuses too much: 19,535 units translate with and without `--tafc-strict`.
 Two constructs TAFC refuses are left alone, seen only in these probes:
 `CASE X Y++` and `READV R FROM Name : 'x', Id, 1`.
 
+## Run check on 2026-12-02
+
+The TAFC runner takes multi-file tests now (TAFC-CROSSCHECK.md): a program
+runs with the subroutines, functions and include files next to it that it
+names. `just tafc-probe` on `tests/snippets` and on every folder of
+`tests/io`, `tests/programs` and `tests/routines`, each program built and
+run by TAFC and by jbcc:
+
+| Folder | Programs | Same output | Differ | jbcc fails | TAFC rejects | jbcc rejects |
+|---|---:|---:|---:|---:|---:|---:|
+| `tests/snippets` | 205 | 155 | 27 | 0 | 23 | 0 |
+| `tests/io` | 179 | 96 | 40 | 9 | 33 | 1 |
+| `tests/programs` | 515 | 239 | 36 | 16 | 222 | 2 |
+| `tests/routines` | 142 | 57 | 18 | 2 | 46 | 19 |
+
+88 of the programs outside `tests/snippets` ran with companion files: 35
+print the same, 9 differ, TAFC rejects 40 (most for the empty parentheses
+of `SUBROUTINE NAME()`), jbcc rejects 3 and fails 1.
+
+The 155 matching snippets have TAFC's output recorded as
+`NAME.tafc.stdout` (TAFC-PROBES.md, "Snippet sweep on 2026-12-02"). The
+other folders are a first count only: their tests run under pytest with
+files, arguments, input or environment that the probe run does not give
+them, so a difference there is not yet a finding, and nothing was recorded.
+
 The sections below are the list as written before the first run.
 
 ## What the check needs

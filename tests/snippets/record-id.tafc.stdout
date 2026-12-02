@@ -1,0 +1,10 @@
+[]
+local:3
+ordinary:seed-3
+Invalid or uninitialised variable -- NULL USED ,
+Var Position , Line     9 , Source record-id.b
+Invalid or uninitialised variable -- NULL USED ,
+Var Status , Line     9 , Source record-id.b
+one::
+two
+[]

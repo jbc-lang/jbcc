@@ -1,0 +1,23 @@
+hit 2
+miss 4
+3
+Invalid or uninitialised variable -- NULL USED ,
+Var M(1) , Line     7 , Source locate.b
+3
+3
+2
+1
+4
+1
+2
+2
+2
+2
+2
+alias 2
+from first 2
+from second 3
+earlier only 4
+next value excluded 4
+insert 3
+past end 99
