@@ -93,13 +93,13 @@ which changed three of them:
   writes it so in about 2,000 R13 units. Only a `;` right after the name
   is taken as part of it.
 
-`just tafc-compile` now compiles jbcc with `--tafc-strict`. With the 40
-sources of `tests/programs/tafc-strict/` there are 1,137 files:
+`just tafc-compile` now compiles jbcc with `--tafc-strict`. With the 45
+sources of `tests/programs/tafc-strict/` there are 1,142 files:
 
 | Result | Files |
 |---|---:|
-| both accept | 787 |
-| both reject | 344 |
+| both accept | 789 |
+| both reject | 347 |
 | only TAFC rejects | 0 |
 | only jbcc rejects | 5 |
 | TAFC timed out | 1 |

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Behaviour changes
+
+- An `ELSE` after a WRITE, CLOSESEQ, OSCLOSE, RECORDLOCKU or an IN without
+  FOR, inside a one-line `THEN` arm, belongs to the statement around it, as
+  in TAFC PB201214, where these statements take no `ELSE`. jbcc gave it to
+  the inner statement, so `IF A THEN WRITE R ON F, K ELSE WRITE R ON G, K`
+  wrote nothing when A was false; it now writes to G. The `ELSE` may start
+  the next line, as in T24's `XT.MATCH.MAP`. A `THEN` or `ELSE` after
+  these statements anywhere else is still jbcc's own extension
+  (`tests/tafc/else-after-armless-statement.b`).
+
+### Added
+
+- `--tafc-strict` also refuses `THEN` or `ELSE` after an IN without FOR,
+  and an `IN ... FOR` with neither, and no longer refuses an `ELSE` on a
+  WRITE's line that belongs to the IF around it.
+
 ### Fixed
 
 - The runtime compiles with GCC 15 under `-Wall -Wextra -Werror`, as

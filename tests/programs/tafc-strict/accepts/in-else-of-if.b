@@ -1,0 +1,3 @@
+A = 0
+IF A THEN IN X ELSE CRT 'no'
+IN X FOR 10 ELSE CRT 'none'
