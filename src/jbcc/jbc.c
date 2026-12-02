@@ -10451,9 +10451,12 @@ int jbc_seek(const char *token, const char *offset, const char *origin,
     }
     /* A SEEK that works leaves STATUS() as it was. */
     if (delta < -(intmax_t)base) return keep_file_status(0);
-    int failed = delta > INTMAX_MAX - base || (off_t)(base + delta) != base + delta
-                     ? fseeko(stream, 0, SEEK_END)
-                     : fseeko(stream, (off_t)(base + delta), SEEK_SET);
+    /* A position past what the file system counts is the end of the file. */
+    int past = delta > INTMAX_MAX - base;
+    intmax_t position = past ? 0 : base + delta;
+    off_t target = (off_t)position;
+    int failed = past || target != position ? fseeko(stream, 0, SEEK_END)
+                                            : fseeko(stream, target, SEEK_SET);
     return failed ? file_result(file_error(errno)) : keep_file_status(0);
 }
 

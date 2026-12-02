@@ -91,12 +91,17 @@ def thin_program(program, hooks=()):
 
 def include_flags(directory):
     """cc flags that find HEADER in directory, through its precompiled form
-    when there is one, and jbc.h."""
+    when there is one and cc is Clang, and jbc.h. The directory may hold a
+    form Clang wrote for a cc that is now GCC, which can't read it."""
     directory = Path(directory)
     flags = ["-I", str(directory), "-I", str(SOURCE_DIRECTORY)]
-    if (directory / PCH).exists():
+    if usable_pch(directory):
         flags += ["-include-pch", str(directory / PCH)]
     return flags
+
+
+def usable_pch(directory):
+    return (Path(directory) / PCH).exists() and clang_available()
 
 
 def precompile(directory, flags):

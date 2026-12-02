@@ -136,6 +136,13 @@ Found by running the programs of `tests/io`, `tests/programs` and
   `AC.GET.LOCKED.AMOUNT_1` and `AVAIL.FUNDS.TIDY.UP_1` crashed on Linux
   and passed by chance on macOS (`tests/programs/testcase/redim.tut`).
   Compiled programs are unchanged.
+- `tools/check_corpus.py` and `tools/run_tuts.py` no longer give GCC a
+  precompiled runtime header that Clang wrote into the same cache: where
+  cc had been Clang and was then GCC, every unit ended in a C diagnostic
+  ("-pch: No such file or directory").
+- The runtime compiles with GCC 15 again: SEEK's check of a position past
+  the file system's range, added after 0.15.0, was a comparison GCC
+  rejects under `-Werror` where `off_t` is 64 bits wide.
 - The runtime compiles with GCC 15 under `-Wall -Wextra -Werror`, as
   jbcc's tests and corpus tools build it: GCC 15 (Ubuntu 26.04) rejected
   seven `snprintf` calls whose buffers only fitted the values they are

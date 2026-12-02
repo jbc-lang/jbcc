@@ -707,7 +707,7 @@ def routine_objects(linked, directory):
         pch = directory / runtime_object.PCH
         prefix = ["-I", str(runtime_object.SOURCE_DIRECTORY)] + (
             ["-include-pch", str(pch)]
-            if pch.exists()
+            if runtime_object.usable_pch(directory)
             else ["-include", str(directory / runtime_object.HEADER)]
         )
         unit_objects.mkdir(parents=True, exist_ok=True)
