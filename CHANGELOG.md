@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The runtime compiles with GCC 15 under `-Wall -Wextra -Werror`, as
+  jbcc's tests and corpus tools build it: GCC 15 (Ubuntu 26.04) rejected
+  seven `snprintf` calls whose buffers only fitted the values they are
+  given (`-Wformat-truncation`). Their output is unchanged.
+
 ## 0.15.0 (2026-12-01)
 
 ### Behaviour changes
