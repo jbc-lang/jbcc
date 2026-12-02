@@ -75,6 +75,17 @@ static char *allocate(size_t length)
     return buffer->text;
 }
 
+/* A runtime copy of at most limit bytes of text. */
+static const char *copy_text(const char *text, size_t limit)
+{
+    size_t length = strlen(text);
+    if (length > limit) length = limit;
+    char *out = allocate(length);
+    memcpy(out, text, length);
+    out[length] = '\0';
+    return out;
+}
+
 /* Buffers whose text holds byte 0, found by text address in an open
    addressing table (NUL-BYTES.md). Every other value is a C string. */
 #define NUL_TOMBSTONE ((const char *)&nul_table)
@@ -5110,10 +5121,12 @@ const char *jbc_timedate(const char *file, int line, int column)
     const struct tm *now = local_clock(file, line, column, "TIMEDATE cannot read local time");
     if (now->tm_year < 1 - 1900 || now->tm_year > 9999 - 1900)
         numeric_error(file, line, column, "TIMEDATE outside years 1 through 9999");
-    char *out = allocate(20);
-    snprintf(out, 21, "%02d:%02d:%02d %02d %.3s %04d", now->tm_hour, now->tm_min,
+    /* Room for any int in each field: GCC 15 rejects a buffer that only the
+       ranges of a valid struct tm make large enough (-Wformat-truncation). */
+    char text[80];
+    snprintf(text, sizeof text, "%02d:%02d:%02d %02d %.3s %04d", now->tm_hour, now->tm_min,
              now->tm_sec, now->tm_mday, month_names[now->tm_mon], now->tm_year + 1900);
-    return out;
+    return copy_text(text, 20);
 }
 
 struct output_conversion {
@@ -5308,27 +5321,27 @@ static const char *convert_output(const char *value, const struct output_convers
        02 FEB 00771, 'D2' 02 FEB 771, 'D4/' 02/02/0077 and 'DG' -0771020
        (tests/tafc/dates-before-year-1.b). */
     int before_christ = year <= 0;
+    /* The buffers below have room for any int in each field, as GCC 15
+       asks (-Wformat-truncation); the results keep their 16 bytes. */
+    char text[64];
     if (part == 'G') {
-        char *out = allocate(16);
         if (before_christ)
-            snprintf(out, 17, "-%04d%02d%02d", 1 - year, month + 1, day);
+            snprintf(text, sizeof text, "-%04d%02d%02d", 1 - year, month + 1, day);
         else
-            snprintf(out, 17, "%04d%02d%02d", year % 10000, month + 1, day);
-        out[8] = '\0';
-        return out;
+            snprintf(text, sizeof text, "%04d%02d%02d", year % 10000, month + 1, day);
+        return copy_text(text, 8);
     }
-    char full_year[8];
+    char full_year[16];
     if (before_christ) snprintf(full_year, sizeof full_year, "%05d", (1 - year) % 100000);
     else snprintf(full_year, sizeof full_year, "%04d", year % 10000);
     const char *suffix = width ? full_year + 4 - width : "";
-    char *out = allocate(16);
-    if (part == 'Y') snprintf(out, 17, "%.*s", width, suffix);
+    if (part == 'Y') snprintf(text, sizeof text, "%.*s", width, suffix);
     else if (separator)
-        snprintf(out, 17, "%02d%c%02d%s%.*s", european ? day : month + 1, separator,
+        snprintf(text, sizeof text, "%02d%c%02d%s%.*s", european ? day : month + 1, separator,
                  european ? month + 1 : day, width ? (char[]){separator, 0} : "", width, suffix);
     else
-        snprintf(out, 17, "%02d %.3s%s%s", day, month_names[month], width ? " " : "", suffix);
-    return out;
+        snprintf(text, sizeof text, "%02d %.3s%s%s", day, month_names[month], width ? " " : "", suffix);
+    return copy_text(text, 16);
 }
 
 /* OCONV L codes as TAFC PB201214 applies them (tests/tafc/
@@ -10810,8 +10823,8 @@ static void utf_check(int holds, const char *check, const char *actual, const ch
     }
     if (from) {
         char *a = shown_actual, *e = shown_expected;
-        snprintf(a, 8, "@%zu:", from);
-        snprintf(e, 8, "@%zu:", from);
+        snprintf(a, 24, "@%zu:", from);
+        snprintf(e, 24, "@%zu:", from);
     }
     utf_show(shown_actual + (from ? strlen(shown_actual) : 0),
              sizeof shown_actual - (from ? strlen(shown_actual) : 0), actual + from);
@@ -11412,9 +11425,11 @@ static int utf_data_access(const char *name, int count, jbc_utf_argument *args,
         /* <component>.table<Name>(id, error) reads the component's table
            Name, as AC.AccountOpening.tableAccount. */
         char named[200];
-        snprintf(named, sizeof named, "%s.%s", table, operation + 5);
-        for (char *c = named; *c; ++c) *c = (char)utf_lower((unsigned char)*c);
-        bound = jbc_utf_table_file(named);
+        int length = snprintf(named, sizeof named, "%s.%s", table, operation + 5);
+        if (length > 0 && (size_t)length < sizeof named) {
+            for (char *c = named; *c; ++c) *c = (char)utf_lower((unsigned char)*c);
+            bound = jbc_utf_table_file(named);
+        }
         if (bound) operation = "read";
     }
     if (!bound) return 0;
@@ -11831,7 +11846,10 @@ const char *jbc_itype(const char *descriptor, const char *file, int line, int co
 /* DYNTOXML, XMLTODYN and XMLTOXML as TAFC PB201214 gives them
    (tests/tafc/xml-transforms.b). TAFC transforms with Xalan; jbcc loads
    libxml2 and libxslt when a program first transforms, so that programs
-   link without them, and stops as before when they are missing. */
+   link without them, and stops as before when they are missing. libxml2
+   is taken through libxslt where the loader allows, so that both are the
+   pair the system built together whatever libxml2 is called there:
+   libxml2.so.2 up to 2.13, libxml2.so.16 from 2.14 (Ubuntu 26.04). */
 static struct {
     int tried;
     void *(*read)(const char *, int, const char *, const char *, int);
@@ -11853,14 +11871,18 @@ static int xslt_load(void)
 {
     if (xslt.tried) return xslt.read != NULL;
     xslt.tried = 1;
-    static const char *xml_names[] = {"libxml2.so.2", "libxml2.2.dylib", "/usr/lib/libxml2.2.dylib"};
+    static const char *xml_names[] = {"libxml2.so.2", "libxml2.so.16", "libxml2.2.dylib",
+                                      "/usr/lib/libxml2.2.dylib"};
     static const char *xslt_names[] = {"libxslt.so.1", "libxslt.1.dylib", "/usr/lib/libxslt.1.dylib"};
     void *xml = NULL, *xsl = NULL;
-    for (size_t i = 0; !xml && i < sizeof xml_names / sizeof *xml_names; ++i)
-        xml = dlopen(xml_names[i], RTLD_NOW | RTLD_GLOBAL);
     for (size_t i = 0; !xsl && i < sizeof xslt_names / sizeof *xslt_names; ++i)
         xsl = dlopen(xslt_names[i], RTLD_NOW | RTLD_GLOBAL);
-    if (!xml || !xsl) return 0;
+    if (!xsl) return 0;
+    /* dlsym on a handle also searches what it depends on. */
+    if (dlsym(xsl, "xmlReadMemory")) xml = xsl;
+    for (size_t i = 0; !xml && i < sizeof xml_names / sizeof *xml_names; ++i)
+        xml = dlopen(xml_names[i], RTLD_NOW | RTLD_GLOBAL);
+    if (!xml) return 0;
     /* POSIX: a function pointer converts through a void * from dlsym. */
 #define XSLT_SYMBOL(handle, field, name) \
     *(void **)(&xslt.field) = dlsym(handle, name)

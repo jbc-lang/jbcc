@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The runtime compiles with GCC 15 under `-Wall -Wextra -Werror`, as
+  jbcc's tests and corpus tools build it: GCC 15 (Ubuntu 26.04) rejected
+  seven `snprintf` calls whose buffers only fitted the values they are
+  given (`-Wformat-truncation`). Dates and times are written as before.
+- DYNTOXML, XMLTODYN and XMLTOXML find libxml2 2.14 and later, which is
+  `libxml2.so.16` (Ubuntu 26.04); only `libxml2.so.2` was tried, so they
+  stopped with "requires an XML backend". libxml2 is now taken through
+  libxslt, so the two are always the pair the system built together.
+
 ## 0.15.0 (2026-12-01)
 
 ### Behaviour changes

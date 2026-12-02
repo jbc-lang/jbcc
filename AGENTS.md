@@ -22,5 +22,9 @@ Read README.md for the current milestone and its acceptance example.
 - Centralize jBC value conversions in the runtime so generated C preserves
   jBC semantics. Make test doubles explicit and report unsupported services
   at their call sites.
+- A Linux box, `hpz`, takes TAFC cross-checks and second long runs off the
+  Mac. Read `../cloud-audit/hpz/jbcc.md` before starting a TAFC, corpus or
+  TUT run: it says which machine each belongs on and how to sync, run and
+  fetch results.
 - Document build and test commands as they become available. Use
   Conventional Commits with an imperative summary.
