@@ -3580,6 +3580,7 @@ just tafc-guide                    # every guide code block, from ../jbc-languag
 just tafc-probe probe.b dir/       # probes side by side
 just tafc-probe --record tests/tafc  # also save NAME.tafc.stdout
 just tafc-recorded                 # jbcc against tests/tafc, no Docker
+just tafc-compile                  # compile only: accept or reject per file
 ```
 
 The guide and probe runs write `report.txt` and `report.json` under
@@ -3598,6 +3599,14 @@ differences kept on purpose are skipped with their reason. A probe can name
 jbcc options in a comment, such as `* jbcc-options: --memory-file VENDORS`
 for a file TAFC creates with `CREATE-FILE`. `just tafc-recorded` lists the
 same comparison without pytest.
+
+`just tafc-compile` compiles each `.b` file under `tests/` alone, with
+TAFC's `jcompile -c` and with jbcc, and compares only whether each
+accepts it; nothing runs. It leaves out `tests/corpus`, `tests/tafc` and
+`tests/programs/testcase`, takes files or directories as arguments, and
+writes `report.txt` and `report.json` under `.cache/tafc/compile/`. jbcc
+compiles with its default options, without a test's `--tafj-syntax`.
+[UT-TAFC-COMPILE-CHECK.md](UT-TAFC-COMPILE-CHECK.md) has the results.
 
 TAFC prints its runtime warnings, such as `Divide by zero !!`, on
 standard output, so they appear in the recorded output. Two TAFC

@@ -10,6 +10,8 @@ README.md ("Cross-check with TAFC") for the commands.
   probe     the given probe files or directories, side by side; --record
             saves TAFC's stdout as NAME.tafc.stdout next to each probe
   recorded  jbcc against the saved NAME.tafc.stdout files (no Docker)
+  compile   each unit test source compiled alone by TAFC (jcompile -c) and
+            jbcc, comparing only whether it compiles (UT-TAFC-COMPILE-CHECK.md)
 
 Standard library only.
 """
@@ -24,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -599,6 +601,239 @@ def command_recorded(args):
         return 1 if failed and args.strict else 0
 
 
+# Directories `compile` leaves out when given a directory: the T24 corpus
+# tests, the TAFC probes (run and recorded already) and TAFJ's unit tests,
+# which TAFC does not have (UT-TAFC-COMPILE-CHECK.md).
+COMPILE_EXCLUDED = ('tests/corpus', 'tests/tafc', 'tests/programs/testcase')
+COMPILE_CONTAINER = 'jbcc-tafc-compile'
+INSERT_RE = re.compile(
+    rb'^[ \t]*(?:\$INSERT|\$INCLUDE|INCLUDE)[ \t]+(?:[A-Za-z0-9_.]+[ \t]+)?'
+    rb'([A-Za-z0-9_.!-]+)[ \t]*$',
+    re.I | re.M,
+)
+
+
+def compile_files(paths):
+    """The .b files under the given files or directories, recursively,
+    without the directories in COMPILE_EXCLUDED."""
+    excluded = [ROOT / part for part in COMPILE_EXCLUDED]
+    found = []
+    for path in map(Path, paths):
+        if path.is_file():
+            found.append(path)
+            continue
+        for source in sorted(path.rglob('*.b')):
+            if not any(source.resolve().is_relative_to(e) for e in excluded):
+                found.append(source)
+    return found
+
+
+def jbcc_compile_one(path):
+    """jbcc's verdict on one file compiled alone, as TAFC's jcompile -c
+    compiles it: (status, first diagnostic). A CALL to a routine that is not
+    there is no error here, as in TAFC, where CALL resolves at run time.
+    The options are the jbcc command's defaults, so an unassigned read is a
+    warning, as in TAFC, and a test's `jbcc-options: --tafj-syntax` is left
+    out: TAFC has no such mode, and jbcc without it should reject the same
+    source."""
+    if str(ROOT / 'src') not in sys.path:
+        sys.path.insert(0, str(ROOT / 'src'))
+    from jbcc import compiler
+
+    try:
+        compiler.compile_unit(
+            path,
+            [path.parent],
+            separate_external_arities=True,
+            defer_unassigned_reads=True,
+        )
+    except (
+        compiler.Diagnostic,
+        UnicodeError,
+        OSError,
+        RecursionError,
+    ) as error:
+        return 1, first_line(str(error)) or type(error).__name__
+    return 0, ''
+
+
+def tafc_compile(files, work, args):
+    """jcompile -c every file in the TAFC container; {path: (status, log)}."""
+    probes = work / 'probes'
+    output = work / 'tafc'
+    # A container left by an interrupted run would keep writing here.
+    subprocess.run(
+        ['docker', 'rm', '-f', COMPILE_CONTAINER], capture_output=True
+    )
+    if work.exists():
+        shutil.rmtree(work)
+    names = {}
+    used = set()
+    for number, path in enumerate(files, 1):
+        name = path.stem
+        if not NAME_RE.match(name) or name.lower() in used:
+            name = 'P%04d' % number
+        used.add(name.lower())
+        directory = probes / name
+        directory.mkdir(parents=True)
+        data = path.read_bytes()
+        (directory / (name + '.b')).write_bytes(data)
+        # The include files the source names, from its own directory.
+        for match in INSERT_RE.finditer(data):
+            include = path.parent / match.group(1).decode('latin-1')
+            if include.is_file():
+                shutil.copy(include, directory / include.name)
+        names[name] = path
+    output.mkdir(parents=True)
+    command = [
+        'docker',
+        'run',
+        '--rm',
+        '--pull=never',
+        '--network',
+        'none',
+        '--name',
+        COMPILE_CONTAINER,
+        '--platform',
+        'linux/amd64',
+        '--entrypoint',
+        'bash',
+        '-e',
+        'JOBS=%d' % args.tafc_jobs,
+    ]
+    for source, target, readonly in (
+        (HERE / 'container-compile.sh', '/harness/container-compile.sh', True),
+        (probes, '/probes', True),
+        (output, '/output', False),
+    ):
+        spec = 'type=bind,"source=%s",target=%s' % (
+            str(source.resolve()).replace('"', '""'),
+            target,
+        )
+        command += ['--mount', spec + (',readonly' if readonly else '')]
+    command += [BAKED_IMAGE, '/harness/container-compile.sh']
+    done = subprocess.run(command, capture_output=True, text=True)
+    if done.returncode:
+        sys.exit('TAFC container failed:\n' + done.stdout + done.stderr)
+    results = {}
+    for name, path in names.items():
+        status = read(output / (name + '.crc'))
+        log = normalize(read(output / (name + '.clog')))
+        results[path] = (int(status) if status else None, log)
+    return results
+
+
+def tafc_compile_error(log):
+    """TAFC's first compile error in one line. jbccom prints a location such
+    as '"done.b", 1 (offset 12)  near ")":' and the message either on the
+    next line (after '[error 1 (15)]') or tab-indented after the source line
+    and its caret; jpp prints '[jpp error 1] line 16:' and the message; a
+    C compiler error has 'error:' in it."""
+    lines = log.splitlines()
+    for number, line in enumerate(lines):
+        rest = [text.strip() for text in lines[number + 1 :]]
+        found = re.match(r'^(\[error[^\]]*\] )?"[^"]*", (\d+.*?)\s*:$', line)
+        if found:
+            if found.group(1):
+                message = rest[0] if rest else ''
+            else:
+                message = next(
+                    (
+                        text.strip()
+                        for text in lines[number + 1 :]
+                        if text.startswith('\t')
+                    ),
+                    '',
+                )
+            location = re.sub(r'\s+', ' ', found.group(2))
+            return ('line %s: %s' % (location, message)).strip(': ')
+        if line.startswith('[jpp error'):
+            message = rest[0] if rest else ''
+            return ('jpp: %s %s' % (line.split('] ', 1)[-1], message)).strip()
+        found = re.search(r'\berror: (.*)$', line)
+        if found:
+            return 'C compiler: ' + found.group(1)
+    return first_line(log)
+
+
+def command_compile(args):
+    files = compile_files(args.paths or ['tests'])
+    work = CACHE / 'compile'
+    tafc = tafc_compile(files, work, args)
+    # compile_unit keeps module state, so each worker is a process.
+    with ProcessPoolExecutor(args.jobs) as pool:
+        jbcc = dict(zip(files, pool.map(jbcc_compile_one, files, chunksize=8)))
+    rows = []
+    for path in files:
+        tafc_status, tafc_log = tafc[path]
+        jbcc_status, jbcc_message = jbcc[path]
+        if tafc_status is None or tafc_status >= 124:
+            # No status file, or jcompile ran into the time limit.
+            category = 'tafc-no-result'
+        elif bool(tafc_status) == bool(jbcc_status):
+            category = 'both-reject' if tafc_status else 'both-accept'
+        else:
+            category = (
+                'only-tafc-rejects' if tafc_status else 'only-jbcc-rejects'
+            )
+        rows.append(
+            {
+                'source': str(
+                    path.relative_to(ROOT) if path.is_absolute() else path
+                ),
+                'category': category,
+                'tafc_status': tafc_status,
+                'tafc_error': tafc_compile_error(tafc_log)
+                if tafc_status and tafc_status < 124
+                else '',
+                'tafc_log': tafc_log,
+                'jbcc_status': jbcc_status,
+                'jbcc_error': jbcc_message,
+            }
+        )
+    (work / 'report.json').write_text(json.dumps(rows, indent=1))
+    lines = []
+    for category in (
+        'only-tafc-rejects',
+        'only-jbcc-rejects',
+        'tafc-no-result',
+    ):
+        chosen = [row for row in rows if row['category'] == category]
+        if not chosen:
+            continue
+        lines.append('== %s: %d' % (category, len(chosen)))
+        for row in chosen:
+            lines.append('  %s' % row['source'])
+            if row['tafc_error']:
+                lines.append('    tafc %s' % row['tafc_error'])
+            elif category == 'tafc-no-result':
+                lines.append('    tafc status %s' % row['tafc_status'])
+            if row['jbcc_error']:
+                lines.append('    jbcc %s' % row['jbcc_error'])
+        lines.append('')
+    counts = Counter(row['category'] for row in rows)
+    lines.append(
+        'Totals: '
+        + ', '.join(
+            '%s %d' % (category, counts[category])
+            for category in (
+                'both-accept',
+                'both-reject',
+                'only-tafc-rejects',
+                'only-jbcc-rejects',
+                'tafc-no-result',
+            )
+            if counts[category]
+        )
+    )
+    text = '\n'.join(lines) + '\n'
+    (work / 'report.txt').write_text(text)
+    print(text, end='')
+    print('Report: %s' % (work / 'report.txt'))
+    disagree = counts['only-tafc-rejects'] + counts['only-jbcc-rejects']
+    return 1 if disagree and args.strict else 0
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Compare jbcc with the TAFC reference runtime.'
@@ -649,6 +884,22 @@ def main():
         action='store_true',
         help='exit with status 1 on any difference',
     )
+    compile_ = commands.add_parser(
+        'compile',
+        help='compile each file alone with TAFC (jcompile -c) and jbcc, '
+        'compare accept or reject; nothing runs',
+    )
+    compile_.add_argument(
+        'paths',
+        nargs='*',
+        help='files or directories (default tests, without %s)'
+        % ', '.join(COMPILE_EXCLUDED),
+    )
+    compile_.add_argument(
+        '--strict',
+        action='store_true',
+        help='exit with status 1 when TAFC and jbcc disagree',
+    )
     args = parser.parse_args()
 
     if args.command != 'recorded':
@@ -662,6 +913,7 @@ def main():
         'guide': command_guide,
         'probe': command_probe,
         'recorded': command_recorded,
+        'compile': command_compile,
     }[args.command]
     return handler(args)
 
