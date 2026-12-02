@@ -524,6 +524,15 @@ order of T24 use.
     count or CHAR code: TAFC reads a stale number, which changes from run
     to run.
   - Open: the work list below.
+- [x] 24. Whose ELSE it is after a statement that takes none in TAFC.
+      `else-after-armless-statement.b`.
+  - Fixed: an ELSE after WRITE, CLOSESEQ, OSCLOSE, RECORDLOCKU or IN
+    without FOR, in a one-line THEN arm, belongs to the statement around
+    it (`IF A THEN WRITE R ON F, K ELSE WRITE R ON G, K`, on one line or
+    two); jbcc gave it to the inner statement. R13's `XT.MATCH.MAP` has
+    it twice; nothing in R19 does.
+  - Kept: THEN and ELSE after these statements anywhere else, which
+    TAFC refuses (`--tafc-strict` refuses them too).
 
 ## Work list
 

@@ -1,0 +1,10 @@
+same line: IF 0
+after a comment: IF 0
+nested: outer IF 0
+READ 0
+RECORDLOCKU: IF 0
+READ 1
+CLOSESEQ: IF
+OSCLOSE: IF
+IN: IF
+comment1 nested1 next-else0 next1 same1

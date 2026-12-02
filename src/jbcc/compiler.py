@@ -2002,17 +2002,17 @@ class Compiler:
 
     def tafc_arm(self, statement):
         """Whether THEN or ELSE here is an arm of a statement that takes
-        one in jbcc and none in TAFC PB201214. With --tafc-strict it is an
-        error on the statement's line, and on a later line it belongs to
-        the IF around the statement, as in TAFC:
+        one in jbcc and none in TAFC PB201214. An ELSE that an enclosing
+        one-line arm is waiting for belongs to that arm's statement, as in
+        TAFC, where it goes to the IF on either line of:
             IF A THEN WRITE R ON F, K
-            ELSE WRITE R ON G, K"""
+            ELSE WRITE R ON G, K
+        Any other is the statement's own, and an error with --tafc-strict."""
         if self.word not in ('THEN', 'ELSE'):
             return False
-        if self.tafc_strict:
-            if self.current.line != self.previous.line:
-                return False
-            self.tafc_rejects(f"{self.word} after {statement}")
+        if self.word == 'ELSE' and 'ELSE' in self.statement_stops:
+            return False
+        self.tafc_rejects(f"{self.word} after {statement}")
         return True
 
     def tafc_rejects(self, what, token=None):
@@ -3172,7 +3172,9 @@ class Compiler:
         if not inverted and self.word == 'ELSE':
             self.advance()
             self.emit("} else {")
-            self.clause(opening)
+            # Only an enclosing one-line arm can take an ELSE after this one.
+            waiting = 'ELSE' in self.statement_stops
+            self.clause(opening, None if waiting else {'\n'})
         elif not inverted and default_else is not None:
             self.emit("} else {")
             self.depth += 1
@@ -6346,15 +6348,22 @@ class Compiler:
             target = self.identifier()
             slot = self.variable_slot(target)
             timeout = 'NULL'
-            if self.word == 'FOR':
+            timed = self.word == 'FOR'
+            if timed:
                 self.advance()
                 timeout = self.expression()
             call = f"jbc_in(&{slot}, {timeout}, {self.location(opening)})"
             if target.word not in self.matrices:
                 self.assigned.add(target.word)
-            if self.word in ('THEN', 'ELSE'):
+            # TAFC PB201214 takes THEN and ELSE only after IN ... FOR,
+            # and requires one of them there.
+            if timed and self.word in ('THEN', 'ELSE'):
+                self.conditional_arms(opening, call)
+            elif not timed and self.tafc_arm('IN'):
                 self.conditional_arms(opening, call)
             else:
+                if timed:
+                    self.tafc_rejects('IN FOR without THEN or ELSE', opening)
                 self.emit(f"{call};")
         elif self.statement_word('CHAIN') or self.statement_word('ENTER'):
             opening = self.current

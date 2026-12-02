@@ -306,10 +306,10 @@ TAFC with `just tafc-compile`):
   and `CALL @Name()` (`DEFFUN NAME()` and the call `NAME()` are fine), a
   double-quoted `SUBROUTINE "NAME"`, and a DEFFUN function named without
   parentheses;
-- `THEN` or `ELSE` on the line of a `WRITE`, `CLOSESEQ`, `OSCLOSE` or
-  `RECORDLOCKU`. On the next line they belong to the `IF` around the
-  statement, as in `IF A THEN WRITE R ON F, K` followed by
-  `ELSE WRITE R ON G, K`;
+- `THEN` or `ELSE` after a `WRITE`, `CLOSESEQ`, `OSCLOSE`, `RECORDLOCKU` or
+  an `IN` without `FOR`, and an `IN ... FOR` with neither. An `ELSE` that
+  belongs to the statement around it is fine, as in
+  `IF A THEN WRITE R ON F, K ELSE WRITE R ON G, K`;
 - a file that is not a variable or a matrix element, with a key, in `READ`,
   `READU`, `WRITE`, `WRITEU`, `MATREAD`, `MATREADU`, `MATWRITE` and
   `MATWRITEU`, as in `READ R FROM 'CUSTOMERS', Id`;
@@ -2757,6 +2757,12 @@ simulated foreign lock. On success it releases an owned update lock
 and sets the status to the empty string, the same provisional success
 status as WRITEU.
 A failed WRITE with no status or branch terminates at the source location.
+THEN and ELSE after WRITE are jbcc's own: TAFC PB201214 takes neither. So
+an ELSE that a one-line arm around the WRITE is waiting for goes to that
+arm's statement, as in TAFC. In `IF A THEN WRITE R ON F, K ELSE WRITE R ON
+G, K` the ELSE is the IF's, written on one line or with the ELSE starting
+the next one. The same holds for CLOSESEQ, OSCLOSE, RECORDLOCKU and IN
+without FOR (`tests/tafc/else-after-armless-statement.b`).
 Stored records survive reassignment and loop temporary cleanup.
 [OPEN](https://jbc-lang.org/pages/open.html), [READ](https://jbc-lang.org/pages/read.html),
 [WRITE](https://jbc-lang.org/pages/write.html).
