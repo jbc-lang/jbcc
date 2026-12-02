@@ -1,0 +1,5 @@
+X = 1
+BEGIN CASE
+CASE X Y = 2
+END CASE
+CRT Y

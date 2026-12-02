@@ -1,0 +1,2 @@
+COMMON /X/ A(3)
+CALL REPORT(A(1, 2))

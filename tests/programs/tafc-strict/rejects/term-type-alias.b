@@ -1,0 +1,1 @@
+CRT @TERM_TYPE

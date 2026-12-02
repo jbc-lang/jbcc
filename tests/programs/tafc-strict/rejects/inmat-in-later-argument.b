@@ -1,0 +1,2 @@
+DIM A(3)
+CRT CONVERT(@VM, 'x', INMAT(A))

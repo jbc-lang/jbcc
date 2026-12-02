@@ -1,0 +1,1 @@
+TRANSACTION START THEN CRT 'started' ELSE CRT 'failed'

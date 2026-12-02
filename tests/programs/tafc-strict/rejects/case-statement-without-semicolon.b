@@ -1,0 +1,4 @@
+X = 1
+BEGIN CASE
+CASE X CRT 'one'
+END CASE

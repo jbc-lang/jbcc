@@ -1,0 +1,4 @@
+OPEN 'F' TO F ELSE STOP
+A = 0
+IF A THEN WRITE 'x' ON F, 'k1'
+ELSE WRITE 'y' ON F, 'k2'

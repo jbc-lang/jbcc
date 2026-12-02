@@ -1,0 +1,2 @@
+OPEN 'F' TO F ELSE STOP
+RECORDLOCKU F, 'k' LOCKED CRT 'locked' ELSE CRT 'failed'
