@@ -95,6 +95,15 @@ follows: 216 same output, 84 different output, 114 rejected only by jbcc,
       library on `JBCOBJECTLIST` (`jcompile -s`), and jbcc links them
       into the probe. `* tafc-stdin-hex: 610A` gives the probe those
       bytes on standard input instead of `/dev/null`.
+- [x] Multi-file tests: a probe without such parts runs with the files
+      next to it. The subroutines and functions (`.b` files that start
+      with SUBROUTINE or FUNCTION) that it names, and those they name, are
+      added as `* tafc-subroutine: NAME` parts, and the files their
+      `$INSERT` and `INCLUDE` lines name as `* tafc-include: NAME` parts,
+      which both sides write next to the sources. So
+      `just tafc-probe tests/routines/record-id` runs `main.b` with
+      `select-id.b`. In a directory, only the programs are probes.
+      `--record-same` saves TAFC's stdout only where jbcc prints the same.
 
 ## Emulation
 

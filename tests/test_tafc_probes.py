@@ -21,6 +21,9 @@ crosscheck = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(crosscheck)
 
 PROBES = sorted((ROOT / 'tests/tafc').glob('*.b'))
+# The snippets TAFC ran with the same output as jbcc
+# (`just tafc-probe --record-same tests/snippets`).
+RECORDED_SNIPPETS = sorted((ROOT / 'tests/snippets').glob('*.tafc.stdout'))
 
 # Differences kept on purpose; LANGUAGE-GAPS.md gives the reasons.
 KNOWN_DIFFERENCES = {}
@@ -30,7 +33,7 @@ KNOWN_DIFFERENCES = {}
 def test_probe_matches_tafc(compiler, probe):
     if probe.name in KNOWN_DIFFERENCES:
         pytest.skip(KNOWN_DIFFERENCES[probe.name])
-    data = probe.read_bytes()
+    data = crosscheck.assemble(probe)
     options = crosscheck.OPTIONS_RE.search(data)
     extra = options.group(1).decode().split() if options else []
     emulation = crosscheck.emulation_of(data)
@@ -89,3 +92,19 @@ def test_probe_matches_tafc(compiler, probe):
         crosscheck.normalize(probe.with_suffix('.tafc.stdout').read_bytes())
     )
     assert crosscheck.normalize(run.stdout) == expected
+
+
+@pytest.mark.parametrize(
+    'recorded', RECORDED_SNIPPETS, ids=[p.name for p in RECORDED_SNIPPETS]
+)
+def test_snippet_expects_what_tafc_printed(recorded):
+    """A snippet's expected output, which tests/test_snippets.py compares
+    jbcc with, is the output TAFC printed for it."""
+    expected = recorded.with_name(
+        recorded.name.removesuffix('.tafc.stdout') + '.stdout'
+    )
+    assert crosscheck.normalize(
+        expected.read_bytes()
+    ) == crosscheck.without_tafc_warnings(
+        crosscheck.normalize(recorded.read_bytes())
+    )

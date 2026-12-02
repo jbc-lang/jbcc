@@ -62,10 +62,84 @@ def stdin_of(data):
 # A probe can carry other programs that it runs with EXECUTE: each line
 # "* tafc-program: NAME" starts NAME.b, which is built first.
 # Lines "* tafc-subroutine: NAME" start subroutines it CALLs, built with
-# the main program.
+# the main program, and lines "* tafc-include: NAME" start files it or
+# they $INSERT.
 PROGRAM_RE = re.compile(
-    rb'^\*\s*tafc-(program|subroutine):\s*([\w.]+)\s*$', re.M
+    rb'^\*\s*tafc-(program|subroutine|include):\s*([\w.]+)\s*$', re.M
 )
+# A source that is a subroutine or a function, and its name.
+ROUTINE_RE = re.compile(
+    rb'\A(?:[ \t]*(?:[*!][^\n]*|REM\b[^\n]*)?\r?\n)*'
+    rb'[ \t]*(?:SUBROUTINE|SUB|FUNCTION)[ \t]+([\w.$%!-]+)'
+)
+INSERT_RE = re.compile(
+    rb'^[ \t]*(?:\$INSERT|\$INCLUDE|INCLUDE)[ \t]+([^\r\n]+)', re.I | re.M
+)
+
+
+def routine_name(data):
+    """The name of the subroutine or function a source is, or None for a
+    program."""
+    match = ROUTINE_RE.match(data)
+    return match.group(1).decode('latin-1') if match else None
+
+
+def named_includes(path, data):
+    """The files next to a source that its $INSERT and INCLUDE lines
+    name. A line may name a directory too, or end in a comment."""
+    found = []
+    for match in INSERT_RE.finditer(data):
+        for word in match.group(1).decode('latin-1').split():
+            include = path.parent / word.strip('"\'')
+            if include.parent == path.parent and include.is_file():
+                found.append(include)
+    return found
+
+
+def assemble(path):
+    """A probe's text with the files of a multi-file test added as parts:
+    the subroutines and functions next to it that it names, and those they
+    name, each after a "* tafc-subroutine: NAME" line, and the include files
+    next to it that any of them names, after "* tafc-include: NAME". So
+    tests/routines/indirect-call/main.b runs with done.b. A probe that
+    carries parts already stays as it is."""
+    data = path.read_bytes()
+    if PROGRAM_RE.search(data):
+        return data
+    routines = {}
+    for sibling in sorted(path.parent.glob('*.b')):
+        if sibling != path:
+            source = sibling.read_bytes()
+            name = routine_name(source)
+            if name and NAME_PART_RE.match(name):
+                routines.setdefault(name, (sibling, source))
+    chosen = {}
+    includes = {}
+    pending = [(path, data)]
+    while pending:
+        origin, text = pending.pop()
+        for include in named_includes(origin, text):
+            if include.name not in includes and NAME_PART_RE.match(
+                include.name
+            ):
+                includes[include.name] = include.read_bytes()
+                pending.append((include, includes[include.name]))
+        for name, (sibling, source) in routines.items():
+            if name not in chosen and re.search(
+                rb'(?<![\w.$%%])%s(?![\w.$%%])' % re.escape(name.encode()), text
+            ):
+                chosen[name] = source
+                pending.append((sibling, source))
+    for kind, files in (('subroutine', chosen), ('include', includes)):
+        for name in sorted(files):
+            if not data.endswith(b'\n'):
+                data += b'\n'
+            data += b'* tafc-%s: %s\n' % (kind.encode(), name.encode())
+            data += files[name]
+    return data
+
+
+NAME_PART_RE = re.compile(r'^[\w.]+$', re.A)
 
 
 def split_parts(data):
@@ -82,6 +156,15 @@ def split_programs(data):
     main, parts = split_parts(data)
     return main, [
         (name, source) for kind, name, source in parts if kind == 'program'
+    ]
+
+
+def includes_of(data):
+    """The (name, text) include files a probe carries."""
+    return [
+        (name, source)
+        for kind, name, source in split_parts(data)[1]
+        if kind == 'include'
     ]
 
 
@@ -247,6 +330,8 @@ def run_jbcc_one(source, output, emulation):
         for sub_name, sub_source in subroutines_of(data):
             (work / (sub_name + '.b')).write_bytes(sub_source)
             subroutines.append(sub_name + '.b')
+        for include_name, include_source in includes_of(data):
+            (work / include_name).write_bytes(include_source)
         if status:
             (output / (name + '.clog')).write_bytes(log)
             (output / (name + '.crc')).write_text('%d\n' % status)
@@ -500,7 +585,15 @@ def guide_sources(guide, site):
 def probe_files(paths):
     files = []
     for path in map(Path, paths):
-        files += sorted(path.glob('*.b')) if path.is_dir() else [path]
+        if path.is_dir():
+            # A subroutine or function is part of the programs that name it.
+            files += [
+                source
+                for source in sorted(path.glob('*.b'))
+                if routine_name(source.read_bytes()) is None
+            ]
+        else:
+            files.append(path)
     if not files:
         sys.exit('No .b files in ' + ' '.join(paths))
     return files
@@ -544,20 +637,24 @@ def command_guide(args):
 def command_probe(args):
     files = probe_files(args.paths)
     work = CACHE / 'probe'
-    sources = [(str(path), path.read_bytes(), path.stem) for path in files]
+    sources = [(str(path), assemble(path), path.stem) for path in files]
     results = execute(prepare(sources, work), work, args)
     write_report(results, work)
     show(results)
-    if args.record:
+    if args.record or args.record_same:
+        recorded = 0
         for row in results:
             name = row['program']
             path = Path(row['source'])
+            if not args.record and row['category'] != 'same':
+                continue
             raw = read(work / row['emulation'] / 'tafc' / (name + '.out'))
             if raw is None:
                 print('Not recorded (TAFC did not run it): %s' % path)
                 continue
             path.with_suffix('.tafc.stdout').write_bytes(raw)
-        print('Recorded TAFC stdout next to %d probes' % len(files))
+            recorded += 1
+        print('Recorded TAFC stdout next to %d probes' % recorded)
 
 
 def command_recorded(args):
@@ -575,7 +672,7 @@ def command_recorded(args):
             name = path.stem
             if not NAME_RE.match(name) or (probes / (name + '.b')).exists():
                 name = 'P%04d' % number
-            shutil.copy(path, probes / (name + '.b'))
+            (probes / (name + '.b')).write_bytes(assemble(path))
             names[name] = path
         run_jbcc(probes, work / 'jbcc', args.jobs)
         failed = 0
@@ -606,9 +703,6 @@ def command_recorded(args):
 # which TAFC does not have (UT-TAFC-COMPILE-CHECK.md).
 COMPILE_EXCLUDED = ('tests/corpus', 'tests/tafc', 'tests/programs/testcase')
 COMPILE_CONTAINER = 'jbcc-tafc-compile'
-INSERT_RE = re.compile(
-    rb'^[ \t]*(?:\$INSERT|\$INCLUDE|INCLUDE)[ \t]+([^\r\n]+)', re.I | re.M
-)
 
 
 def compile_files(paths):
@@ -678,12 +772,8 @@ def tafc_compile(files, work, args):
         data = path.read_bytes()
         (directory / (name + '.b')).write_bytes(data)
         # The include files the source names, from its own directory.
-        # A line may name a directory too, or end in a comment.
-        for match in INSERT_RE.finditer(data):
-            for word in match.group(1).decode('latin-1').split():
-                include = path.parent / word.strip('"\'')
-                if include.parent == path.parent and include.is_file():
-                    shutil.copy(include, directory / include.name)
+        for include in named_includes(path, data):
+            shutil.copy(include, directory / include.name)
         names[name] = path
     output.mkdir(parents=True)
     command = [
@@ -877,6 +967,11 @@ def main():
         '--record',
         action='store_true',
         help='save TAFC stdout as NAME.tafc.stdout',
+    )
+    probe.add_argument(
+        '--record-same',
+        action='store_true',
+        help='save it only where jbcc prints the same',
     )
     recorded = commands.add_parser(
         'recorded', help='compare jbcc with recorded TAFC output'

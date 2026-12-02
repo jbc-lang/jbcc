@@ -73,12 +73,16 @@ run_one() {
     # each is written to NAME.b and compiled before the main program.
     # Lines "* tafc-subroutine: NAME" start subroutines the probe CALLs;
     # they are built into one shared library on JBCOBJECTLIST.
+    # Lines "* tafc-include: NAME" start files they $INSERT, written as NAME.
     awk -v main="$name.b" '
         /^\*[ \t]*tafc-program:[ \t]*[A-Za-z0-9_]+[ \t]*$/ {
             out = $NF ".b"; print out > "companions"; next
         }
         /^\*[ \t]*tafc-subroutine:[ \t]*[A-Za-z0-9_.]+[ \t]*$/ {
             out = $NF ".b"; print out > "subroutines"; next
+        }
+        /^\*[ \t]*tafc-include:[ \t]*[A-Za-z0-9_.]+[ \t]*$/ {
+            out = $NF; next
         }
         { print > (out ? out : main) }
     ' "$source"
@@ -97,15 +101,15 @@ run_one() {
     if [ -f subroutines ]; then
         export JBCOBJECTLIST="$work:$release/lib"
         # shellcheck disable=SC2046
-        timeout -k 10 120 jcompile -I"$JBCRELEASEDIR/include" -s "lib$name.so" $(cat subroutines) </dev/null >>"/output/$name.clog" 2>&1 || status=$?
+        timeout -k 10 120 jcompile -I. -I"$JBCRELEASEDIR/include" -s "lib$name.so" $(cat subroutines) </dev/null >>"/output/$name.clog" 2>&1 || status=$?
     fi
     if [ "$status" = 0 ] && [ -f companions ]; then
         while read -r companion; do
-            timeout -k 10 120 jcompile -I"$JBCRELEASEDIR/include" "$companion" </dev/null >>"/output/$name.clog" 2>&1 || status=$?
+            timeout -k 10 120 jcompile -I. -I"$JBCRELEASEDIR/include" "$companion" </dev/null >>"/output/$name.clog" 2>&1 || status=$?
         done <companions
     fi
     if [ "$status" = 0 ]; then
-        timeout -k 10 120 jcompile -I"$JBCRELEASEDIR/include" "$name.b" </dev/null >>"/output/$name.clog" 2>&1
+        timeout -k 10 120 jcompile -I. -I"$JBCRELEASEDIR/include" "$name.b" </dev/null >>"/output/$name.clog" 2>&1
         status=$?
     fi
     echo $status >"/output/$name.crc"
