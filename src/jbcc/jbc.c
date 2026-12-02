@@ -10362,17 +10362,25 @@ int jbc_oswrite(const char *path, const char *value, int append)
     return file_result(status);
 }
 
+/* The error of an unlink that failed. A directory is EISDIR, the error
+   Linux gives and STATUS() has in TAFC PB201214; other systems say EPERM. */
+static int unlink_error(const char *path, int error)
+{
+    struct stat info;
+    return error == EPERM && !lstat(path, &info) && S_ISDIR(info.st_mode) ? EISDIR : error;
+}
+
 int jbc_osdelete(const char *path)
 {
     if (unlink(path) == 0) return file_result(0);
 
-    int error = errno;
-    const char *directories = os_search_path(path, errno);
+    int missing = errno, error = unlink_error(path, missing);
+    const char *directories = os_search_path(path, missing);
     const char *candidate;
     while ((candidate = next_os_path(path, &directories))) {
         if (unlink(candidate) == 0) return file_result(0);
-        error = errno;
-        if (file_error(errno) != 128) break;
+        error = unlink_error(candidate, errno);
+        if (file_error(error) != 128) break;
     }
     /* 128 for SETTING when the file is missing, and the system's error
        number in STATUS() (TAFC PB201214, tests/tafc/sequential-status.b). */
@@ -10387,7 +10395,7 @@ int jbc_deleteseq(const char *path, const char *name)
     if (unlink(path) == 0) return file_result(0);
     /* STATUS() is the system's error number, 2 for a missing file (TAFC
        PB201214, tests/tafc/sequential-status.b). */
-    int error = errno, status = file_result(file_error(error));
+    int error = unlink_error(path, errno), status = file_result(file_error(error));
     return seq_failed(status, status, error);
 }
 
