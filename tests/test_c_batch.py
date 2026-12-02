@@ -128,11 +128,17 @@ def test_corpus_check_in_batches_reports_what_it_reports_unit_by_unit(tmp_path):
     for name, source in sources.items():
         (tmp_path / name).write_text(source)
     command = [sys.executable, ROOT / 'tools/check_corpus.py', tmp_path]
-    alone = subprocess.run(command, capture_output=True, text=True, check=True)
+    alone = subprocess.run(
+        command + ['--c-batch', '1'], capture_output=True, text=True, check=True
+    )
     batched = subprocess.run(
         command + ['--c-batch', '4'], capture_output=True, text=True, check=True
     )
-    assert batched.stdout == alone.stdout
+    default = subprocess.run(
+        command, capture_output=True, text=True, check=True
+    )
+    assert batched.stdout == alone.stdout == default.stdout
+    assert default.stderr == alone.stderr
     counts = json.loads(alone.stdout)['counts']
     assert counts == {'translated': 6, 'rejected': 1}
     assert batched.stderr == alone.stderr + (

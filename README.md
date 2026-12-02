@@ -32,8 +32,10 @@ maintains the site, browser tests, and local development commands.
 On a 10-core Apple M5 Mac with eight workers, the
 [corpus checker](#check-a-local-source-corpus) scanned each extract,
 translated its source units to C, and syntax-checked the output with
-Apple Clang, against the runtime compiled once (2026-11-30; checking the
-whole runtime with every unit took about 2.3 times as long). These runs
+Apple Clang, against the runtime compiled once and with the C of up to
+32 units in each Clang run (2026-12-02). One unit per run took 2.0 to 2.6
+times as long; on 2026-11-30, checking the whole runtime with every unit
+took about 2.3 times as long as that. These runs
 used the documented corpus compatibility options,
 including in-memory source fixes, the R07 include stub, the R13
 local-routine exclusion and, for R19, the
@@ -41,11 +43,11 @@ local-routine exclusion and, for R19, the
 
 | T24 release | Files scanned | Source units translated and checked | Wall time |
 | --- | ---: | ---: | ---: |
-| R10 | 22,474 | 17,332 | 1 min 19 s |
-| R12 | 24,390 | 18,788 | 1 min 27 s |
-| R07 | 18,362 | 15,029 | 1 min 21 s |
-| R13 | 25,374 | 19,535 | 1 min 35 s |
-| R19 | 39,675 | 39,669 | 4 min 59 s |
+| R10 | 22,474 | 17,332 | 38 s |
+| R12 | 24,390 | 18,788 | 43 s |
+| R07 | 18,362 | 15,029 | 35 s |
+| R13 | 25,374 | 19,535 | 44 s |
+| R19 | 39,675 | 39,669 | 59 s |
 
 The R07, R10, R12 and R13 file totals also count headers and include
 fragments. The R19 total counts the catalogued production units only;
@@ -3296,16 +3298,18 @@ The runtime is compiled once, with every feature, in `.cache/corpus-runtime`
 and each unit's check parses only its own code after the runtime's header
 (`src/jbcc/jbc.h`), precompiled with Clang; this roughly halves a scan. `--no-runtime-object` checks every unit with the
 whole runtime in its C, as before.
-`--c-batch UNITS` gives cc the C of up to UNITS units with the same
-feature macros in one run, since starting cc takes several times as long
-as parsing one unit's own C. Each unit's file-scope names are renamed for
-the length of the unit, so no unit sees another's declarations
-(`tools/c_batch.py`). A run cc accepts passes its units; one it rejects is
-repeated unit by unit, as is a unit whose names can't be read with
-certainty, a program with `main` among them, so the report is the one the
-default gives. With `--c-batch 32` the R10 scan takes 38 s instead of
-77 s with 8 workers, in 1,181 cc runs for 17,332 units, and writes the
-same report. It is off by default (`--c-batch 1`).
+cc gets the C of up to 32 units with the same feature macros in one run,
+since starting cc takes several times as long as parsing one unit's own
+C. Each unit's file-scope names are renamed for the length of the unit,
+so no unit sees another's declarations (`tools/c_batch.py`). A run cc
+accepts passes its units; one it rejects is repeated unit by unit, as is
+a unit whose names can't be read with certainty, a program with `main`
+among them, so the report is the one that checking every unit alone
+gives. `--c-batch UNITS` sets the number and prints the cc runs taken on
+stderr; `--c-batch 1` checks every unit alone, as `--no-runtime-object`
+does. On 2026-12-02 the five scans wrote the same reports either way, in
+3 min 39 s together instead of 7 min 51 s with 8 workers; R10 took 1,181
+cc runs for 17,332 units, and no run was rejected in any release.
 Additional include directories can be supplied with `-I`.
 Legacy T24 sources include `JBC.h`, `jportB.h` and `jimiB.h` from the
 PB201214 installation. A sibling `jbc-extract` checkout holds that
@@ -3584,7 +3588,8 @@ python3 tools/check_corpus.py ../t24-extract/201809-R19 -I .cache/PB201214/inclu
 
 On 2026-11-27 it translated 39,669 of the 39,675 catalogued production
 units to C that passes strict C99 checking, excluded 6 and rejected none,
-in 4 min 59 s with 8 workers. It resolved 59,706 include references and
+in 4 min 59 s with 8 workers (59 s since the C of several units goes to
+cc in one run). It resolved 59,706 include references and
 generated 17,225 domain inserts. Repeat `--source-prefix` to scan only
 some paths. [R19-CORPUS.md](R19-CORPUS.md) records each step and decision.
 

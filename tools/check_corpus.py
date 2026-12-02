@@ -32,6 +32,8 @@ COMPILER = import_module("jbcc.compiler")
 RUNTIME = COMPILER.read_runtime()
 # The checks every unit's C passes, as jbcc's native builds compile it.
 C_CHECK_FLAGS = ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic"]
+# Units per cc run (--c-batch). Past about 32 the time no longer falls.
+C_BATCH = 32
 R07_LA_PARAMETER_STUB = ROOT / "tools/corpus_stubs/r07/I_F.LA.PARAMETER"
 
 T24_SOURCE_FIXES = {
@@ -1020,14 +1022,15 @@ def main():
     general.add_argument(
         "--c-batch",
         type=int,
-        default=1,
         metavar="UNITS",
         help=h(
-            """
-            Give cc the C of up to UNITS units in one run, each unit's
-            names kept from the others (tools/c_batch.py); a run cc
-            rejects is repeated unit by unit, so results are those of
-            the default, 1. Prints the cc runs it took on stderr.
+            f"""
+            Give cc the C of up to UNITS units in one run (default:
+            {C_BATCH}), each unit's names kept from the others
+            (tools/c_batch.py). A run cc rejects is repeated unit by
+            unit, so results are those of --c-batch 1, which checks
+            every unit alone. When given, prints the cc runs it took on
+            stderr.
             """
         ),
     )
@@ -1254,7 +1257,10 @@ def main():
     root = options.directory.resolve()
     if not root.is_dir() or options.j < 1:
         parser.error("expected a corpus directory and a positive job count")
-    if options.c_batch < 1 or options.c_batch > 1 and options.no_runtime_object:
+    c_batch_size = options.c_batch
+    if c_batch_size is None:
+        c_batch_size = 1 if options.no_runtime_object else C_BATCH
+    if c_batch_size < 1 or c_batch_size > 1 and options.no_runtime_object:
         parser.error("--c-batch needs a positive count and the runtime object")
     if not shutil.which("cc"):
         parser.error("cc is required to check generated C")
@@ -1358,15 +1364,15 @@ def main():
         initializer=initialize_worker,
         initargs=(include_index, component_members, runtime_directory),
     ) as pool:
-        if options.c_batch > 1:
+        if c_batch_size > 1:
             # Chunks several batches long, so units with rarer feature
             # macros meet others of their kind.
             pairs = [(path, file_kinds.get(path)) for path in paths]
-            length = 4 * options.c_batch
+            length = 4 * c_batch_size
             chunks = pool.map(
                 partial(
                     check_chunk,
-                    batch_size=options.c_batch,
+                    batch_size=c_batch_size,
                     **scan.keywords,
                 ),
                 [
@@ -1429,7 +1435,7 @@ def main():
             f"Suppressed {suppressed_next_warnings} FOR/NEXT name mismatch warnings.",
             file=sys.stderr,
         )
-    if options.c_batch > 1:
+    if options.c_batch is not None and c_batch_size > 1:
         print(
             "C batches: {cc runs} cc runs for {units} units; "
             "{units passed in a batch} passed in a batch, "

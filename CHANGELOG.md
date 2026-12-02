@@ -114,11 +114,12 @@ Found by running the programs of `tests/io`, `tests/programs` and
 - `--tafc-strict` also refuses `THEN` or `ELSE` after an IN without FOR,
   and an `IN ... FOR` with neither, and no longer refuses an `ELSE` on a
   WRITE's line that belongs to the IF around it.
-- `tools/check_corpus.py --c-batch UNITS` checks the C of several units
-  in one cc run, each unit's names kept from the others
-  (`tools/c_batch.py`), and falls back to one unit per run for a batch cc
-  rejects. The R10 scan takes 38 s instead of 77 s with `--c-batch 32`
-  and writes the same report. Off by default.
+- `tools/check_corpus.py` checks the C of up to 32 units in one cc run,
+  each unit's names kept from the others (`tools/c_batch.py`), and falls
+  back to one unit per run for a batch cc rejects. The R07, R10, R12, R13
+  and R19 scans write the same reports as before, in 3 min 39 s together
+  instead of 7 min 51 s with 8 workers. `--c-batch UNITS` sets the
+  number; `--c-batch 1` checks every unit alone.
 
 ### Fixed
 
