@@ -78,8 +78,39 @@ Only jbcc rejects (5), each a check of jbcc's own, which its test expects:
 `tests/routines/quoted-direct-target-preserves-whitespace-and-punctuation/main-variant-2.b`
 (an unterminated quoted routine name), which jbcc rejects.
 
-Whether jbcc should follow TAFC in any of these is not decided. The sections
-below are the list as written before the run.
+## `--tafc-strict` on 2026-12-02
+
+jbcc keeps taking the 72 by default, and `--tafc-strict` refuses them as
+TAFC does (README.md, "Syntax as jbccom takes it"). The rules come from about 250
+further one-construct compiles by TAFC around each row of the table above,
+which changed three of them:
+
+- `OSBREAD` and `OSBWRITE` are refused for the missing `AT`, not for
+  `SETTING`;
+- `MATREAD A FROM 'name', id` is refused for the file that is not a
+  variable, as `READ`, `READU`, `WRITE`, `WRITEU` and `MATWRITE` are;
+- `$INSERT I_VALUE ;* comment`, with a space before the `;`, compiles: T24
+  writes it so in about 2,000 R13 units. Only a `;` right after the name
+  is taken as part of it.
+
+`just tafc-compile` now compiles jbcc with `--tafc-strict`. With the 40
+sources of `tests/programs/tafc-strict/` there are 1,137 files:
+
+| Result | Files |
+|---|---:|
+| both accept | 787 |
+| both reject | 344 |
+| only TAFC rejects | 0 |
+| only jbcc rejects | 5 |
+| TAFC timed out | 1 |
+
+The T24 R13 corpus, which TAFC compiled, is the check against a rule that
+refuses too much: 19,535 units translate with and without `--tafc-strict`.
+
+Two constructs TAFC refuses are left alone, seen only in these probes:
+`CASE X Y++` and `READV R FROM Name : 'x', Id, 1`.
+
+The sections below are the list as written before the first run.
 
 ## What the check needs
 

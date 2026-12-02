@@ -1,0 +1,1 @@
+WRITE 'a' ON 'CUSTOMERS', 'k'

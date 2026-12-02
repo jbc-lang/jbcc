@@ -297,6 +297,41 @@ the names, SELECT of an expression, HUSH alone, TO, a label after `;` and
 those @ names; the R19 scan (`--t24-component-calls`) and unit tests
 (`*.tut`) use it.
 
+In the other direction, jbcc takes some source that TAFC PB201214's
+`jcompile` refuses. `--tafc-strict` refuses it too, each with an error that
+starts `TAFC rejects` (`tests/programs/tafc-strict/`, each case compiled by
+TAFC with `just tafc-compile`):
+
+- empty parentheses in `SUBROUTINE NAME()`, `FUNCTION NAME()`, `CALL NAME()`
+  and `CALL @Name()` (`DEFFUN NAME()` and the call `NAME()` are fine), a
+  double-quoted `SUBROUTINE "NAME"`, and a DEFFUN function named without
+  parentheses;
+- `THEN` or `ELSE` on the line of a `WRITE`, `CLOSESEQ`, `OSCLOSE` or
+  `RECORDLOCKU`. On the next line they belong to the `IF` around the
+  statement, as in `IF A THEN WRITE R ON F, K` followed by
+  `ELSE WRITE R ON G, K`;
+- a file that is not a variable or a matrix element, with a key, in `READ`,
+  `READU`, `WRITE`, `WRITEU`, `MATREAD`, `MATREADU`, `MATWRITE` and
+  `MATWRITEU`, as in `READ R FROM 'CUSTOMERS', Id`;
+- `OSBREAD` and `OSBWRITE` without `AT`;
+- `TRANSACTION START`, `TRANSACTION COMMIT` and `TRANSACTION ABORT`;
+- a statement other than an assignment after a `CASE` condition without
+  `;`, as in `CASE X CRT 'one'`;
+- `INMAT()` in the second or a later argument of a function, where TAFC
+  miscounts the arguments;
+- `DATEGREGORIANTOLOCALE`, `DATELOCALETOGREGORIAN`, `DYNTOXMLEXT`, and
+  `XMLTODYN`, `DYNTOXML` and `XMLTOXML` with two arguments;
+- `@TERM_TYPE` and `@TERMTYPE` (`@TERM.TYPE` is the TAFC name);
+- `;` right after an include file name, as in `$INSERT I_F; * comment`
+  (after a space the comment is fine), and an `$INSERT` or `INCLUDE` of a
+  missing file in a branch `#ifdef` skips;
+- an assignment to a matrix element with more subscripts than the matrix
+  has, or with one for a matrix of two, which TAFC's C compiler refuses.
+
+`--tafc-strict` does not go with `--tafj-syntax`. The T24 R13 corpus
+compiles the same with and without it
+(`tools/check_corpus.py --tafc-strict`).
+
 ## Implemented subset
 
 Use scalar assignment, PRINT and CRT, decimal numeric
@@ -3605,7 +3640,8 @@ TAFC's `jcompile -c` and with jbcc, and compares only whether each
 accepts it; nothing runs. It leaves out `tests/corpus`, `tests/tafc` and
 `tests/programs/testcase`, takes files or directories as arguments, and
 writes `report.txt` and `report.json` under `.cache/tafc/compile/`. jbcc
-compiles with its default options, without a test's `--tafj-syntax`.
+compiles with `--tafc-strict` and otherwise its default options, without a
+test's `--tafj-syntax`.
 [UT-TAFC-COMPILE-CHECK.md](UT-TAFC-COMPILE-CHECK.md) has the results.
 
 TAFC prints its runtime warnings, such as `Divide by zero !!`, on

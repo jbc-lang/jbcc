@@ -357,6 +357,16 @@ LOOP_BOUNDARIES = {'WHILE', 'UNTIL', 'REPEAT', 'NEXT'}
 # PB201214 (tests/tafc/reserved-names.b). The table is jbc-language's
 # spec/keywords.tsv, which maps jbccom's 453 reserved words; EQU and EQUATE
 # are jpp's.
+# Functions jbcc takes from later releases that PB201214 does not have.
+TAFC_MISSING_FUNCTIONS = frozenset(
+    ('DATEGREGORIANTOLOCALE', 'DATELOCALETOGREGORIAN', 'DYNTOXMLEXT')
+)
+# With a file and a key, TAFC PB201214 takes only a variable or a matrix
+# element as the file of these; READV, WRITEV and DELETE take a literal too.
+TAFC_FILE_VARIABLE_STATEMENTS = frozenset(
+    ('READ', 'READU', 'WRITE', 'WRITEU', 'MATREAD', 'MATREADU', 'MATWRITE')
+    + ('MATWRITEU',)
+)
 RESERVED_WORDS = frozenset(
     {
         'ABORT',
@@ -1262,8 +1272,10 @@ class Preprocessor:
         builtin_includes=True,
         builtin_used=None,
         tafj_syntax=False,
+        tafc_strict=False,
     ):
         self.tafj_syntax = tafj_syntax
+        self.tafc_strict = tafc_strict
         self.builtin_includes = builtin_includes
         self.builtin_used = set() if builtin_used is None else builtin_used
         self.include_depth = include_depth
@@ -1458,6 +1470,33 @@ class Preprocessor:
             self.package = token
         self.package_directives.append(token)
 
+    def strict_inactive_include(self, line, path, number):
+        """jpp looks for the file of an $INSERT or INCLUDE in a branch it
+        skips too, and stops when there is none (TAFC PB201214)."""
+        include = INCLUDE.fullmatch(line)
+        if not include or line.lstrip()[:1] == '#':
+            return
+        name = include[include.lastindex]
+        opening = Token('\n', 'newline', number, 1, path)
+        if self.include_resolver is None:
+            found = any(
+                (directory / name).is_file()
+                for directory in (path.parent, *self.directories)
+            )
+        else:
+            found = (
+                self.include_resolver(path, name, self.directories, opening)
+                is not None
+            )
+        if not found and not (
+            self.builtin_includes and name in BUILTIN_INCLUDES
+        ):
+            directive_error(
+                opening,
+                f"TAFC rejects include file '{name}' not found in a skipped "
+                "branch (--tafc-strict)",
+            )
+
     def read(self, path, parents=()):
         try:
             source = path.read_text(encoding=self.encoding)
@@ -1482,6 +1521,8 @@ class Preprocessor:
                 self.directive(directive, line, path, n, conditions)
                 continue
             if conditions and not conditions[-1].active:
+                if self.tafc_strict and not words:
+                    self.strict_inactive_include(line, path, n)
                 continue
             if not words and not self.tafj_syntax:
                 if UNKNOWN_DOLLAR_DIRECTIVE.match(line):
@@ -1494,6 +1535,19 @@ class Preprocessor:
             if include and not words:
                 group = include.lastindex
                 name = include[group]
+                if (
+                    self.tafc_strict
+                    and line.lstrip()[:1] != '#'
+                    and line[include.end(group) :][:1] == ';'
+                ):
+                    # jpp takes a ';' right after the name, and the comment
+                    # it starts, as part of the file name; after a space
+                    # the comment is a comment (TAFC PB201214).
+                    directive_error(
+                        newline._replace(column=include.end(group) + 1),
+                        "TAFC rejects ';' right after an include file name "
+                        "(--tafc-strict)",
+                    )
                 nul = name.find('\0')
                 if nul >= 0:
                     source_nul_error(path, n, include.start(group) + nul)
@@ -1798,7 +1852,13 @@ class Compiler:
         stub_c_functions=False,
         tafj_literals=False,
         tafj_syntax=False,
+        tafc_strict=False,
     ):
+        # --tafc-strict: refuse what TAFC PB201214's jcompile refuses and
+        # jbcc otherwise takes (UT-TAFC-COMPILE-CHECK.md).
+        self.tafc_strict = tafc_strict
+        # The argument position in each enclosing built-in function call.
+        self.argument_positions = []
         if emulation not in EMULATIONS:
             raise Diagnostic(f"unknown emulation '{emulation}'")
         self.emulation = emulation
@@ -1939,6 +1999,27 @@ class Compiler:
     def error(self, message, token=None):
         token = token or self.current
         directive_error(token, message)
+
+    def tafc_arm(self, statement):
+        """Whether THEN or ELSE here is an arm of a statement that takes
+        one in jbcc and none in TAFC PB201214. With --tafc-strict it is an
+        error on the statement's line, and on a later line it belongs to
+        the IF around the statement, as in TAFC:
+            IF A THEN WRITE R ON F, K
+            ELSE WRITE R ON G, K"""
+        if self.word not in ('THEN', 'ELSE'):
+            return False
+        if self.tafc_strict:
+            if self.current.line != self.previous.line:
+                return False
+            self.tafc_rejects(f"{self.word} after {statement}")
+        return True
+
+    def tafc_rejects(self, what, token=None):
+        """With --tafc-strict, the error for a construct that TAFC
+        PB201214's jcompile refuses and jbcc takes."""
+        if self.tafc_strict:
+            self.error(f"TAFC rejects {what} (--tafc-strict)", token)
 
     def host_only(self, token, operation=None):
         if self.browser:
@@ -2132,6 +2213,8 @@ class Compiler:
                     self.temporary("jbc_account_name()"), locate_source
                 )
             if self.word in ('TERM.TYPE', 'TERM_TYPE', 'TERMTYPE'):
+                if self.word != 'TERM.TYPE':
+                    self.tafc_rejects(f"@{self.word}")
                 self.uses_session = True
                 self.advance()
                 return self.postfix(
@@ -2219,6 +2302,12 @@ class Compiler:
             return self.variable_expression(target, slot, locate_source)
         elif word in self.functions and self.following.word == '(':
             return self.postfix(self.function_call(), locate_source)
+        elif (
+            self.tafc_strict
+            and word in self.functions
+            and word not in self.names
+        ):
+            self.tafc_rejects(f"the function '{word}' without parentheses")
         elif self.is_utf_call(word):
             return self.postfix(self.utf_call(), locate_source)
         elif self.following.word == '(' and self.component_call_member(word):
@@ -2294,6 +2383,8 @@ class Compiler:
             return self.postfix(self.temporary(call), locate_source)
         elif word == 'INMAT' and self.following.word == '(':
             opening = self.current
+            if self.argument_positions and self.argument_positions[-1]:
+                self.tafc_rejects("INMAT() in a later argument of a function")
             self.advance()
             self.expect('(')
             args = "0, NULL"
@@ -2358,6 +2449,8 @@ class Compiler:
             return self.postfix(value, locate_source)
         elif word in BUILTINS and self.following.word == '(':
             target = self.current
+            if word in TAFC_MISSING_FUNCTIONS:
+                self.tafc_rejects(f"the function {word}")
             self.advance()
             self.advance()
             args = []
@@ -2380,7 +2473,9 @@ class Compiler:
                         args.append(self.reuse_scalar(word))
                         reuse[index] = 1
                     else:
+                        self.argument_positions.append(index)
                         args.append(self.expression())
+                        self.argument_positions.pop()
                     if self.word != ',':
                         break
                     self.advance()
@@ -3584,6 +3679,7 @@ class Compiler:
         note = 'NULL'
         if name == 'TRANSACTION':
             name += ' ' + self.word
+            self.tafc_rejects(f"{name}", opening)
             self.advance()
         else:
             sync = name == 'TRANSTART' and self.word == 'SYNC'
@@ -3762,6 +3858,8 @@ class Compiler:
                 self.expression(format_stops=('AT', 'LENGTH'))
             )
             offset = 'NULL'
+            if self.word != 'AT':
+                self.tafc_rejects("OSBREAD without AT")
             if self.word == 'AT':
                 self.advance()
                 offset = self.temporary(
@@ -3781,6 +3879,8 @@ class Compiler:
                 self.expression(format_stops=('AT', 'NODELAY'))
             )
             offset = 'NULL'
+            if self.word != 'AT':
+                self.tafc_rejects("OSBWRITE without AT")
             if self.word == 'AT':
                 self.advance()
                 offset = self.expression(format_stops=('NODELAY',))
@@ -3877,7 +3977,7 @@ class Compiler:
                 self.clause(opening)
                 self.assigned &= before
                 self.emit("}")
-            elif self.word in ('THEN', 'ELSE'):
+            elif self.tafc_arm(op):
                 self.conditional_arms(opening, call)
             elif self.at_program_end():
                 # TAFC PB201214 reports a failed CLOSESEQ when the next
@@ -3958,7 +4058,7 @@ class Compiler:
             self.advance()
         else:
             self.expect('FROM')
-        handle, key = self.file_key()
+        handle, key = self.file_key(opening)
         setting = self.file_setting()
         args = f"{handle}, {key}, {matrix.base}, {matrix.rank}, {matrix.limits}"
         if not writing:
@@ -3988,10 +4088,28 @@ class Compiler:
         else:
             self.emit(f"{call};")
 
-    def file_key(self):
+    def file_key(self, opening=None):
         start = self.current
         key = self.expression()
         if self.word == ',':
+            if (
+                opening is not None
+                and opening.word in TAFC_FILE_VARIABLE_STATEMENTS
+                and not (
+                    start.kind == 'name'
+                    and (
+                        self.previous == start
+                        or (
+                            start.word in self.matrices
+                            and self.previous.word == ')'
+                        )
+                    )
+                )
+            ):
+                self.tafc_rejects(
+                    f"a file after {opening.word} that is not a variable",
+                    start,
+                )
             self.handle_name(start)
             self.advance()
             return key, self.expression()
@@ -4021,7 +4139,7 @@ class Compiler:
         self.advance()
         target, out = self.record_read_destination()
         self.expect('FROM')
-        handle, key = self.file_key()
+        handle, key = self.file_key(opening)
         setting = self.file_setting()
         # READL takes a shared lock; within one process it holds the record
         # as READU does (TAFC PB201214, tests/tafc/shared-locks.b).
@@ -4102,11 +4220,13 @@ class Compiler:
                     f'if ({status} == JBC_LOCKED) jbc_numeric_error({self.location(opening)}, '
                     f'"{opening.word} cannot wait for a simulated foreign lock");'
                 )
-        if opening.word in (
+        if opening.word == 'RECORDLOCKU' and not self.tafc_arm('RECORDLOCKU'):
+            if setting == 'NULL':
+                self.emit(f'if ({status}) {self.file_failed(opening)}')
+        elif opening.word in (
             'WEOFSEQ',
             'FLUSH',
             'NOBUF',
-            'RECORDLOCKU',
         ) and self.word not in ('THEN', 'ELSE'):
             if setting == 'NULL':
                 self.emit(f'if ({status}) {self.file_failed(opening)}')
@@ -4372,11 +4492,11 @@ class Compiler:
             )
             self.file_error_arm(opening, call, setting)
             return
-        handle, key = self.file_key()
+        handle, key = self.file_key(opening)
         setting = self.file_setting()
         keep_lock = int(op == 'WRITEU')
         call = f"jbc_write_record({handle}, {key}, {value}, {setting}, {keep_lock})"
-        if op == 'WRITE' and self.word in ('THEN', 'ELSE'):
+        if op == 'WRITE' and self.tafc_arm('WRITE'):
             self.conditional_arms(opening, call)
         else:
             self.file_error_arm(opening, call, setting)
@@ -4406,6 +4526,15 @@ class Compiler:
             self.assigned = before.copy()
             self.maybe_assigned = before_maybe.copy()
             condition = self.expression()
+            if self.word not in (';', '\n') and not (
+                self.current.kind == 'name'
+                and self.word not in RESERVED_WORDS
+                and self.following.word in ('=', '(', '<')
+            ):
+                self.tafc_rejects(
+                    "a statement other than an assignment after a CASE "
+                    "condition without ';'"
+                )
             self.emit(f"if (jbc_truth({condition})) {{")
             self.depth += 1
             self.assigned.update(
@@ -5128,6 +5257,10 @@ class Compiler:
             status = '&' + self.variable_slot(target)
             if target.word not in self.matrices:
                 self.assigned.add(target.word)
+        elif opening.word != 'DYNTOXMLEXT':
+            self.tafc_rejects(f"{opening.word} with two arguments", opening)
+        if opening.word == 'DYNTOXMLEXT':
+            self.tafc_rejects("the function DYNTOXMLEXT", opening)
         self.expect(')')
         self.record_api_call(opening, 2 if status == 'NULL' else 3)
         reason = c_string(f"{opening.word} requires an XML backend")
@@ -5137,11 +5270,13 @@ class Compiler:
             f"jbc_xml_transform({value}, {stylesheet}, {status}, {reason}, {self.location(opening)})"
         )
 
-    def call_arguments(self):
+    def call_arguments(self, statement=False):
         args = []
         kinds = []
         if self.word == '(':
             self.advance()
+            if statement and self.word == ')':
+                self.tafc_rejects("empty parentheses after CALL name")
             while self.word != ')':
                 matrix_argument = self.word == 'MAT'
                 if matrix_argument:
@@ -5200,7 +5335,7 @@ class Compiler:
             else:
                 value = self.read_variable(target)
             name = self.temporary(value)
-            args, kinds = self.call_arguments()
+            args, kinds = self.call_arguments(statement=True)
             values = [
                 f"{{.{field} = {arg}}}"
                 for field, arg in zip(argument_fields(kinds), args)
@@ -5219,7 +5354,7 @@ class Compiler:
         if self.word == '(' and self.component_call_member(target.word):
             self.component_call(target)
             return
-        args, kinds = self.call_arguments()
+        args, kinds = self.call_arguments(statement=True)
         self.emit_direct_call(target, args, kinds)
 
     def label_number(self, name):
@@ -5594,7 +5729,7 @@ class Compiler:
                 f"{self.expression()});"
             )
 
-    def matrix_slot(self, token, reading=False):
+    def matrix_slot(self, token, reading=False, assigning=False):
         """The element a subscripted matrix names. A read takes a negative
         subscript as 1, as TAFC PB201214 does; an assignment stops."""
         matrix = self.checked_matrix(token)
@@ -5617,6 +5752,16 @@ class Compiler:
             )
         elif len(subscripts) > rank:
             self.error(f"expected {rank} subscripts for '{token.word}'", token)
+        if (
+            assigning
+            and matrix.shape is not None
+            and (len(subscripts) > rank or (rank, len(subscripts)) == (2, 1))
+        ):
+            self.tafc_rejects(
+                f"an assignment to '{token.word}' with {len(subscripts)} "
+                f"of {rank} subscripts",
+                token,
+            )
         # Fewer subscripts take the rest as 1: V(1,2) of DIM V(2,3,4) is
         # V(1,2,1) (TAFC PB201214, tests/tafc/matrix-shapes.b).
         index = f"index_{self.temporaries}"
@@ -6431,7 +6576,7 @@ class Compiler:
             first_read = len(assignments.reads) if assignments else 0
             self.advance()
             matrix = self.uses_matrix(start.word, self.word)
-            var = self.matrix_slot(start) if matrix else None
+            var = self.matrix_slot(start, assigning=True) if matrix else None
             indices = self.assignment_indices()
             substring = None
             delimited = False
@@ -6621,8 +6766,14 @@ class Compiler:
                 if self.is_function
                 else self.subroutine_name()
             )
+            if self.routine.word[:1] == '"':
+                self.tafc_rejects(
+                    f"a double-quoted {header} name", self.routine
+                )
             if self.word == '(':
                 self.advance()
+                if self.word == ')':
+                    self.tafc_rejects(f"empty parentheses after {header} name")
                 while self.word != ')':
                     param, is_matrix = self.parameter()
                     if param.word in self.formals:
@@ -7236,6 +7387,7 @@ def compile_unit(
     stub_c_functions=False,
     tafj_literals=False,
     tafj_syntax=False,
+    tafc_strict=False,
 ):
     encoding = SOURCE_ENCODINGS[source_encoding]
     unit = Compiler(
@@ -7254,6 +7406,7 @@ def compile_unit(
         stub_c_functions=stub_c_functions,
         tafj_literals=tafj_literals,
         tafj_syntax=tafj_syntax,
+        tafc_strict=tafc_strict,
     )
     preprocessor = Preprocessor(
         directories,
@@ -7266,6 +7419,7 @@ def compile_unit(
         builtin_includes=builtin_includes,
         builtin_used=builtin_used,
         tafj_syntax=tafj_syntax,
+        tafc_strict=tafc_strict,
     )
     tokens = list(preprocessor.read(path))
     if preprocessor.package:
@@ -7866,6 +8020,17 @@ def main(argv=None):
         ),
     )
     diagnostics.add_argument(
+        '--tafc-strict',
+        action='store_true',
+        help=option_help(
+            """
+            Also refuse what TAFC PB201214's jcompile refuses and jbcc takes
+            by default, such as empty parentheses in SUBROUTINE NAME() and
+            CALL NAME(), THEN or ELSE after WRITE, and OSBREAD without AT.
+            """
+        ),
+    )
+    diagnostics.add_argument(
         '--defer-unassigned-reads',
         action='store_true',
         help=option_help(
@@ -7931,6 +8096,8 @@ def main(argv=None):
     args = cli.parse_args(argv)
     if args.o is None and not args.run:
         cli.error('the following arguments are required: -o')
+    if args.tafc_strict and args.tafj_syntax:
+        cli.error('--tafc-strict and --tafj-syntax cannot be used together')
     if program_arguments and not args.run:
         cli.error('arguments after -- need --run')
     try:
@@ -7948,7 +8115,11 @@ def main(argv=None):
             defer_unassigned_reads=not args.reject_unassigned_reads,
             builtin_includes=args.builtin_includes,
             emulation=args.emulation,
-            unit_options={'tafj_syntax': True} if args.tafj_syntax else None,
+            unit_options={
+                name: True
+                for name in ('tafj_syntax', 'tafc_strict')
+                if getattr(args, name)
+            },
         )
         if args.exe or args.run:
             destination = (

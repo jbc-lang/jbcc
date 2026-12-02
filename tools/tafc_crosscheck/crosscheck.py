@@ -607,9 +607,7 @@ def command_recorded(args):
 COMPILE_EXCLUDED = ('tests/corpus', 'tests/tafc', 'tests/programs/testcase')
 COMPILE_CONTAINER = 'jbcc-tafc-compile'
 INSERT_RE = re.compile(
-    rb'^[ \t]*(?:\$INSERT|\$INCLUDE|INCLUDE)[ \t]+(?:[A-Za-z0-9_.]+[ \t]+)?'
-    rb'([A-Za-z0-9_.!-]+)[ \t]*$',
-    re.I | re.M,
+    rb'^[ \t]*(?:\$INSERT|\$INCLUDE|INCLUDE)[ \t]+([^\r\n]+)', re.I | re.M
 )
 
 
@@ -646,6 +644,7 @@ def jbcc_compile_one(path):
             [path.parent],
             separate_external_arities=True,
             defer_unassigned_reads=True,
+            tafc_strict=True,
         )
     except (
         compiler.Diagnostic,
@@ -679,10 +678,12 @@ def tafc_compile(files, work, args):
         data = path.read_bytes()
         (directory / (name + '.b')).write_bytes(data)
         # The include files the source names, from its own directory.
+        # A line may name a directory too, or end in a comment.
         for match in INSERT_RE.finditer(data):
-            include = path.parent / match.group(1).decode('latin-1')
-            if include.is_file():
-                shutil.copy(include, directory / include.name)
+            for word in match.group(1).decode('latin-1').split():
+                include = path.parent / word.strip('"\'')
+                if include.parent == path.parent and include.is_file():
+                    shutil.copy(include, directory / include.name)
         names[name] = path
     output.mkdir(parents=True)
     command = [
@@ -779,7 +780,9 @@ def command_compile(args):
         rows.append(
             {
                 'source': str(
-                    path.relative_to(ROOT) if path.is_absolute() else path
+                    path.relative_to(ROOT)
+                    if path.is_absolute() and path.is_relative_to(ROOT)
+                    else path
                 ),
                 'category': category,
                 'tafc_status': tafc_status,

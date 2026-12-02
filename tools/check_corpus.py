@@ -560,6 +560,7 @@ def check(
     catalog_kind=None,
     stub_r07_la_parameter=False,
     stub_void_results=False,
+    tafc_strict=False,
     relax_access=False,
     exclude_local_routines=False,
     exclude_test_framework=False,
@@ -676,6 +677,7 @@ def check(
             # jbcc's built-in JBC.h.
             builtin_includes=False,
             stub_void_results=stub_void_results,
+            tafc_strict=tafc_strict,
             relax_access=relax_access,
             # R19, written for TAFJ, may use a word jbccom reserves as a name;
             # the pre-component corpora follow jbccom.
@@ -1106,6 +1108,17 @@ def main():
         ),
     )
     testing.add_argument(
+        "--tafc-strict",
+        action="store_true",
+        help=h(
+            """
+            Compile with jbcc's --tafc-strict, which refuses what TAFC
+            PB201214's jcompile refuses: a unit of a pre-component corpus
+            that only this option rejects points at a rule to review.
+            """
+        ),
+    )
+    testing.add_argument(
         "--t24-stub-void-results",
         action="store_true",
         help=h(
@@ -1210,6 +1223,7 @@ def main():
         collect_apis=coverage is not None,
         stub_r07_la_parameter=options.stub_r07_la_parameter,
         stub_void_results=options.t24_stub_void_results,
+        tafc_strict=options.tafc_strict,
         relax_access=options.t24_relax_access,
         exclude_local_routines=options.t24_exclude_local_routines,
         exclude_test_framework=options.t24_exclude_test_framework,

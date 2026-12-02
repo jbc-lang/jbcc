@@ -1,0 +1,1 @@
+READ R FROM 'CUSTOMERS', 'k' ELSE CRT 'none'

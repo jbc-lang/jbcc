@@ -1,0 +1,3 @@
+DIM A(2, 3)
+MAT A = 1
+CRT A(1)

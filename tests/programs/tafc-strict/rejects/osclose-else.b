@@ -1,0 +1,2 @@
+OSOPEN 'x' TO S ELSE STOP
+OSCLOSE S ELSE CRT 'failed'
