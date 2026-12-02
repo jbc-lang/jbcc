@@ -912,6 +912,8 @@ showed two faults:
   (`tests/programs/testcase/redim.tut`).
 - `EB.GetLocalZoneTime_1` and `_2` fail there on the zone name
   `Asia/Calcutta` (see "As a regression check"); jbcc is not at fault.
+  `tzdata-legacy` was installed on hpz after this run, and both tests
+  pass there now.
 
 | State | Tests | Change from the hpz run before the fix |
 |---|---:|---|
