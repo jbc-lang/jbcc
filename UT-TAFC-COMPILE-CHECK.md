@@ -29,6 +29,58 @@ test, the main program with its companions); the files were not run.
 | jbcc rejects; TAFC result to be checked | 287 |
 | **total** | **1097** |
 
+## Results on 2026-12-02
+
+`just tafc-compile` (the `compile` command of
+`tools/tafc_crosscheck/crosscheck.py`) ran TAFC's `jcompile -c` and jbcc on
+each of the 1,097 files alone. jbcc compiled with the `jbcc` command's
+defaults: an unassigned read is a warning, as in TAFC, and `--tafj-syntax`
+is off even where the test asks for it, since TAFC has no such mode. The 40
+tests that need `--tafj-syntax` (a reserved word as a variable name, for
+example) are rejected by both.
+
+| Result | Files |
+|---|---:|
+| both accept | 777 |
+| both reject | 242 |
+| only TAFC rejects | 72 |
+| only jbcc rejects | 5 |
+| TAFC timed out | 1 |
+
+Only TAFC rejects (72):
+
+| Files | Construct | TAFC's error |
+|---:|---|---|
+| 45 | empty parentheses: `SUBROUTINE DONE()`, `FUNCTION LOCAL()`, `CALL DONE()`, `CALL @Name()` | syntax error near `)` |
+| 7 | `THEN` or `ELSE` after `WRITE` (3), `RECORDLOCKU` (2), `CLOSESEQ` (2) | syntax error near `THEN` or `ELSE` |
+| 4 | `MATREAD`/`MATREADU A FROM 'name', id SETTING n ON ERROR` (2); `OSBREAD`/`OSBWRITE ... SETTING s ON ERROR` (2) | syntax error near `,` or `SETTING` |
+| 1 | `TRANSACTION START THEN ... ELSE ...` | syntax error near `START` |
+| 2 | a statement on the `CASE` line without `;`: `CASE 1 CRT 'default'` | syntax error |
+| 2 | `CONVERT(@VM, 'x', INMAT(B))` in `tests/io/inmat.b`, `inmat-shape.b` | Invalid argument count (1) for CONVERT() |
+| 3 | `DATEGREGORIANTOLOCALE`, `DATELOCALETOGREGORIAN`, `DYNTOXMLEXT` | not functions in PB201214: taken as undimensioned arrays |
+| 2 | `XMLTODYN` and `DYNTOXML` with two arguments | the C compiler: the macro needs three |
+| 1 | `@TERM_TYPE`, `@TERMTYPE` | Unknown @ system constant |
+| 1 | `$INSERT MissingFile` inside an inactive `#ifdef` branch | jpp looks for the file all the same |
+| 1 | `$INSERT I_VALUE; * comment` | jpp takes the comment as part of the file name |
+| 2 | a `COMMON` matrix used with the wrong number of subscripts | the C compiler rejects the generated code |
+| 1 | `SUBROUTINE "SUMMARY"(Value)` | the C compiler rejects the generated code |
+
+Only jbcc rejects (5), each a check of jbcc's own, which its test expects:
+
+| File | jbcc's error |
+|---|---|
+| `tests/io/clearselect/clearselect.b` (`CLEARSELECT 12`) | select list number must be between 0 and 11 |
+| `tests/routines/callc-subroutine-exists-requires-two-arguments/main_1.b`, `main_2.b` | `CALLC JBASESubroutineExist` with one or three arguments |
+| `tests/routines/dim-rejects-a-common-matrix-rank-change.b` (`COMMON /X/ A(2,3)` then `DIM A(11)`) | incompatible COMMON matrix dimensions |
+| `tests/routines/forward-matrix-errors-use-reference-location/forward-variant-2.b` (`CRT A(1,1)` then `DIM A(2)`) | expected 1 subscripts for 'A' |
+
+`jcompile` did not finish in 120 seconds on
+`tests/routines/quoted-direct-target-preserves-whitespace-and-punctuation/main-variant-2.b`
+(an unterminated quoted routine name), which jbcc rejects.
+
+Whether jbcc should follow TAFC in any of these is not decided. The sections
+below are the list as written before the run.
+
 ## What the check needs
 
 - A compile-only mode in `tools/tafc_crosscheck/crosscheck.py`: run TAFC's

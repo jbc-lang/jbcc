@@ -122,6 +122,10 @@ tafc-fuzz *args:
 tafc-probe +args:
     python3 tools/tafc_crosscheck/crosscheck.py probe "$@"
 
+# Compile each unit test source alone with TAFC and jbcc; compare accept or reject (UT-TAFC-COMPILE-CHECK.md).
+tafc-compile *args:
+    python3 tools/tafc_crosscheck/crosscheck.py compile "$@"
+
 # Count a corpus folder's jBC usage against the probes' (TAFC-PROBES.md).
 usage-count corpus *args:
     python3 tools/count_usage.py "$@"
