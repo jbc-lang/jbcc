@@ -51,6 +51,9 @@ just tut-compare .cache/tut-reports/2026-11-29-baseline.json /tmp/tut.json
 Known to vary: `EB.HANDLE.DEADLOCK_01` times out under load and passes
 alone; `TestRScheckCutOffTime` and `TestOutwardMappingFramework.selectPreBulk`
 depend on the date or the time of day.
+`EB.GetLocalZoneTime_1` and `_2` need the
+zone name `Asia/Calcutta`, which Ubuntu 24.04 and later keep in the
+`tzdata-legacy` package; without it the time comes out in UTC.
 
 ### What the work changed, and where it lives
 
@@ -894,6 +897,31 @@ The 5 fewer fail on a value, not looked into:
 `AA.GET.POOL.ORCH.DETAILS_1` to `_3` (a leading value mark is missing)
 and `E.GET.AA.ACTIVITY.DETS_1`. Before the fix main had 24,034 passed and
 115 errors.
+
+#### Linux run (2026-12-02)
+
+All 26,307 tests in 36 min on hpz (Ubuntu 26.04, GCC 15, 16 workers), the
+first full run on Linux. Against the Mac's report of the same day it
+showed two faults:
+
+- `AC.GET.LOCKED.AMOUNT_1` and `AVAIL.FUNDS.TIDY.UP_1` crashed. Each gives
+  a matrix to `UTF.addParam` in its `setParams` part and dimensions it
+  afterwards; the DIM moves the elements, and the test runtime kept
+  their old place, so the target read freed memory, which macOS left
+  readable. What the test kept now follows the DIM
+  (`tests/programs/testcase/redim.tut`).
+- `EB.GetLocalZoneTime_1` and `_2` fail there on the zone name
+  `Asia/Calcutta` (see "As a regression check"); jbcc is not at fault.
+
+| State | Tests | Change from the hpz run before the fix |
+|---|---:|---|
+| passed | 24,088 | 91.6%; 3 more (the two crashes and `EB.HANDLE.DEADLOCK_01`), none fewer |
+| failed | 1,695 | |
+| timeout | 24 | |
+| error | 33 | |
+| crashed | 0 | 2 fewer |
+| rejected | 443 | |
+| unsupported and the rest | 24 | |
 
 ### 7. The rest
 
