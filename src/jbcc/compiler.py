@@ -849,6 +849,8 @@ SEQUENTIAL_CHECKED = {
     'WRITEBLK',
     'WEOFSEQ',
     'FLUSH',
+    'NOBUF',
+    'SEEK',
     'CLOSESEQ',
     'OSCLOSE',
 }
@@ -4010,9 +4012,18 @@ class Compiler:
         self.emit(f'int {status} = {call};')
         if setting != 'NULL':
             self.emit(f'jbc_seq_setting({setting}, {status});')
-        if op in ('OSBREAD', 'OSBWRITE', 'OSWRITE', 'OSDELETE'):
+        if op == 'OSDELETE' and self.word != 'ON':
+            # A failed OSDELETE without ON ERROR runs on (TAFC PB201214,
+            # tests/tafc/os-file-status.b).
+            self.emit(f'(void){status};')
+        elif op in ('OSBREAD', 'OSBWRITE', 'OSWRITE', 'OSDELETE'):
             self.file_error_arm(opening, f"!{status}", 'NULL')
         elif op in ('CREATE', 'SEEK'):
+            if op == 'SEEK':
+                # SEEK of a handle that holds no open file stops (TAFC
+                # PB201214, tests/tafc/seek-pending.b).
+                arguments = self.file_failure_arguments(opening)
+                self.emit(f'if ({status} > 128) jbc_check_file({arguments});')
             self.conditional_arms(opening, f"!{status}")
         else:
             self.record_read_arms(opening, status, setting)

@@ -1,3 +1,4 @@
+S = 'kept'
 OSOPEN 'data' TO F ELSE ABORT
 AT = 2
 NODELAY = 1

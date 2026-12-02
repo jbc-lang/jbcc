@@ -1,0 +1,21 @@
+on error [128] [2]
+after [128] [2]
+runs on [2]
+oswrite [kept] [0]
+oswrite bytes [78 80 79 00 7a 0a]
+5 788079007A
+empty []
+ends with a newline [61 0a]
+ends with a field mark [61 0a]
+ends with a return [61 0d 0a]
+osread [kept] [0]
+osread [61FE62FE630D]
+deleted [kept] [0]
+osread else [128] [2]
+oswrite on error [128] [2]
+end [128]
+release of the default file -1
+release of a variable -1
+writelist [kept]
+4 a^^b^
+empty list read []

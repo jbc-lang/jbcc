@@ -1,3 +1,4 @@
+S = 'kept'
 OSDELETE 'local' SETTING S ON ERROR ABORT
 CRT S:':':STATUS()
 OSDELETE 'payload' ON ERROR ABORT

@@ -587,6 +587,74 @@ order of T24 use.
     (`substring-append-negative.b`), REMOVE from an expression
     (`remove-from-expression.b`); `PWR(-1, n)` with a huge odd n is 1
     (`power-odd-exponent.b`).
+- [x] 26. The programs of `tests/io`, `tests/programs` and
+      `tests/routines` that differed (UT-TAFC-COMPILE-CHECK.md, "Program
+      sweep on 2026-12-02"). `sequential-status.b`, `sequential-arms.b`,
+      `os-file-status.b`, `seek-offsets.b`, `seek-pending.b`,
+      `nobuf-pending.b`, `readblk-pending.b`, `writeblk-pending.b`,
+      `callonexit.b`, `callonexit-in-callback.b`, `callonexit-stop.b`,
+      `callonexit-exit.b`, `callonexit-abort.b`.
+  - Fixed, SETTING: the sequential and OS file statements leave it alone
+    when they work (OPENSEQ, OPENDEV, OSOPEN, CREATE, READSEQ, READBLK,
+    WRITESEQ, WRITEBLK, WEOFSEQ, FLUSH, NOBUF, SEEK, DELETESEQ, OSREAD,
+    OSWRITE, OSDELETE, OSBREAD, TTYGET, TTYSET, WRITELIST). jbcc gave 0.
+    OSBWRITE with SETTING is a segmentation violation in TAFC; jbcc
+    leaves the variable alone there too.
+  - Fixed, the end of a file: READSEQ and READBLK take ELSE, keep the
+    variable, give SETTING 32768 and leave `STATUS()` 1. READBLK takes
+    THEN with what is left of a short block.
+  - Fixed, READONLY: WRITESEQ takes ELSE (ON ERROR is not taken) with
+    SETTING 24576 and `STATUS()` 13; WRITEBLK takes ELSE with 24576 and
+    leaves `STATUS()` alone; WEOFSEQ does nothing and takes THEN.
+  - Fixed, `STATUS()`: SEEK, WRITEBLK and NOBUF leave it as it was. A
+    missing file leaves 0 after OPENSEQ, OPENDEV and OSOPEN and 2 after
+    DELETESEQ, OSDELETE and OSREAD; a directory leaves 9 after OPENSEQ
+    and OSOPEN and 21 after OSDELETE; RELEASE with ON ERROR of a
+    variable without a file leaves -1.
+  - Fixed, SEEK: THEN for every numeric offset. A fraction is cut off, a
+    position before the start leaves the file where it is, one past the
+    end or too large reads nothing. An origin other than 0, 1 or 2 takes
+    ELSE with 32768.
+  - Fixed, pending handles: SEEK, NOBUF, READBLK and WRITEBLK stop with
+    NOT_FILE_VAR. CREATE on a second pending handle of a file made
+    meanwhile opens it and takes THEN; CREATE of `''` or of an open
+    handle takes ELSE and leaves SETTING alone.
+  - Fixed, OSDELETE: SETTING 128 or 32768, ON ERROR when there, and the
+    program runs on without it.
+  - Fixed, OSWRITE: bytes 128 and 0 are written as they are, and the
+    file ends with a newline (`'a'` is `61 0a`, `'a':CHAR(13)` is
+    `61 0d 0a`, `'a':@FM` is `61 0a`, `''` is an empty file).
+  - Fixed, CALLONEXIT: the result is the number of names registered so
+    far; a name registers once; `''` registers nothing; a missing name
+    is counted and passed over; the subroutine receives the whole text
+    with its name; names registered in a callback are counted from 1 and
+    not called.
+  - Kept, jbcc's own answer where TAFC faults or reads rubbish: SEEK
+    with an offset that is not a number (TAFC takes THEN and reads
+    nothing; jbcc takes ELSE) or with `''` (the start of the file in
+    TAFC; a diagnostic in jbcc); DELETESEQ of a directory (DELETE_ERROR
+    in TAFC; ELSE with 32768 in jbcc); `OSOPEN EXISTING` of a missing
+    file (OPEN_ERROR in TAFC; ELSE in jbcc); a subroutine without a
+    parameter named to CALLONEXIT (SUBROUTINE_PARM_ERROR at the end in
+    TAFC; passed over in jbcc); LATIN1 of text that is not UTF-8 (odd
+    bytes in TAFC; a diagnostic in jbcc).
+  - Kept, a READSEQ after a refused WRITEBLK reads the rest of the file
+    as one line in TAFC, and a READSEQ from a WRITEONLY handle reads the
+    line; jbcc reads line by line and takes ELSE with 24576.
+  - Kept, TTYGET and TTYSET: TAFC PB201214 takes THEN for any handle,
+    gives TTYGET's variable `''` and sets nothing; jbcc reads and sets
+    the terminal as the guide describes.
+  - Kept, `EQUATE name LIT "text"`: TAFC does not replace equated names
+    inside the text (`EQUATE TWO TO 2` and `EQUATE X LIT "TWO + 1"` make
+    X 1, TWO being an unassigned variable there). jbcc replaces them, as
+    T24's `CONV.DR.DEL` expects of `'AGENCY':FM:EB.AG.NOSTRO.ACCT.NO`.
+  - Kept, `OSWRITE value APPEND TO path`: TAFC replaces the file; jbcc
+    appends, as the guide says.
+  - Kept, `CASE X Y = 2`: TAFC reads the condition `X:Y = 2`; jbcc reads
+    `CASE X` and the statement `Y = 2`.
+  - Kept, `WRITELIST x ON '0'`: TAFC leaves no list; jbcc writes list 0.
+  - Kept, CLOSESEQ with THEN or ELSE: a syntax error in TAFC, jbcc's own
+    extension (`--tafc-strict` refuses it).
 
 ## Work list
 

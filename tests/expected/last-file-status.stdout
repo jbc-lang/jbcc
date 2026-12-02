@@ -12,6 +12,7 @@ MEMORY	0
 close	128
 seq open	0
 ab	0
-short	128
-readonly	24576
+c	0
+end	1
+readonly	1
 seq close	0

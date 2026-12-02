@@ -2235,55 +2235,65 @@ static const char *size_value(uintmax_t n)
 }
 
 #ifdef JBC_CALLONEXIT
+/* CALLONEXIT as TAFC PB201214 runs it (tests/tafc/callonexit*.b): the
+   result is the number of names registered so far, a name registers once,
+   and a name that no linked subroutine with one parameter has is counted
+   and passed over at the end. The subroutine receives the whole text that
+   registered it, its name first. */
 struct exit_registration {
     struct exit_registration *next;
     jbc_exit_callback callback;
-    char argument[];
+    size_t name_length;
+    char request[];
 };
 
 static struct exit_registration *exit_callbacks;
 static struct exit_registration **exit_callbacks_tail = &exit_callbacks;
+static size_t exit_callback_count;
 static int running_exit_callbacks;
 
 const char *jbc_callonexit(const char *request)
 {
-    if (running_exit_callbacks) return size_value(EBUSY);
     const char *mark = strchr(request, 253);
     size_t name_length = mark ? (size_t)(mark - request) : strlen(request);
-    if (!name_length) return size_value(EINVAL);
-    jbc_exit_callback callback = jbc_find_exit_callback(request, name_length);
-    if (!callback) return size_value(ENOENT);
+    if (!name_length) return size_value(exit_callback_count);
     for (struct exit_registration *entry = exit_callbacks; entry; entry = entry->next)
-        if (entry->callback == callback) return "0";
+        if (entry->name_length == name_length && !memcmp(entry->request, request, name_length))
+            return size_value(exit_callback_count);
 
-    const char *argument = mark ? mark + 1 : "";
-    size_t length = strlen(argument);
-    if (length >= SIZE_MAX - sizeof(struct exit_registration)) return size_value(ENOMEM);
+    size_t length = strlen(request);
+    if (length >= SIZE_MAX - sizeof(struct exit_registration)) fail("out of memory");
     struct exit_registration *entry = malloc(sizeof *entry + length + 1);
-    if (!entry) return size_value(ENOMEM);
+    if (!entry) fail("out of memory");
     entry->next = NULL;
-    entry->callback = callback;
-    memcpy(entry->argument, argument, length + 1);
+    entry->callback = jbc_find_exit_callback(request, name_length);
+    entry->name_length = name_length;
+    memcpy(entry->request, request, length + 1);
     *exit_callbacks_tail = entry;
     exit_callbacks_tail = &entry->next;
-    return "0";
+    return size_value(++exit_callback_count);
 }
 
 void jbc_run_exit_callbacks(void)
 {
     if (running_exit_callbacks) return;
     running_exit_callbacks = 1;
-    while (exit_callbacks) {
-        struct exit_registration *entry = exit_callbacks;
-        exit_callbacks = entry->next;
+    /* Names registered from here on are counted afresh and not called. */
+    struct exit_registration *entry = exit_callbacks;
+    exit_callbacks = NULL;
+    exit_callbacks_tail = &exit_callbacks;
+    exit_callback_count = 0;
+    while (entry) {
+        struct exit_registration *next = entry->next;
         jbc_exit_callback callback = entry->callback;
         /* The subroutine can retain this value in COMMON or a file. */
-        const char *argument = strcpy(allocate(strlen(entry->argument)), entry->argument);
+        const char *argument = strcpy(allocate(strlen(entry->request)), entry->request);
         free(entry);
+        entry = next;
+        if (!callback) continue;
         jbc_variable arg = {.value = argument};
         callback(&arg);
     }
-    exit_callbacks_tail = &exit_callbacks;
 }
 #endif
 
@@ -2549,11 +2559,36 @@ static const char *assigned_system_key(const char *key)
 }
 #endif
 
+/* What a failed sequential or OS statement gives its SETTING variable
+   when that is not its status: -1 for the status, -2 to leave it alone. */
+static int seq_setting = -1;
+
 int file_result(int status)
 {
     last_file_status = status;
+    seq_setting = -1;
     return status;
 }
+
+#ifdef JBC_SEQUENTIAL
+/* A sequential or OS statement that failed as TAFC PB201214 reports it:
+   `setting` for the SETTING variable and `system` for STATUS(), which is
+   often the system's error number (tests/tafc/sequential-status.b). The
+   status picks the arm. */
+static int seq_failed(int status, int setting, int system)
+{
+    last_file_status = system;
+    seq_setting = setting;
+    return status;
+}
+
+/* The status of a statement that leaves STATUS() as it was. */
+static int keep_file_status(int status)
+{
+    seq_setting = -1;
+    return status;
+}
+#endif
 
 /* A read of a missing record takes ELSE with 128 in its SETTING variable,
    and leaves STATUS() 0 (TAFC PB201214, tests/tafc/select-lists.b). */
@@ -7380,7 +7415,9 @@ int jbc_writelist(const char *source, const char *name, jbc_variable *setting)
             free(temp);
         }
     }
-    if (setting) assign_value(setting, size_value((size_t)status));
+    /* SETTING is left alone when the list is written (TAFC PB201214,
+       tests/tafc/sequential-status.b). */
+    if (setting && status) assign_value(setting, size_value((size_t)status));
     return !status;
 }
 
@@ -7618,7 +7655,9 @@ int jbc_release_lock(const char *handle, const char *key)
 {
     if (key) {
         struct memory_file *f = file_for(handle);
-        if (!f) return 128;
+        /* A variable that holds no file takes ON ERROR with STATUS() -1
+           (TAFC PB201214, tests/tafc/sequential-status.b). */
+        if (!f) return -1;
         release_locks(f, key, 0);
     } else {
         for (struct memory_file *f = files; f; f = f->next)
@@ -9816,9 +9855,12 @@ void jbc_leave_sequential(const char ***roots)
     --seq_depth;
 }
 
+/* SETTING is left alone when the statement succeeds (TAFC PB201214,
+   tests/tafc/sequential-status.b). */
 void jbc_seq_setting(jbc_variable *out, int status)
 {
-    assign_value(out, file_status_value(status));
+    if (!status || seq_setting == -2) return;
+    assign_value(out, file_status_value(seq_setting == -1 ? status : seq_setting));
 }
 
 static const char *os_search_path(const char *path, int error)
@@ -9887,7 +9929,16 @@ int jbc_openseq(const char *path, const char *name, int existing, int append,
     FILE *stream = NULL;
     int status = open_sequential(&path, access, 0, append, search_path, &stream);
     assign_value(out, "");
-    if (status && (status != 128 || existing || access == SEQ_READ_ONLY)) return file_result(status);
+    if (status && (status != 128 || existing || access == SEQ_READ_ONLY)) {
+        /* A missing file takes ELSE with 128 in SETTING and STATUS() 0. A
+           directory takes ON ERROR with the system's EBADF in STATUS()
+           (TAFC PB201214, tests/tafc/sequential-arms.b). */
+        struct stat info;
+        file_result(status);
+        if (status == 128) return seq_failed(status, status, 0);
+        return !stat(path, &info) && S_ISDIR(info.st_mode) ? seq_failed(status, status, EBADF)
+                                                           : status;
+    }
     struct sequential_file *file = malloc(sizeof *file);
     if (!file) fail("out of memory");
     file->token = strcpy(allocate(strlen(path)), path);
@@ -9899,7 +9950,8 @@ int jbc_openseq(const char *path, const char *name, int existing, int append,
     sequential_files = file;
     sequential_opened = 1;
     assign_value(out, file->token);
-    return file_result(status);
+    file_result(status);
+    return status ? seq_failed(status, status, 0) : 0;
 }
 
 static const speed_t tty_rates[] = {B50, B75, B110, B134, B150, B200, B300, B600,
@@ -10114,9 +10166,14 @@ int jbc_osread(const char *path, jbc_variable *out)
 int jbc_readseq(const char *token, jbc_variable *out)
 {
     struct sequential_file *file = *sequential_slot(token);
-    assign_value(out, "");
-    if (!file || !file->stream) return no_sequential();
-    if (file->access == SEQ_WRITE_ONLY) return file_result(24576);
+    if (!file || !file->stream) {
+        assign_value(out, "");
+        return no_sequential();
+    }
+    if (file->access == SEQ_WRITE_ONLY) {
+        assign_value(out, "");
+        return file_result(24576);
+    }
     FILE *in = sequential_stream(file);
     char record[1024];
     size_t length = 0;
@@ -10126,8 +10183,13 @@ int jbc_readseq(const char *token, jbc_variable *out)
         if (ch == 0) cut = 1;
         if (!cut && length < sizeof record) record[length++] = (char)ch;
     }
-    if (ferror(in)) return file_result(32768);
-    if (ch == EOF && !length) return file_result(128);
+    if (ferror(in)) {
+        assign_value(out, "");
+        return file_result(32768);
+    }
+    /* At the end the variable keeps its value, SETTING is 32768 and
+       STATUS() 1 (TAFC PB201214, tests/tafc/sequential-status.b). */
+    if (ch == EOF && !length) return file_result(128), seq_failed(128, 32768, 1);
     char *value = allocate(length);
     memcpy(value, record, length);
     value[length] = '\0';
@@ -10151,7 +10213,10 @@ static int read_sequential_block(FILE *in, uintmax_t requested, int os_block, jb
     off_t position = ftello(in);
     struct stat info;
     if (position < 0 || fstat(fileno(in), &info)) return file_error(errno);
-    if (position >= info.st_size) return os_block ? 0 : 128;
+    if (position >= info.st_size) {
+        if (os_block) assign_value(out, "");
+        return os_block ? 0 : 128;
+    }
     /* Bound allocation by the bytes left in an open regular file. */
     uintmax_t remaining = (uintmax_t)(info.st_size - position);
     size_t amount = (size_t)(remaining < requested ? remaining : requested);
@@ -10162,9 +10227,9 @@ static int read_sequential_block(FILE *in, uintmax_t requested, int os_block, jb
     if (os_block) {
         for (size_t i = 0; i < length; ++i)
             if (!value[i]) value[i] = (char)128;
-    } else if (length != requested) {
-        return 128;
     }
+    /* READBLK takes THEN with the bytes that are left when they are fewer
+       than it asked for (TAFC PB201214, tests/tafc/sequential-status.b). */
     assign_value(out, finish_bytes(value, length));
     return 0;
 }
@@ -10183,11 +10248,18 @@ int jbc_readblk(const char *token, const char *size, jbc_variable *out,
         numeric_error(source, line, column, "READBLK block size out of range");
 
     struct sequential_file *file = *sequential_slot(token);
-    assign_value(out, "");
-    if (!file || !file->stream) return file_result(128);
-    if (file->access == SEQ_WRITE_ONLY) return file_result(24576);
+    if (!file || !file->stream) {
+        assign_value(out, "");
+        return no_sequential();
+    }
+    if (file->access == SEQ_WRITE_ONLY) {
+        assign_value(out, "");
+        return file_result(24576);
+    }
     FILE *in = sequential_stream(file);
-    return file_result(read_sequential_block(in, requested, 0, out));
+    int status = file_result(read_sequential_block(in, requested, 0, out));
+    /* At the end the variable keeps its value, as READSEQ's does. */
+    return status == 128 ? seq_failed(128, 32768, 1) : status;
 }
 
 int jbc_osbread(const char *token, const char *offset, const char *size, jbc_variable *out)
@@ -10219,20 +10291,30 @@ static int writable_sequential(struct sequential_file *file)
     return open_sequential(&file->token, file->access, 1, 0, 0, &file->stream);
 }
 
-static int write_os_bytes(FILE *out, const char *value)
+/* OSBWRITE writes byte 128 as byte 0. OSWRITE writes every byte as it is
+   and ends the file with a newline: one is added to text that does not end
+   with it, in place of a field mark the text ends with (TAFC PB201214,
+   tests/tafc/os-file-status.b). */
+static int write_os_bytes(FILE *out, const char *value, int whole_file)
 {
     size_t remaining = jbc_size(value);
+    int ending = 0;
+    if (whole_file && remaining && value[remaining - 1] != '\n') {
+        ending = 1;
+        if ((unsigned char)value[remaining - 1] == 254) --remaining;
+    }
     while (remaining) {
         unsigned char bytes[4096];
         size_t length = remaining < sizeof bytes ? remaining : sizeof bytes;
         for (size_t i = 0; i < length; ++i) {
             unsigned char byte = (unsigned char)value[i];
-            bytes[i] = byte == 128 ? 0 : byte;
+            bytes[i] = byte == 128 && !whole_file ? 0 : byte;
         }
         if (fwrite(bytes, 1, length, out) != length) return file_error(errno);
         value += length;
         remaining -= length;
     }
+    if (ending && fputc('\n', out) == EOF) return file_error(errno);
     return fflush(out) ? file_error(errno) : 0;
 }
 
@@ -10248,7 +10330,7 @@ int jbc_osbwrite(const char *token, const char *offset, const char *value, int n
     /* Positioning also synchronizes stdio after a buffered read. */
     if (fseeko(out, position, offset ? SEEK_SET : SEEK_CUR)) return file_result(file_error(errno));
     clearerr(out);
-    int status = write_os_bytes(out, value);
+    int status = write_os_bytes(out, value, 0);
     if (!status && nodelay && fsync(fileno(out))) status = file_error(errno);
     return file_result(status);
 }
@@ -10275,22 +10357,35 @@ int jbc_oswrite(const char *path, const char *value, int append)
     }
 
     if (!append && ftruncate(fd, 0)) status = file_error(errno);
-    if (!status) status = write_os_bytes(out, value);
+    if (!status) status = write_os_bytes(out, value, 1);
     if (fclose(out) && !status) status = file_error(errno);
     return file_result(status);
+}
+
+/* The error of an unlink that failed. A directory is EISDIR, the error
+   Linux gives and STATUS() has in TAFC PB201214; other systems say EPERM. */
+static int unlink_error(const char *path, int error)
+{
+    struct stat info;
+    return error == EPERM && !lstat(path, &info) && S_ISDIR(info.st_mode) ? EISDIR : error;
 }
 
 int jbc_osdelete(const char *path)
 {
     if (unlink(path) == 0) return file_result(0);
 
-    const char *directories = os_search_path(path, errno);
+    int missing = errno, error = unlink_error(path, missing);
+    const char *directories = os_search_path(path, missing);
     const char *candidate;
     while ((candidate = next_os_path(path, &directories))) {
         if (unlink(candidate) == 0) return file_result(0);
-        if (file_error(errno) != 128) break;
+        error = unlink_error(candidate, errno);
+        if (file_error(error) != 128) break;
     }
-    return file_result(1);
+    /* 128 for SETTING when the file is missing, and the system's error
+       number in STATUS() (TAFC PB201214, tests/tafc/sequential-status.b). */
+    int status = file_result(file_error(error));
+    return seq_failed(status, status, error);
 }
 
 /* DELETESEQ removes the file named by a directory and an item, or by a path. */
@@ -10298,15 +10393,25 @@ int jbc_deleteseq(const char *path, const char *name)
 {
     if (name) path = jbc_concat(jbc_concat(path, "/"), name);
     if (unlink(path) == 0) return file_result(0);
-    return file_result(file_error(errno));
+    /* STATUS() is the system's error number, 2 for a missing file (TAFC
+       PB201214, tests/tafc/sequential-status.b). */
+    int error = unlink_error(path, errno), status = file_result(file_error(error));
+    return seq_failed(status, status, error);
 }
 
 int jbc_createseq(const char *token, const char *source, int line, int column)
 {
-    if (!*token) numeric_error(source, line, column, "CREATE requires an OPENSEQ handle");
-    struct sequential_file *file = *sequential_slot(token);
-    if (file && file->stream) return file_result(32768);
-    return file_result(writable_sequential(file));
+    (void)source, (void)line, (void)column;
+    /* TAFC PB201214 (tests/tafc/sequential-status.b): a variable that holds
+       no handle, and a handle that is open already, take ELSE with STATUS()
+       0 and SETTING left alone; a second pending handle on a file that was
+       created meanwhile opens it and takes THEN. */
+    struct sequential_file *file = *token ? *sequential_slot(token) : NULL;
+    if (!file || file->stream) return file_result(0), seq_failed(32768, -2, 0);
+    int status = writable_sequential(file);
+    if (status == 32768 && file->access != SEQ_READ_ONLY)
+        status = open_sequential(&file->token, file->access, 0, 0, 0, &file->stream);
+    return file_result(status);
 }
 
 int jbc_seek(const char *token, const char *offset, const char *origin,
@@ -10315,15 +10420,17 @@ int jbc_seek(const char *token, const char *offset, const char *origin,
     if (!*token || !*offset || !*origin)
         numeric_error(source, line, column, "SEEK requires nonempty handle, offset and origin");
     struct sequential_file *file = *sequential_slot(token);
-    if (!file || !file->stream) return file_result(128);
+    if (!file || !file->stream) return no_sequential();
     struct decimal n;
     if (!parse_decimal(origin, &n) || n.places || n.sign < 0 || n.digits > 1)
         return file_result(32768);
     int relative = n.digits ? *n.whole - '0' : 0;
-    if (relative > 2 || !parse_decimal(offset, &n) || n.places) return file_result(32768);
-    errno = 0;
+    if (relative > 2 || !parse_decimal(offset, &n)) return file_result(32768);
+    /* TAFC PB201214 takes THEN for every numeric offset
+       (tests/tafc/seek-offsets.b): a fraction is cut off, a position before
+       the start leaves the file where it is, and one too large to hold is
+       the end of the file. */
     intmax_t delta = strtoimax(offset, NULL, 10);
-    if (errno) return file_result(32768);
 
     FILE *stream = sequential_stream(file);
     off_t base = 0;
@@ -10335,10 +10442,12 @@ int jbc_seek(const char *token, const char *offset, const char *origin,
         if (fstat(fileno(stream), &st)) return file_result(file_error(errno));
         base = st.st_size;
     }
-    if (delta < -(intmax_t)base || delta > INTMAX_MAX - base) return file_result(32768);
-    intmax_t target = base + delta;
-    if ((off_t)target != target) return file_result(32768);
-    return file_result(fseeko(stream, (off_t)target, SEEK_SET) ? file_error(errno) : 0);
+    /* A SEEK that works leaves STATUS() as it was. */
+    if (delta < -(intmax_t)base) return keep_file_status(0);
+    int failed = delta > INTMAX_MAX - base || (off_t)(base + delta) != base + delta
+                     ? fseeko(stream, 0, SEEK_END)
+                     : fseeko(stream, (off_t)(base + delta), SEEK_SET);
+    return failed ? file_result(file_error(errno)) : keep_file_status(0);
 }
 
 int jbc_flushseq(const char *token, const char *source, int line, int column)
@@ -10370,13 +10479,14 @@ void jbc_timeout(const char *token, const char *seconds, const char *source, int
 int jbc_nobuf(const char *token)
 {
     struct sequential_file *file = *sequential_slot(token);
-    if (!file || !file->stream) return file_result(128);
-    if (file->buffering == SEQ_UNBUFFERED) return file_result(0);
+    /* A pending handle holds no file (NOT_FILE_VAR), and an open one takes
+       THEN whether it was used or not, with STATUS() as it was (TAFC
+       PB201214, tests/tafc/sequential-status.b, runtime-errors-sequential.b). */
+    if (!file || !file->stream) return no_sequential();
     /* C only permits changing the buffering before using the stream. */
-    if (file->buffering == SEQ_USED || setvbuf(file->stream, NULL, _IONBF, 0))
-        return file_result(32768);
-    file->buffering = SEQ_UNBUFFERED;
-    return file_result(0);
+    if (file->buffering == SEQ_PRISTINE && !setvbuf(file->stream, NULL, _IONBF, 0))
+        file->buffering = SEQ_UNBUFFERED;
+    return keep_file_status(0);
 }
 
 int jbc_weofseq(const char *token)
@@ -10385,6 +10495,9 @@ int jbc_weofseq(const char *token)
     /* A pending handle, from an OPENSEQ that took ELSE, holds no file until
        a write makes it (TAFC PB201214, tests/tafc/runtime-errors*.b). */
     if (!file || !file->stream) return no_sequential();
+    /* On a READONLY handle it does nothing and takes THEN (TAFC PB201214,
+       tests/tafc/sequential-status.b). */
+    if (file->access == SEQ_READ_ONLY) return file_result(0);
     int status = writable_sequential(file);
     if (status) return file_result(status);
     FILE *out = sequential_stream(file);
@@ -10399,7 +10512,9 @@ static int write_sequential(const char *token, const char *value, int append, in
 {
     struct sequential_file *file = *sequential_slot(token);
     if (!file) return -1;
-    if (!newline && !file->stream) return 128;
+    /* WRITEBLK does not make the file of a pending handle (TAFC PB201214,
+       tests/tafc/writeblk-pending.b). */
+    if (!newline && !file->stream) return -1;
     int pending = !file->stream;
     int status = writable_sequential(file);
     /* A pending handle whose file cannot be made holds no file (TAFC
@@ -10420,7 +10535,12 @@ static int write_sequential(const char *token, const char *value, int append, in
 int jbc_writeseq(const char *token, const char *value, int append, int flush)
 {
     int status = write_sequential(token, value, append, flush, 1);
-    return status == -1 ? no_sequential() : file_result(status);
+    if (status == -1) return no_sequential();
+    file_result(status);
+    /* A write to a READONLY handle takes ELSE, with ON ERROR there or not,
+       and leaves the system's EACCES in STATUS() (TAFC PB201214,
+       tests/tafc/sequential-status.b, sequential-arms.b). */
+    return status == 24576 ? seq_failed(128, status, EACCES) : status;
 }
 
 int jbc_writeblk(const char *token, const char *value, const char *source, int line, int column)
@@ -10428,7 +10548,9 @@ int jbc_writeblk(const char *token, const char *value, const char *source, int l
     if (!*token || !jbc_size(value))
         numeric_error(source, line, column, "WRITEBLK requires nonempty handle and data");
     int status = write_sequential(token, value, 0, 0, 0);
-    return status == -1 ? no_sequential() : file_result(status);
+    if (status == -1) return no_sequential();
+    /* WRITEBLK leaves STATUS() as it was, on a READONLY handle too. */
+    return status && status != 24576 ? file_result(status) : keep_file_status(status);
 }
 
 int jbc_closeseq(jbc_variable *slot)

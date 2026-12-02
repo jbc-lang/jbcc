@@ -1,9 +1,10 @@
-created 0
+created kept
 empty
-lost race
+second handle opened
+winner
 exists
-keep 0
+keep kept
 end
-readonly 24576
-denied
+readonly kept 0
+keep
 done

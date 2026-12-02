@@ -1,0 +1,18 @@
+too large then [kept] [0]
+reads nothing
+fraction then [kept]
+reads [2345]
+Non-numeric value -- ZERO USED ,
+Variable '(UNKNOWN)' , Line    22 , Source seek-offsets.b
+origin x else [32768]
+reads [last]
+negative then [kept]
+reads [last]
+before the start then [kept]
+reads [last]
+before the start from the end then [kept]
+reads [last]
+past the end then [kept]
+reads nothing [1]
+origin 3 else [32768]
+origin -1 else [32768]

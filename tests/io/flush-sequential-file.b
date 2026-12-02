@@ -2,6 +2,7 @@ OPENSEQ 'report' TO F THEN STOP
 EXECUTE 'test ! -e report' RETURNING Check
 CRT Check
 WRITESEQ 'visible' TO F ELSE STOP
+S = 'kept'
 FLUSH F SETTING S THEN CRT S:':':STATUS() ELSE STOP
 FLUSH F
 EXECUTE 'cat report'

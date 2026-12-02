@@ -1,4 +1,5 @@
 NAME = '../order'
+S = 'kept'
 WRITELIST 'old' ON NAME
 WRITELIST 'first':@FM:'':@FM:'last':@FM:'' TO NAME SETTING S ON ERROR CRT 'write failed'
 CRT S

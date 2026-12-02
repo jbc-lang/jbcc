@@ -1899,13 +1899,16 @@ callee reads the status field, selects a CASE arm, and updates the output.
   the invocation. Reading an unassigned output reports a runtime diagnostic.
   [SUBROUTINE](https://jbc-lang.org/pages/subroutine.html)
 - `CALLONEXIT(name[:@VM:arguments])` registers a linked subroutine
-  with one scalar parameter. The parameter receives the text after the
-  first value mark, or an empty string. Name lookup is case-sensitive.
+  with one scalar parameter, as TAFC PB201214 does
+  (`tests/tafc/callonexit*.b`). The parameter receives the whole text,
+  the name first. Name lookup is case-sensitive.
   Registrations run in order when the program ends normally or exits
   through the jbcc runtime. The first registration for a name wins.
-  Registration returns 0 on success and a nonzero error code for an
-  empty name or an unavailable callback. Registrations during callback
-  dispatch return a nonzero code. Signal-triggered exits are outside
+  The function returns the number of names registered so far; an empty
+  name registers nothing and returns that number too. A name that no
+  linked subroutine with one parameter has is counted and passed over at
+  the end. Names registered while the subroutines run are counted from 1
+  again and are not called. Signal-triggered exits are outside
   this native implementation.
   [CALLONEXIT](https://jbc-lang.org/pages/callonexit.html)
 - `CALLC JBASESubroutineExist(name, info)` returns 1 for a linked
@@ -2450,12 +2453,19 @@ through OPENSEQ or OSOPEN again, as TAFC PB201214 allows. POSIX terminals also o
 other devices take the I/O error branch.
 [OPENSEQ](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/jbc2_OPENSEQ.htm).
 
-A missing file takes `ELSE` and leaves a pending handle. `CREATE F THEN … ELSE …`
+A missing file takes `ELSE` and leaves a pending handle, with 128 in
+`SETTING` and `STATUS()` 0; a directory takes `ON ERROR` with 32768 and
+the system's error 9 in `STATUS()`. `CREATE F THEN … ELSE …`
 creates and opens an empty file through that handle. If another handle
-created the file first, CREATE takes ELSE and preserves the existing
-contents. Passing an empty value to CREATE gives a source-located error.
+created the file first, CREATE opens it, keeps its contents and takes
+THEN. A handle that is already open, or an empty value, takes ELSE.
 The first `WRITESEQ` can also create the file. `OPENSEQ EXISTING` and
 `READONLY` disable deferred creation. [CREATE](https://jbc-lang.org/pages/create.html).
+
+The sequential and OS file statements leave their `SETTING` variable as it
+was when they work, as TAFC PB201214 does: the variable gets a value only
+from a statement that fails (`tests/tafc/sequential-status.b`,
+`sequential-arms.b`, `os-file-status.b`).
 
 `OPENDEV path TO F` uses the same grammar and regular-file handles as
 `OPENSEQ`, following the reference lexer. It starts at the beginning
@@ -2493,13 +2503,12 @@ restore the prior settings and reports status 32768. On success
 [IBM BASIC Reference Guide](https://publibfp.boulder.ibm.com/epubs/pdf/c1942790.pdf).
 
 `NOBUF F` disables stdio buffering on an open sequential handle. Call
-it after OPENSEQ or CREATE and before any operation on the stream. It
-also affects aliases of the handle, and repeating it after success is
-allowed. With `SETTING`, jbcc returns 0 on success and 128 for a missing
-or pending handle. It returns 32768 if the buffered stream was already
-used or the buffering change fails. Conditional arms are optional,
-following the reference grammar. Without an arm or SETTING, a failure
-produces a source-located runtime error.
+it after OPENSEQ or CREATE and before any operation on the stream; after
+one it changes nothing. It also affects aliases of the handle. On an open
+handle it always takes THEN and leaves `STATUS()` as it was. A pending
+handle stops with NOT_FILE_VAR, as in TAFC PB201214
+(`tests/tafc/nobuf-pending.b`). Conditional arms are optional,
+following the reference grammar.
 [NOBUF](https://jbc-lang.org/pages/nobuf.html).
 
 `OSOPEN path TO F` uses the same regular-file handles, locks, and
@@ -2548,51 +2557,61 @@ write stops with TAFC's WRITE_ERROR message and status 99.
 
 `OSWRITE value [APPEND] TO path` replaces a regular file or creates it
 if absent. It accepts ON instead of TO. APPEND follows the reference
-grammar. A missing bare name is looked up in `JEDIFILEPATH` before jbcc
-creates it in the working directory. The write preserves supplied line
-endings and converts byte 128 to NUL. jbcc takes an exclusive lock before
-truncating or writing. The statement accepts `SETTING` and `ON ERROR`,
-and a failure without an error arm reports the statement location.
+grammar; TAFC PB201214 replaces the file with APPEND too, and jbcc
+appends. A missing bare name is looked up in `JEDIFILEPATH` before jbcc
+creates it in the working directory. The write keeps every byte, 128 and
+0 included, and ends the file with a newline, as TAFC PB201214 does: one
+is added to text that does not end with it, and it replaces a field mark
+the text ends with. An empty value makes an empty file
+(`tests/tafc/os-file-status.b`). jbcc takes an exclusive lock before
+truncating or writing. The statement accepts `SETTING` and `ON ERROR`;
+a file in a directory that is missing takes ON ERROR with 128 in SETTING
+and the system's error number in `STATUS()`.
 [OSWRITE](https://jbc-lang.org/pages/oswrite.html).
 
 `OSDELETE path [SETTING code] [ON ERROR statements]` removes an OS file.
 A bare name is resolved in the working directory first, then in
 `JEDIFILEPATH` if it is missing. A path containing a slash is used as
 given. The POSIX backend uses `unlink`, which removes a symbolic link
-itself and rejects directories. `STATUS()` returns 0 for success and 1
-for failure. jbcc assigns the same value to the optional `SETTING`
-variable accepted by the reference grammar. A failed deletion runs
-`ON ERROR` or reports the statement location.
+itself and rejects directories. A deletion that fails gives `SETTING` 128
+for a missing file and 32768 otherwise, leaves the system's error number
+in `STATUS()` (2 for a missing file, 21 for a directory) and runs
+`ON ERROR`; without that clause the program runs on, as in TAFC PB201214
+(`tests/tafc/os-file-status.b`).
 [OSDELETE](https://jbc-lang.org/pages/osdelete.html).
 
 `DELETESEQ directory, item` or `DELETESEQ path` removes a sequential file,
 joining the directory and item with `/` as OPENSEQ does. It accepts
 `SETTING`, `ON ERROR` and `LOCKED`, and requires THEN or ELSE, as in the
 reference grammar. The POSIX backend uses `unlink` without a
-`JEDIFILEPATH` search. A missing file sets status 128 and takes ELSE;
-other failures run `ON ERROR` when present.
+`JEDIFILEPATH` search. A missing file takes ELSE with 128 in SETTING and
+the system's error 2 in `STATUS()`; other failures run `ON ERROR` when
+present.
 [DELETESEQ](https://jbc-lang.org/pages/deleteseq.html).
 
 `TIMEOUT F, seconds` accepts an open sequential handle and nonnegative
 decimal seconds. A pending or closed handle and an invalid duration
 report an error at the statement. The regular-file backend completes
 READSEQ and READBLK with available bytes or EOF, so the requested
-timeout requires no timer there. EOF still yields status 128. Terminal
+timeout requires no timer there. EOF still takes ELSE. Terminal
 handles report a source-located error until device timeouts are supported.
 [TIMEOUT](https://jbc-lang.org/pages/timeout.html).
 
 `READBLK Block FROM F, Size` reads a positive number of bytes at the
-current position, including line endings and field marks. A complete
-block takes THEN. Following the guide's EOF rule, jbcc provisionally
-takes ELSE with an empty destination on a short read, and the position
-advances past any bytes consumed. A block keeps byte 0, as in TAFC.
+current position, including line endings and field marks. It takes THEN
+with the bytes that are left when they are fewer than it asked for. At
+the end of the file it takes ELSE and the variable keeps its value, with
+32768 in SETTING and `STATUS()` 1, as in TAFC PB201214
+(`tests/tafc/sequential-status.b`). A block keeps byte 0, as in TAFC.
 
 `WRITEBLK Block TO F` (or `ON F`) writes at the current byte position
 without adding a newline. A missing file must first be created with
-CREATE using its pending handle. The reference grammar accepts SETTING
-and requires at least one conditional arm on either statement. jbcc
-uses the sequential status codes, with 0 on success, 128 for EOF or a
-missing handle, and 24576 for a read-only write. Empty operands raise a
+CREATE using its pending handle: READBLK and WRITEBLK on a pending handle
+stop with NOT_FILE_VAR (`tests/tafc/readblk-pending.b`,
+`writeblk-pending.b`). The reference grammar accepts SETTING
+and requires at least one conditional arm on either statement. A write
+to a READONLY handle takes ELSE with 24576 in SETTING, and WRITEBLK
+leaves `STATUS()` as it was. Empty operands raise a
 source-located error. [READBLK](https://jbc-lang.org/pages/readblk.html),
 [WRITEBLK](https://jbc-lang.org/pages/writeblk.html).
 
@@ -2600,11 +2619,16 @@ source-located error. [READBLK](https://jbc-lang.org/pages/readblk.html),
 0, 1 and 2 count from the start, current position and end respectively.
 Both numeric operands default to zero, so `SEEK F ELSE STOP` rewinds.
 Seeking past EOF extends the file only when a subsequent write occurs.
-A pending handle takes ELSE and leaves the path absent. Following the
-reference parser, jbcc accepts `SETTING` before the required THEN or ELSE
-arm. Empty operands produce a source-located runtime error. jbcc takes
-ELSE for fractional offsets, invalid origins and positions outside the
-host file-offset range. [SEEK](https://jbc-lang.org/pages/seek.html).
+A pending handle stops with NOT_FILE_VAR and leaves the path absent.
+Following the reference parser, jbcc accepts `SETTING` before the
+required THEN or ELSE arm. As in TAFC PB201214, SEEK takes THEN for every
+numeric offset and leaves `STATUS()` as it was: a fraction is cut off, a
+position before the start leaves the file where it is, and an offset too
+large for the host is the end of the file. Only an origin other than 0, 1
+or 2 takes ELSE, with 32768 in SETTING (`tests/tafc/seek-offsets.b`,
+`seek-pending.b`). jbcc also takes ELSE for an offset that is not a
+number, and an empty operand produces a source-located runtime error.
+[SEEK](https://jbc-lang.org/pages/seek.html).
 
 `REWIND [UNIT(channel)] [ON channel]` issues a tape rewind with a required
 THEN or ELSE arm. The channel defaults to 0 and must be an integer from
@@ -2639,11 +2663,15 @@ and the default channel is 0. With no attached media, jbcc sets
 `WEOFSEQ F` truncates at the current byte position. After a `READSEQ`,
 the retained prefix includes the line terminator. The next read sees EOF,
 and the next write starts at that same position. WEOFSEQ accepts `SETTING`,
-`ON ERROR` and optional `THEN` or `ELSE` arms. On a pending writable
+`ON ERROR` and optional `THEN` or `ELSE` arms. On a READONLY handle it
+does nothing and takes THEN, as in TAFC PB201214
+(`tests/tafc/sequential-status.b`). On a pending writable
 handle jbcc creates an empty file, following the usage in T24’s ATM.CONTROL.
 That case is provisional pending a reference run. [WEOFSEQ](https://jbc-lang.org/pages/weofseq.html).
 
-`READSEQ` consumes a line, strips the newline and takes `ELSE` at EOF.
+`READSEQ` consumes a line, strips the newline and takes `ELSE` at EOF,
+where the variable keeps its value, SETTING gets 32768 and `STATUS()` is
+1, as in TAFC PB201214 (`tests/tafc/sequential-status.b`).
 For long lines jbcc returns the first 1,024 bytes and advances to the
 following line. That advancement is provisional pending a reference run.
 A line ends at byte 0: the rest of it is skipped, as TAFC PB201214 reads
@@ -2654,16 +2682,17 @@ it (`tests/tafc/nul-io.b`).
 seeks to the end before each write, and `WRITESEQF` also synchronizes
 the file to disk. The grammar’s `OPENSEQ APPEND` starts at the end of
 an existing file. `CLOSESEQ` releases the lock and invalidates aliases.
-`SETTING` returns 0 on success, 128 for missing files or EOF, 24576 for
-denied writes, and 32768 for other I/O failures. jbcc uses −2 for lock
+`SETTING` gets 128 for a missing file, 24576 for a denied write and
+32768 for the end of the file and other I/O failures. A write to a
+READONLY handle takes ELSE, with `ON ERROR` there or not, and leaves the
+system's error 13 in `STATUS()`. jbcc uses −2 for lock
 contention, following its existing lock convention.
 [WRITESEQ](https://jbc-lang.org/pages/writeseq.html) and
 [CLOSESEQ](https://jbc-lang.org/pages/closeseq.html).
 
 `FLUSH F` flushes the sequential stream and accepts `SETTING` and
-optional branch clauses. An unopened pending file takes ELSE with
-status 128 and stays absent. An empty handle produces a source-located
-error. Native writes already flush the stdio stream, and WRITESEQF also
+optional branch clauses. A pending handle stops with NOT_FILE_VAR and its
+file stays absent. Native writes already flush the stdio stream, and WRITESEQF also
 synchronizes the file to disk. [FLUSH](https://jbc-lang.org/pages/flush.html).
 
 `FILEINFO(handle, 0)` returns 1 for a valid open handle or 0 for an
@@ -2838,9 +2867,9 @@ RECORDLOCKED returns 2 for an owned update lock, -2 for a simulated
 foreign lock, and 0 for an unlocked key. WRITE, MATWRITE and DELETE
 release an owned lock on the affected key. Use `RELEASE F, Key` or
 `RELEASE Key` for a single key, or bare `RELEASE` for all owned locks.
-All three forms accept `ON ERROR`. With that clause, the in-memory
-backend provisionally sets STATUS() to 128 for an invalid descriptor
-and executes the arm. Success sets STATUS() to zero. A valid descriptor
+All three forms accept `ON ERROR`. With that clause, a variable that
+holds no file sets STATUS() to -1, as in TAFC PB201214
+(`tests/tafc/os-file-status.b`), and executes the arm. Success sets STATUS() to zero. A valid descriptor
 succeeds even when the requested key has no owned lock. RELEASE only
 removes locks held by the current process. Without an error arm, it
 discards the backend status.
@@ -3029,7 +3058,7 @@ For named saved lists, set `JBCC_LIST_DIR` to an existing directory shared
 by the executables. `WRITELIST Items TO Name` (also `ON Name`) atomically
 replaces the named list. jbcc stores field-mark-separated bytes and encodes
 the list name as a single filename. This directory format is specific to
-jbcc. `SETTING Status` reports zero on success, 128 for a missing directory,
+jbcc. `SETTING Status` is left alone on success and reports 128 for a missing directory,
 24576 for permission errors and 32768 for other write errors. A failed write
 runs the optional `ON ERROR` arm.
 

@@ -1,3 +1,4 @@
+S = 'kept'
 OPENSEQ 'data' TO F ELSE ABORT
 Alias = F
 NOBUF Alias SETTING S ELSE ABORT
