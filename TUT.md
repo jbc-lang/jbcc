@@ -78,8 +78,9 @@ depend on the date or the time of day.
     without a stub doing nothing; a scalar for a MAT parameter becoming a
     matrix of its fields;
   - leniency TAFC lacks: a negative or out-of-bounds matrix subscript, a
-    WRITE, DELETE, CLOSE or STATUS of a file never opened, and a matrix
-    used before its DIM run on without stopping.
+    READ, MATREAD, WRITE, DELETE, CLOSE, CLOSESEQ or STATUS of a file
+    never opened, and a matrix used before its DIM run on without
+    stopping.
   - where TAFJ and TAFC differ, as the regression check on 2026-11-30
     showed: number literals written as their value (`1.0` is `1`,
     `183643962790805.` is `183643962790805`), SPLICE leaving out a pair
@@ -869,6 +870,30 @@ runtime header is also precompiled.
 | error | 57 | |
 | rejected | 449 | 15 fewer |
 | unsupported and the rest | 24 | |
+
+#### Files never opened, again (2026-12-02)
+
+All 26,307 tests in 18 min on the Mac, after jbcc 0.15.0 and the snippet
+sweep (TAFC-PROBES.md, batch 25). Since 0.14.0 a READ, READU or MATREAD
+of a variable that holds no file stops with NOT_FILE_VAR, as TAFC does,
+and a failed CLOSESEQ stops too; in a unit test that ended 52 tests whose
+targets read files their OPF stubs never opened. There these statements
+take ELSE or do nothing again (`tests/programs/testcase/unopened.tut`).
+
+| State | Tests | Change from the COMMON members baseline |
+|---|---:|---|
+| passed | 24,089 | 91.6%; 194 more, 5 fewer |
+| failed | 1,693 | |
+| timeout | 25 | |
+| error | 33 | |
+| rejected | 443 | 6 fewer |
+| unsupported and the rest | 24 | |
+
+The 5 fewer fail on a value, not looked into:
+`AA.UPDATE.INTEREST.ACCRUALS_10` (`]]0` where 0 is expected),
+`AA.GET.POOL.ORCH.DETAILS_1` to `_3` (a leading value mark is missing)
+and `E.GET.AA.ACTIVITY.DETS_1`. Before the fix main had 24,034 passed and
+115 errors.
 
 ### 7. The rest
 

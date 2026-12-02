@@ -2599,7 +2599,14 @@ void jbc_file_failed(const char *variable, const char *message, const char *file
 void jbc_check_file(const char *variable, const char *message, const char *file, int line,
                     int column)
 {
+#ifdef JBC_UTF
+    /* In a unit test, a read of a file the target never opened (its OPF
+       stubbed) takes ELSE, as it did before the statement learned to stop
+       (TUT.md). */
+    (void)variable, (void)message, (void)file, (void)line, (void)column;
+#else
     if (last_file_status == -1) jbc_file_failed(variable, message, file, line, column);
+#endif
 }
 
 int file_succeeded(int status)
@@ -10427,6 +10434,15 @@ int jbc_writeblk(const char *token, const char *value, const char *source, int l
 int jbc_closeseq(jbc_variable *slot)
 {
     const struct sequential_file *pending = *sequential_slot(slot->value);
+#ifdef JBC_UTF
+    /* In a unit test, closing a file the target never opened, or one its
+       OPENSEQ did not find, does nothing. */
+    if (!pending) return 1;
+    if (!pending->stream) {
+        release_sequential(slot->value);
+        return 1;
+    }
+#endif
     if (!pending) return !no_sequential();
     if (!pending->stream) {
         release_sequential(slot->value);

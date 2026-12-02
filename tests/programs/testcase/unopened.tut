@@ -1,0 +1,8 @@
+TESTCASE SAMPLE.UNOPENED_1
+* In a unit test, a read of a file the target never opened takes ELSE, and
+* CLOSESEQ of one, or of a file OPENSEQ did not find, does nothing.
+    UTF.setTarget("SAMPLE.UNOPENED")
+    UTF.addParam(RESULT)
+    UTF.runTest()
+    UTF.assertEquals(RESULT, "read/readu/matread/pending/end")
+END
