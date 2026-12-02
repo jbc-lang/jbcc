@@ -3296,6 +3296,16 @@ The runtime is compiled once, with every feature, in `.cache/corpus-runtime`
 and each unit's check parses only its own code after the runtime's header
 (`src/jbcc/jbc.h`), precompiled with Clang; this roughly halves a scan. `--no-runtime-object` checks every unit with the
 whole runtime in its C, as before.
+`--c-batch UNITS` gives cc the C of up to UNITS units with the same
+feature macros in one run, since starting cc takes several times as long
+as parsing one unit's own C. Each unit's file-scope names are renamed for
+the length of the unit, so no unit sees another's declarations
+(`tools/c_batch.py`). A run cc accepts passes its units; one it rejects is
+repeated unit by unit, as is a unit whose names can't be read with
+certainty, a program with `main` among them, so the report is the one the
+default gives. With `--c-batch 32` the R10 scan takes 38 s instead of
+77 s with 8 workers, in 1,181 cc runs for 17,332 units, and writes the
+same report. It is off by default (`--c-batch 1`).
 Additional include directories can be supplied with `-I`.
 Legacy T24 sources include `JBC.h`, `jportB.h` and `jimiB.h` from the
 PB201214 installation. A sibling `jbc-extract` checkout holds that
