@@ -636,25 +636,46 @@ order of T24 use.
     in TAFC; ELSE with 32768 in jbcc); `OSOPEN EXISTING` of a missing
     file (OPEN_ERROR in TAFC; ELSE in jbcc); a subroutine without a
     parameter named to CALLONEXIT (SUBROUTINE_PARM_ERROR at the end in
-    TAFC; passed over in jbcc); LATIN1 of text that is not UTF-8 (odd
-    bytes in TAFC; a diagnostic in jbcc).
+    TAFC; passed over in jbcc); LATIN1 of text that is not UTF-8 or does
+    not fit ISO-8859-1 (bytes in TAFC: C2 gives 02, the euro sign AC, FE
+    7E; a diagnostic in jbcc).
   - Kept, a READSEQ after a refused WRITEBLK reads the rest of the file
     as one line in TAFC, and a READSEQ from a WRITEONLY handle reads the
     line; jbcc reads line by line and takes ELSE with 24576.
-  - Kept, TTYGET and TTYSET: TAFC PB201214 takes THEN for any handle,
-    gives TTYGET's variable `''` and sets nothing; jbcc reads and sets
-    the terminal as the guide describes.
+  - Kept, TTYGET and TTYSET: TAFC PB201214 takes THEN for any open
+    handle, a regular file included, gives TTYGET's variable `''` and
+    takes THEN for TTYSET settings jbcc refuses; jbcc reads and sets the
+    terminal as the guide describes.
   - Kept, `EQUATE name LIT "text"`: TAFC does not replace equated names
     inside the text (`EQUATE TWO TO 2` and `EQUATE X LIT "TWO + 1"` make
     X 1, TWO being an unassigned variable there). jbcc replaces them, as
     T24's `CONV.DR.DEL` expects of `'AGENCY':FM:EB.AG.NOSTRO.ACCT.NO`.
   - Kept, `OSWRITE value APPEND TO path`: TAFC replaces the file; jbcc
     appends, as the guide says.
-  - Kept, `CASE X Y = 2`: TAFC reads the condition `X:Y = 2`; jbcc reads
-    `CASE X` and the statement `Y = 2`.
+  - Kept, `CASE X Y = 2` where Y has not appeared before: TAFC reads Y
+    as a format mask, the condition being `FMT(X, Y) = 2`; jbcc reads
+    `CASE X` and the statement `Y = 2`. Where Y is a known variable both
+    read the mask.
   - Kept, `WRITELIST x ON '0'`: TAFC leaves no list; jbcc writes list 0.
   - Kept, CLOSESEQ with THEN or ELSE: a syntax error in TAFC, jbcc's own
     extension (`--tafc-strict` refuses it).
+  - Kept, the order of evaluation: TAFC evaluates the right operand of an
+    operator first and reads a plain variable when the operator runs.
+    With N at 4, `N - N++` is 1 (0 in jbcc) and `N++ + N++ * 2` is 13
+    (14); with N at 2, `N--:':':--N:':':N` is `1:0:0` (`2:0:0`); with A
+    at 1, `(A + 10) + (A++ * 2)` is 14 (13); with N at 1 and a function
+    that adds 1 to its argument, `N + BUMP(N)` is 4 (3). jbcc goes from
+    left to right.
+  - Kept, matrices: a zero subscript of a two-dimensional matrix
+    (`G(0,1)`, `G(1,0)`, `G(0,0)`) is ARRAY_SUBS in TAFC, which has
+    element 0 of a vector only; a matrix used before its DIM has run is
+    ARRAY_NOT_ARRAY, as is a COMMON matrix used above its COMMON line.
+    jbcc runs them. A DIM later in the source that a GOSUB has run is
+    fine in both.
+  - Kept, a jump into a FOR with STEP that skips the header: jbcc stops
+    at NEXT with its own diagnostic; TAFC goes on.
+  - Kept, `$PACKAGE`: TAFC PB201214 runs the statements before the line
+    and nothing after it, without an error.
 
 ## Work list
 
