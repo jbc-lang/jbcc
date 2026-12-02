@@ -1,0 +1,8 @@
+1|X|2:s;v|3|4
+Invalid or uninitialised variable -- NULL USED ,
+Var Rows(2) , Line    12 , Source ins.b
+||:;;far
+||:;;far|new
+1|X|2:s;v|3|4
+|a|a||b
+|a|a||first:b:last

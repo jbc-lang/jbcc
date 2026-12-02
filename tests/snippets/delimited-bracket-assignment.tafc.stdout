@@ -1,0 +1,12 @@
+-b
+a-new--c--d
+a-new!--c--d
+a---c--d
+a---c-end-d
+Invalid or uninitialised variable -- NULL USED ,
+Var Empty , Line    11 , Source delimited-bracket-assignment.b
+..x.
+.rest.
+left/changedþkeep
+2:5
+whole

@@ -3614,6 +3614,7 @@ plan that follows from them.
 just tafc-guide                    # every guide code block, from ../jbc-language
 just tafc-probe probe.b dir/       # probes side by side
 just tafc-probe --record tests/tafc  # also save NAME.tafc.stdout
+just tafc-probe --record-same tests/snippets  # only where jbcc agrees
 just tafc-recorded                 # jbcc against tests/tafc, no Docker
 just tafc-compile                  # compile only: accept or reject per file
 ```
@@ -3634,6 +3635,13 @@ differences kept on purpose are skipped with their reason. A probe can name
 jbcc options in a comment, such as `* jbcc-options: --memory-file VENDORS`
 for a file TAFC creates with `CREATE-FILE`. `just tafc-recorded` lists the
 same comparison without pytest.
+
+A probe runs with the files next to it that it needs: the subroutines
+and functions it names and the files they `$INSERT`, so a multi-file test
+such as `tests/routines/record-id` runs as it is. `tests/snippets/` holds
+`NAME.tafc.stdout` for the 155 of its 205 programs that TAFC ran with the
+output jbcc prints, and `tests/test_tafc_probes.py` checks that each
+snippet's expected output is that recorded output.
 
 `just tafc-compile` compiles each `.b` file under `tests/` alone, with
 TAFC's `jcompile -c` and with jbcc, and compares only whether each
