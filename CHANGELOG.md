@@ -123,6 +123,13 @@ Found by running the programs of `tests/io`, `tests/programs` and
   NOT_FILE_VAR or "CLOSESEQ failed" there as in a compiled program, where
   TAFC stops too, and 52 R19 unit tests that had passed ended in an
   error. Compiled programs are unchanged.
+- In a unit test, a matrix the test gives to `UTF.addParam` or
+  `UTF.addStubCommonChange` and dimensions afterwards is the matrix the
+  target gets. The DIM moves the elements, and the test runtime kept
+  their old place, so the target read freed memory: R19's
+  `AC.GET.LOCKED.AMOUNT_1` and `AVAIL.FUNDS.TIDY.UP_1` crashed on Linux
+  and passed by chance on macOS (`tests/programs/testcase/redim.tut`).
+  Compiled programs are unchanged.
 - The runtime compiles with GCC 15 under `-Wall -Wextra -Werror`, as
   jbcc's tests and corpus tools build it: GCC 15 (Ubuntu 26.04) rejected
   seven `snprintf` calls whose buffers only fitted the values they are

@@ -1450,6 +1450,16 @@ def test_utf_scalar_for_matrix_parameter(compiler):
     )
 
 
+def test_utf_matrix_parameter_dimensioned_after_add_param(compiler):
+    """A matrix given to addParam and dimensioned afterwards is the matrix
+    the target gets (TUT.md)."""
+    run = utf_build(compiler, 'redim.tut', 'SAMPLE.REDIM.b', stub_missing=True)
+    assert (run.returncode, run.stderr) == (
+        0,
+        b'UTF: passed 2 checks in 1 runs\n',
+    )
+
+
 def test_utf_native_components(compiler):
     """TF.List and TF.ErrorHandling answer from the runtime when the test
     doesn't stub them."""

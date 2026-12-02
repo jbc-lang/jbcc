@@ -1545,6 +1545,10 @@ int jbc_dimension(const char *text, const char *file, int line, int column)
     return (int)bound;
 }
 
+#ifdef JBC_UTF
+static void utf_matrix_moved(const jbc_variable *from, const struct jbc_slots *to);
+#endif
+
 /* A local matrix with new bounds: the first elements keep their values,
    and the rest start unassigned. */
 static struct jbc_slots *resize_storage(struct jbc_slots *s, int rank, const int *bounds,
@@ -1562,6 +1566,9 @@ static struct jbc_slots *resize_storage(struct jbc_slots *s, int rank, const int
     memcpy(grown->bounds, bounds, (size_t)rank * sizeof *bounds);
     grown->rank = rank;
     storage_elements -= s->count;
+#ifdef JBC_UTF
+    utf_matrix_moved(s->values, grown);
+#endif
     free(s);
     return grown;
 }
@@ -10996,6 +11003,21 @@ static int utf_holds(const char *value)
     for (int i = 0; i < utf.count; ++i)
         if (utf.params[i].by_value && utf.params[i].scalar->value == value) return 1;
     return 0;
+}
+
+/* A test can give addParam or addStubCommonChange a local matrix and
+   dimension it afterwards, as R19's AC.GET.LOCKED.AMOUNT_1 does; the DIM
+   moves the elements, and what the test kept follows them. */
+static void utf_matrix_moved(const jbc_variable *from, const struct jbc_slots *to)
+{
+    jbc_matrix moved = {(jbc_variable *)to->values, to->bounds, to->rank, to->count};
+    for (int i = 0; i < utf.count; ++i)
+        if (!utf.params[i].scalar && utf.params[i].matrix.values == from)
+            utf.params[i].matrix = moved;
+    for (int i = 0; i < utf.stub_count; ++i)
+        for (int j = 0; j < utf.stubs[i].change_count; ++j)
+            if (utf.stubs[i].changes[j].matrix.values == from)
+                utf.stubs[i].changes[j].matrix = moved;
 }
 
 static void utf_release(jbc_utf_argument *argument)

@@ -1,0 +1,15 @@
+TESTCASE SAMPLE.REDIM_1
+* A matrix given to addParam before its DIM, as a test's setParams part
+* does, is the matrix the test then dimensions and fills: the target
+* gets those elements, and the test sees what the target stored.
+    UTF.setTarget("SAMPLE.REDIM")
+    UTF.addParam(MAT M)
+    UTF.addParam(RESULT)
+    SIZE = 3
+    DIM M(SIZE)
+    M(1) = "one"
+    M(2) = "two"
+    UTF.runTest()
+    UTF.assertEquals(RESULT, "one/two")
+    UTF.assertEquals(M(3), "three")
+END
