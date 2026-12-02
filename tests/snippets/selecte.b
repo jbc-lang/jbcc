@@ -4,9 +4,7 @@ SELECTE TO Copied SETTING Code
 CRT Code, STATUS()
 READNEXT Key FROM Copied THEN CRT 'copy ':Key
 READNEXT Key THEN CRT 'default ':Key
-SELECTE TO "2"
 CLEARSELECT
-READNEXT Key FROM 2 THEN CRT 'numbered ':Key
 READNEXT Key FROM Copied THEN CRT 'copy ':Key
 READNEXT Key FROM Copied ELSE CRT 'copy exhausted'
 SELECTE TO Copied SETTING Code

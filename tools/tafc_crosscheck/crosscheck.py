@@ -227,7 +227,9 @@ TAFC_WARNING_RE = re.compile(
 
 
 def without_tafc_warnings(text):
-    return TAFC_WARNING_RE.sub('', text + '\n').rstrip('\n')
+    # A blank line under a warning that led the output is a blank edge,
+    # which normalize() drops from jbcc's output too.
+    return TAFC_WARNING_RE.sub('', text + '\n').strip('\n')
 
 
 def read(path):

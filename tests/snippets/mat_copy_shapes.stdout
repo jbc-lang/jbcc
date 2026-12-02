@@ -2,4 +2,4 @@ zero	a	b	c	d	tail
 zero	a	b
 zero	0	a	b	c
 zero		a	b	keep
-zero	new	new	c	d	tail
+	new	new	c	d	tail

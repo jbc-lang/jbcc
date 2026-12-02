@@ -4,7 +4,6 @@ CRT Text
 Text[3] = ''
 CRT Text
 Text[0] = '!'
-Text[-1] := '?'
 CRT Text
 Text[999] = 'whole'
 CRT Text

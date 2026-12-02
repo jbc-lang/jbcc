@@ -1,0 +1,12 @@
+array after readnext [p^q^r] [kept]
+next from the variable q
+default list is gone
+from 0 [p^q^r]
+from 3 [p^q^r]
+list 3 is gone
+from a variable holding 3 [p^q^r]
+sselect after readnext [a^b^c]
+next from the variable b
+file select else [kept]
+keys left for READNEXT 2
+no list else

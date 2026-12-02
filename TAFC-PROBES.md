@@ -206,7 +206,8 @@ TAFC to settle; jbcc's own tests cover it.
   - Under prime, MATREAD keeps the fields past the last element in
     element 0, and MATWRITE writes element 0 after the rest; jbcc joined
     them to the last element (jbase still does).
-  - `MAT A = x` leaves element 0 and the other zero subscripts alone.
+  - `MAT A = x` leaves the zero subscripts alone (element 0 itself
+    becomes `''`: batch 25).
   - Element 0 starts unassigned (`UNASSIGNED(A(0))` is 1) but reads as
     `''` without a NULL USED warning, as TAFC has it.
   - Expectations that relied on the old element 0 were corrected:
@@ -533,6 +534,59 @@ order of T24 use.
     it twice; nothing in R19 does.
   - Kept: THEN and ELSE after these statements anywhere else, which
     TAFC refuses (`--tafc-strict` refuses them too).
+- [x] 25. The 27 snippets that differed, one by one ("Snippet sweep on
+      2026-12-02" below). `snippet-sweep-functions.b`,
+      `fmt-scaling-precision.b`, `matbuild-element-zero.b`,
+      `readlist-position.b`, `matrix-element-zero-cleared.b`,
+      `matbuild-trailing-ends.b`, `matbuild-trailing-ends-jbase.b`.
+  - Fixed, lists: READLIST gives its variable the whole list with its
+    position (the text has the keys READNEXT took, a READNEXT from the
+    variable goes on after them) and leaves SETTING alone; `FROM n` reads
+    numbered list n; SELECT of a file makes no list for READLIST, which
+    takes ELSE while READNEXT goes on. The three runs that batch 4 saw
+    disagree were this: the text is whole, the position is not at the
+    start. SELECT and SSELECT give SETTING 0.
+  - Fixed, matrices: MATBUILD under prime appends a non-empty element 0;
+    an empty USING string is a field mark; positions past the ends are
+    the ends; a start past the end leaves the variable, and in MATPARSE
+    the SETTING variable, alone. MATBUILD and MATWRITE drop the
+    delimiters the text ends with under both emulations, with or without
+    an end position; WRITE keeps them. `MAT A = x` makes element 0 `''`
+    whatever x is, in a local and in a COMMON matrix (batch 5 read it as
+    left alone: its element 0 was empty before). The unit tests showed
+    the last two: with element 0 in MATBUILD, 15 R19 tests failed whose
+    targets clear `R.NEW` with MAT and test the built record against
+    `''`, because a COMMON matrix starts with 0 in element 0.
+  - Fixed, numbers: the FMT scaling digit m shifts the point by m less
+    the PRECISION (the first PRECISION statement of the program, 4
+    without one); math functions round the double times 10^PRECISION;
+    DTX of a number whose double is past the signed 64-bit range is 0;
+    `@()` keeps the low 32 bits of a coordinate, and 0 of one past 64
+    bits; MAKETIMESTAMP, LOCALDATE and LOCALTIME drop fractions and
+    divide towards zero before 1970.
+  - Fixed, text: SOUNDEX drops a code equal to the one before it across
+    any letters and does not count the first letter's code; `BITLOAD(x)`
+    and the bit functions of bit 0 return 0.
+  - Kept: the operands of `:` and of a PRINT list are evaluated from the
+    right in TAFC, from the left in jbcc, which shows when two of them
+    change the same thing (`BITSET(1):BITRESET(1)`, a function that
+    changes its argument). READLIST of an empty list, or of one read to
+    its end but not past it, takes THEN in TAFC. A number with more
+    decimals than the PRECISION as an operand (`'1.23454999999' * 1`,
+    `999.999 / 1`), a numeric literal of more than 15 digits assigned to
+    a variable, and the 15-digit number a variable keeps after its first
+    numeric use. An S-function precision of 32767 or more, where TAFC
+    prints garbage. Negative MATBUILD and MATPARSE positions other than
+    -1, which jbcc still reports. `IN X FOR n` at the end of stdin: a
+    STDIN error in TAFC, ELSE in jbcc. `READLIST R FROM list.variable`
+    clears R in TAFC.
+  - TAFC's own faults, each now a snippet of its own without a
+    recording: FCMP always ends in a segmentation violation (`fcmp.b`),
+    SCMP when the answer is -1 (`scmp.b`), SORT of text with an item
+    mark (`sort-item-mark.b`), `Text[-1] := x`
+    (`substring-append-negative.b`), REMOVE from an expression
+    (`remove-from-expression.b`); `PWR(-1, n)` with a huge odd n is 1
+    (`power-odd-exponent.b`).
 
 ## Work list
 
@@ -746,8 +800,9 @@ a blank.
 ## Snippet sweep on 2026-12-02
 
 After the work list, `just tafc-probe --record-same tests/snippets`: 155 of
-the 205 programs match, 27 differ and TAFC rejects 23. The 155 have their
-TAFC output next to them as `NAME.tafc.stdout`, and
+the 205 programs matched, 27 differed and TAFC rejected 23. Batch 25 went
+through the 27. Now 177 of 214 match, 14 differ and TAFC rejects 23. The
+177 have their TAFC output next to them as `NAME.tafc.stdout`, and
 `tests/test_tafc_probes.py` checks that each snippet's expected output is
 that output.
 
@@ -756,15 +811,42 @@ and `@SYS_BELL` (`--tafj-syntax`), and `for-body-guards.b`,
 `label-comments.b`, `inline-equate.b`, `hush.b` and `writet.b` for other
 syntax it does not take.
 
-The 27 that differ, not yet looked into one by one: `array_select`,
-`bit-table`, `cursor-position`, `default-readlist`, `execute-returning`,
-`float-arithmetic`, `fmt-numeric-g`, `forward-fixed-matrix`,
-`hexadecimal-conversion`, `mat_copy_shapes`, `matbuild`, `matparse`,
-`nul-locate-sort`, `package-directives`, `power`, `precision`,
-`remove-expression`, `reuse-multiply`, `sdiv`, `selecte`,
-`single-index-substring-assignment`, `smul`, `sort`, `soundex`,
-`string-arithmetic`, `system-return-code` and `timestamps`. Some test
-jbcc's own choices (`package-directives`, `selecte`), some read the clock.
+What became of the 27:
+
+| Snippet | Cause | Now |
+|---|---|---|
+| `array_select` | SELECT SETTING is 0 | fixed, matches |
+| `bit-table` | `BITLOAD(x)` and bit 0 return 0; several bit calls in one PRINT list ran from the right | fixed, one call per statement, matches |
+| `cursor-position` | `@()` coordinates are 32 bits | fixed, matches |
+| `default-readlist` | READLIST leaves SETTING alone; the harness kept a blank line where TAFC's warning was | fixed, matches |
+| `fmt-numeric-g` | FMT scaling digit against the PRECISION | fixed, matches |
+| `hexadecimal-conversion` | DTX past 64 bits is 0 | fixed, matches |
+| `matbuild`, `matparse` | element 0, positions past the ends, a start past the end | fixed, match |
+| `soundex` | repeated codes | fixed, matches |
+| `timestamps` | fractions and times before 1970 | fixed, matches |
+| `power`, `precision`, `reuse-multiply` | math functions round as TAFC does | fixed; the rest moved to `power-odd-exponent`, `precision-literal`, `reuse-power` |
+| `float-arithmetic` | FCMP crashes TAFC | FCMP moved to `fcmp`; matches |
+| `string-arithmetic`, `sdiv`, `smul` | SCMP of -1 crashes TAFC; precision 32767 and more; cached numbers | rewritten around them, match; `scmp` holds the crash |
+| `sort` | SORT with an item mark crashes TAFC | another mark, matches; `sort-item-mark` holds the crash |
+| `single-index-substring-assignment` | `Text[-1] := x` crashes TAFC | matches; `substring-append-negative` holds the crash |
+| `remove-expression` | REMOVE from an expression crashes TAFC | matches; `remove-from-expression` holds the crash |
+| `selecte` | `SELECTE TO "2"` is AMEND_CONSTANT in TAFC | matches; `selecte-numbered` is jbcc's own |
+| `execute-returning`, `system-return-code` | TAFC runs EXECUTE without a shell | jbcc's own |
+| `forward-fixed-matrix` | a matrix used before its DIM | jbcc's own |
+| `mat_copy_shapes` | element (0,0) of a two-dimensional matrix, ARRAY_SUBS in TAFC | jbcc's own |
+| `nul-locate-sort` | NUL bytes end a string in TAFC | jbcc's own |
+| `package-directives` | `$PACKAGE` | jbcc's own |
+
+The 14 that differ are the last six rows and the eight snippets that hold
+a TAFC fault or a kept difference: `fcmp`, `scmp`, `sort-item-mark`,
+`substring-append-negative`, `remove-from-expression`,
+`power-odd-exponent`, `precision-literal` and `selecte-numbered`.
+
+Two probes change from run to run in TAFC and are compared with their
+recordings only: `functions-t24.b` (SPACE and STR with text for a count
+read a stale number, and a run can end in a segmentation violation or
+1 GB of output) and `no-stops.b` (a stale number after a division by
+zero).
 
 ## Next
 
