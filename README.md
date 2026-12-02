@@ -670,8 +670,9 @@ returns zero if it reads no digits. It interprets the low 32 bits as
 a signed two's-complement integer, consistent with the guide's examples.
 jbcc provisionally truncates fractional DTX operands toward zero and
 formats the low 32 bits without leading zeros. It also uses the low
-32 bits for XTD inputs wider than eight digits. DTX reports an error
-for a nonnumeric operand.
+32 bits for XTD inputs wider than eight digits. DTX of a number whose
+double is past the signed 64-bit range is 0, as in TAFC:
+`DTX('9223372036854775806')` is 0.
 [DTX](https://jbc-lang.org/pages/dtx.html), [XTD](https://jbc-lang.org/pages/xtd.html).
 
 ABS returns the magnitude of a numeric expression. For example,
@@ -962,9 +963,13 @@ with a default of four fractional places and a maximum of nine.
 [TIMESTAMP](https://jbc-lang.org/pages/timestamp.html).
 
 `MAKETIMESTAMP(date, time, zone)` combines an internal date and time read
-in `zone` into UTC epoch seconds, keeping milliseconds.
+in `zone` into UTC epoch seconds.
 `LOCALDATE(timestamp, zone)` and `LOCALTIME(timestamp, zone)` return the
-internal date and time of a timestamp in `zone`. An empty zone is the
+internal date and time of a timestamp in `zone`. All three drop a fraction
+of a day or of a second, as TAFC PB201214 does: `MAKETIMESTAMP(732, 1.9,
+'UTC')` is 1. Before 1970 TAFC divides towards zero, and so does jbcc:
+`LOCALDATE(-1, 'UTC')` is 732 and `LOCALTIME(-1, 'UTC')` -1
+(`tests/tafc/snippet-sweep-functions.b`). An empty zone is the
 process's own; another value is an IANA name such as `Asia/Tokyo`, set as
 `TZ` for the conversion. The playground's WASI runtime has no zone
 database and accepts only an empty zone, `UTC` and `GMT`.
@@ -1427,7 +1432,7 @@ returns `2022-03-24_11:05`. The guide never combines a pattern with a
 decimal precision, so jbcc rejects `R2(...)`.
 
 Numeric `FMT` masks follow the guide's table: after `L` or `R` and the
-precision, a scaling digit (`R22` divides by 100), `Z` (zero prints as
+precision, a scaling digit, `Z` (zero prints as
 spaces), `,` (thousands), a credit indicator (`C` adds `CR` after a
 negative value, `D` adds `DB` after a positive one, `E` encloses a
 negative value in `<>`, `M` puts the minus sign after it, `N` drops it),
@@ -1437,7 +1442,12 @@ negative value in `<>`, `M` puts the minus sign after it, `N` drops it),
 `x` the fill character, overriding the `#`, `%` or `*` fill, and `x` itself
 is not shown, so `'R2,&$#15'` gives `"$$$$$123,456.78"`, as in TAFC
 PB201214; the guide's comments show blanks. A value wider than the field is
-not cut. As the guide's table says, `FMT`
+not cut. The scaling digit m moves the decimal point m less the PRECISION
+places to the left, so to the right when m is the smaller, as in TAFC
+PB201214 (`tests/tafc/fmt-scaling-precision.b`): under the default
+PRECISION of 4, `FMT(123456, 'R26')` is `1234.56`, `FMT(123456, 'R24')`
+`123456.00` and `FMT(123456, 'R22')` `12345600.00`. As the guide's table
+says, `FMT`
 formats `D` and `MT` masks as `OCONV` does (`FMT(16376, 'D4/')` returns
 `10/31/2012`), and `OCONV` accepts `FMT`'s `L`, `R` and width masks.
 
@@ -1636,8 +1646,11 @@ change the bounds or using a runtime-sized matrix before its declaration
 has executed reports an error. Unassigned reads and out-of-range subscripts
 also produce runtime diagnostics.
 
-`MAT A = expression` evaluates the expression once and fills every slot,
-including index zero. `MAT A = MAT B` copies the values of a fully
+`MAT A = expression` evaluates the expression once and fills every element
+from 1 up. Element 0 becomes `''` whatever the value is, as in TAFC
+PB201214 (`tests/tafc/matrix-element-zero-cleared.b`): T24 clears `R.NEW`
+with `MAT R.NEW = ''` and expects `MATBUILD` of it to be `''`. The other
+slots with a zero subscript keep their values. `MAT A = MAT B` copies the values of a fully
 assigned matrix. An unassigned source slot raises a runtime error at the
 copy statement, including when that slot falls beyond the destination.
 The reference compiler checks that both operands are dimensioned and
@@ -1657,13 +1670,25 @@ a jBC reference run. [jBC MAT](https://jbc-lang.org/pages/mat.html),
 `MATBUILD record FROM matrix` joins the one-based elements with field
 marks. In `MATBUILD record FROM matrix, 3, 7 USING ':'`, positions 3
 through 7 are included. The last subscript varies fastest in a matrix
-with several dimensions. USING takes the first delimiter byte. Empty
-elements retain their positions, and reading an unassigned element in the
-selected range raises a diagnostic. Pending a reference run, jbcc joins
-without a separator for an empty USING string, returns an empty result for
-a reversed range, and diagnoses positions outside the matrix. The reference
-generator uses -1 for an omitted endpoint. Its grammar also accepts a
-comma before the delimiter when both endpoints are present. [MATBUILD](https://jbc-lang.org/pages/matbuild.html).
+with several dimensions. USING takes the first delimiter byte, and an
+empty USING string is a field mark. Empty elements retain their positions,
+and an unassigned element is `''`. As in TAFC PB201214
+(`tests/tafc/matbuild-element-zero.b`):
+
+- under prime, a non-empty element 0 follows the elements asked for,
+  whatever the range: it holds what MATREAD or MATPARSE could not place,
+  so `MATBUILD R FROM M, 1, 2` gives M(1), M(2) and M(0);
+- the delimiters the text ends with are dropped, so trailing empty
+  elements are left out with or without an end position, and so is a
+  last element that is the delimiter (`tests/tafc/matbuild-trailing.b`,
+  `matbuild-trailing-ends.b`);
+- an end past the last element is the last element, a start past it is
+  the last element too, and a start of 0 is 1;
+- a start past the end leaves the variable as it was.
+
+jbcc still diagnoses a negative position other than -1, which the
+reference generator uses for an omitted endpoint. The grammar also accepts
+a comma before the delimiter when both endpoints are present. [MATBUILD](https://jbc-lang.org/pages/matbuild.html).
 
 `MATPARSE matrix FROM record SETTING used` splits a record on field marks
 in the same element order as MATBUILD. An optional range follows the matrix
@@ -2301,14 +2326,14 @@ convention rather than on the guide.
   [SADD](https://jbc-lang.org/pages/sadd.html), [SSUB](https://jbc-lang.org/pages/ssub.html).
 - `BITSET`, `BITRESET`, `BITCHANGE` and `BITCHECK` operate on a
   per-process table of 128 flags. Each returns the bit's previous value.
-  Bit 0 sets or resets the whole table for BITSET and BITRESET, and is an
-  error for the other two. Codes -1 to -3 are kept as separate switches
+  Bit 0 sets or resets the whole table for BITSET and BITRESET, and all
+  four give 0 for it. Codes -1 to -3 are kept as separate switches
   without the guide's break-key or restart effects (provisional).
   `BITLOAD()` returns the table as uppercase hexadecimal without trailing
   zero digits. `BITLOAD(hex)` loads the table from the left, stops at the
   first non-hexadecimal character, clears the remaining bits, and returns
-  the previous table. The guide names that result `VALUE.OLD`
-  (provisional). [BITCHANGE](https://jbc-lang.org/pages/bitchange.html),
+  0, as TAFC PB201214 does; the guide names that result `VALUE.OLD`.
+  [BITCHANGE](https://jbc-lang.org/pages/bitchange.html),
   [BITLOAD](https://jbc-lang.org/pages/bitload.html). BITTEST is reserved
   in the guide and remains unsupported.
 - `ISCNTRL`, `ISGRAPH`, `ISPRINT`, `ISPUNCT` and `ISXDIGIT` test every
@@ -2328,9 +2353,12 @@ convention rather than on the guide.
   below one. `LENSDP` is LENS in the byte runtime.
   [SEQS](https://jbc-lang.org/pages/seqs.html), [CHARS](https://jbc-lang.org/pages/chars.html),
   [STRS](https://jbc-lang.org/pages/strs.html).
-- `SOUNDEX(text)` uses the guide's code table. It keeps the first letter,
-  ignores other characters and reads a repeated letter once, so
-  `SOUNDEX('Pfister')` is P123 rather than the census P236.
+- `SOUNDEX(text)` uses the guide's code table. It keeps the first letter
+  and codes the later consonants, up to three digits, with no zeros added.
+  As in TAFC PB201214, a code that repeats the one before it is dropped,
+  whatever stands between the two letters, and the first letter's own
+  code does not count: `SOUNDEX('Jackson')` is J25, `SOUNDEX('Lloyd')`
+  L43 and `SOUNDEX('Pfister')` P123 rather than the census P236.
   [SOUNDEX](https://jbc-lang.org/pages/soundex.html).
 - `REGEXP(text, expression)` uses POSIX extended expressions. It returns
   the one-based position of the first match, 0 for no match and -1 for an
@@ -2901,12 +2929,15 @@ previous contents on a miss (SETTING 128), a simulated foreign lock
 (SETTING -2, LOCKED), or an invalid descriptor (SETTING 32768, ON ERROR).
 MATWRITE to the same key releases the lock. [MATREADU](https://jbc-lang.org/pages/matreadu.html).
 
-MATWRITE joins the initialized, one-based elements of a matrix with field
-marks and writes the resulting record. `MATWRITE A TO F, Key` writes to
+MATWRITE joins the one-based elements of a matrix with field marks, as
+MATBUILD does, and writes the resulting record: under prime a non-empty
+element 0 follows the rest, and the field marks the record ends with are
+dropped, so `MATWRITE` of a cleared matrix writes `''` (TAFC PB201214,
+`tests/tafc/matbuild-trailing-ends.b`). `MATWRITE A TO F, Key` writes to
 an explicit descriptor. `MATWRITE A ON Key` uses the default descriptor.
 The last subscript varies fastest. jbcc interprets a successful `SETTING`
-as the field count of the serialized record, including embedded and trailing
-field marks. An empty record counts as zero. An invalid descriptor yields
+as the field count of the record written, including embedded field marks.
+An empty record counts as zero. An invalid descriptor yields
 128 and skips the optional `ON ERROR` arm, as specified by the guide.
 [MATWRITE](https://jbc-lang.org/pages/matwrite.html).
 
@@ -2923,8 +2954,8 @@ separators, so an ID containing a field mark splits into separate entries.
 Omit the source for the default file and omit
 `TO` for list 0. A named or numbered destination has its own cursor.
 A missing file clears the destination and runs the optional `ON ERROR`
-arm. The reference grammar permits `SETTING`. jbcc provisionally reports
-an empty status on success and 128 on failure, matching SELECT. An
+arm. `SETTING` is 0 on success, as TAFC PB201214 gives it for SELECT and
+SSELECT (`tests/tafc/snippet-sweep-functions.b`), and 128 on failure. An
 unhandled failure without `SETTING` produces a runtime diagnostic.
 [SSELECT](https://jbc-lang.org/pages/sselect.html).
 
@@ -3006,10 +3037,21 @@ runs the optional `ON ERROR` arm.
 its element count. Use `READNEXT` to iterate it. An empty saved list takes
 THEN with count zero. A missing list takes ELSE and clears both outputs
 (the count becomes zero). The reference grammar also permits omitting
-FROM. In jbcc, omitted FROM, an empty name or literal `FROM 0` transfers
-the remaining entries of the default select list and clears that cursor;
-with no entries left it takes ELSE and leaves `L` alone, and `N` is `''`,
-as in TAFC. `FROM '0'` reads a named list.
+FROM. Omitted FROM, an empty name or `FROM 0` takes the default select
+list, and `FROM n`, for n from 1 to 10, numbered list n when it has keys
+(the saved list of that name otherwise). As in TAFC PB201214
+(`tests/tafc/readlist-position.b`):
+
+- `L` gets the whole list with its position: its text has the keys
+  READNEXT already took, and a READNEXT from `L` goes on after them;
+- the list READLIST took is cleared, and `N` is left alone;
+- with no keys left READLIST takes ELSE and leaves `L` alone;
+- SELECT of a file makes no list to read: READLIST takes ELSE and
+  READNEXT goes on with the file. SSELECT of a file, FORMLIST and SELECT
+  of a dynamic array make one.
+
+TAFC also takes THEN for a list that is empty or read to its end but not
+past it; jbcc takes ELSE there.
 Writing to an empty name sets the default list for the current process.
 [READLIST](https://jbc-lang.org/pages/readlist.html),
 [WRITELIST](https://jbc-lang.org/pages/writelist.html).
@@ -3786,7 +3828,9 @@ at the end. [String variables](https://jbc-lang.org/pages/string_variables.html)
 The guide defines `@(column,row)` with a
 zero-based origin. jbcc returns an ANSI cursor-position string, so
 `@(5,2)` emits `ESC[3;6H` when printed. The runtime truncates fractional
-coordinates toward zero and reports a negative result at the call site.
+coordinates toward zero and, as TAFC PB201214 does, keeps the low 32 bits
+of a coordinate: `@(4294967301,0)` is column 5 and `@(4294967295,0)` the
+code -1.
 The guide’s SCREENCODE table defines `@(-1)` to clear the screen and home
 the cursor, `@(-2)` to home the cursor, `@(-3)` to clear from the cursor to
 the end of the screen, and `@(-4)` to clear to the end of the current line.

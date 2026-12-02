@@ -941,12 +941,33 @@ static const char *exact_text(struct exact n)
 
 #ifdef JBC_MATH
 /* A math function's double result, rounded half away from zero to the
-   precision, as TAFC's JRunDRoundValue does: EXP(1) is 2.7183. */
+   precision, as TAFC's JRunDRoundValue does: EXP(1) is 2.7183. TAFC
+   multiplies the double by 10^precision, rounds that to a whole number and
+   prints its digits, so a result with more than 15 or so digits shows the
+   product's own: PWR(2, 31.5) is 3037000499.9761 under PRECISION 4, where
+   the exact double would round down, and 3037000499.976049664 under
+   PRECISION 9 (tests/tafc/snippet-sweep-functions.b). */
 static const char *format_decimal(long double result)
 {
     int places = jbc_precision < 0 ? 4 : jbc_precision;
     char text[LDBL_MAX_10_EXP + 64];
-    snprintf(text, sizeof text, "%.*Lf", places + 8 > 40 ? places + 8 : 40, result);
+    double scaled = (double)result * pow(10.0, places);
+    if (isfinite(scaled)) {
+        /* Past 2^52 a double is already whole. */
+        if (fabs(scaled) < 4503599627370496.0) scaled = scaled < 0 ? -floor(0.5 - scaled) : floor(scaled + 0.5);
+        char digits[DBL_MAX_10_EXP + 8], *w = text;
+        int length = snprintf(digits, sizeof digits, "%.0f", fabs(scaled));
+        int whole = length > places ? length - places : 0;
+        if (scaled < 0) *w++ = '-';
+        if (!whole) *w++ = '0';
+        memcpy(w, digits, (size_t)whole);
+        w += whole;
+        if (places) *w++ = '.';
+        for (int i = length - whole; i < places; ++i) *w++ = '0';
+        strcpy(w, digits + whole);
+    } else {
+        snprintf(text, sizeof text, "%.*Lf", places + 8 > 40 ? places + 8 : 40, result);
+    }
     struct exact n;
     if (!exact_parse(text, (size_t)places, &n)) return "0";
     return exact_text(n);
@@ -1740,11 +1761,13 @@ static size_t matrix_elements(int rank, const int *bounds)
     return total;
 }
 
-/* MAT A = x: every element from 1 up, as TAFC PB201214 leaves element 0
-   and the other zero subscripts alone (tests/tafc/matread-excess.b). */
+/* MAT A = x: every element from 1 up, and '' for element 0 whatever x is,
+   as TAFC PB201214 does (tests/tafc/matrix-element-zero-cleared.b); the
+   other zero subscripts are left alone. */
 void jbc_matrix_assign(jbc_variable *dest, int rank, const int *bounds, const char *value)
 {
     size_t total = matrix_elements(rank, bounds);
+    assign_value(&dest[0], "");
     for (size_t i = 0; i < total; ++i) assign_value(&dest[matrix_element_offset(i, rank, bounds)], value);
 }
 
@@ -1784,6 +1807,10 @@ static size_t matrix_position(const char *value, size_t fallback, size_t total,
     }
     int64_t pos = integer(value, file, line, column);
     if (pos == -1) return fallback;
+    /* TAFC PB201214 reads a position past the last element as the last
+       one, and a start of 0 as 1 (tests/tafc/matbuild-element-zero.b). */
+    if (pos > 0 && (uint64_t)pos > total && total) return total;
+    if (!pos && fallback == 1) return 1;
     if (pos < 1 || (uint64_t)pos > total) {
         fprintf(stderr, "%s:%d:%d: %s position out of bounds\n", file, line, column, statement);
         jbc_terminate(EXIT_FAILURE);
@@ -1799,15 +1826,17 @@ static const char *matbuild(const jbc_variable *src, int rank, const int *bounds
     size_t total = matrix_elements(rank, bounds);
     size_t first = matrix_position(start, 1, total, "MATBUILD", file, line, column);
     size_t last = matrix_position(end, total, total, "MATBUILD", file, line, column);
-    /* Without an end, TAFC PB201214 leaves out trailing empty elements
-       (tests/tafc/matbuild-trailing.b). */
-    while (trim && !end && last >= first) {
-        const char *value = src[matrix_element_offset(last - 1, rank, bounds)].value;
-        if (value && (*value || jbc_size(value))) break;
-        --last;
-    }
-    if (first > last) return "";
-    size_t length = *delimiter ? last - first : 0;
+    /* The statement leaves its variable alone when the start is past the
+       end (TAFC PB201214, tests/tafc/matbuild-element-zero.b). */
+    if (trim && first > last) return NULL;
+    /* Under prime, element 0 holds what MATREAD or MATPARSE left over, and
+       the statement puts it after the elements it was asked for, whatever
+       the range: MATBUILD R FROM M, 1, 2 gives M(1), M(2) and M(0). */
+    const char *zero = trim && jbc_emulation_prime ? src[0].value : NULL;
+    if (zero && !*zero) zero = NULL;
+    /* An empty delimiter is a field mark. */
+    char mark = *delimiter ? *delimiter : (char)254;
+    size_t length = last - first + (zero ? 1 + strlen(zero) : 0);
     for (size_t i = first; i <= last; ++i) {
         const char *value = src[matrix_element_offset(i - 1, rank, bounds)].value;
         if (!value) value = ""; /* as '' (tests/tafc/unassigned-matrix.b) */
@@ -1818,13 +1847,24 @@ static const char *matbuild(const jbc_variable *src, int rank, const int *bounds
     char *out = allocate(length);
     char *write = out;
     for (size_t i = first; i <= last; ++i) {
-        if (i != first && *delimiter) *write++ = *delimiter;
+        if (i != first) *write++ = mark;
         const char *value = src[matrix_element_offset(i - 1, rank, bounds)].value;
         if (!value) value = "";
         size_t bytes = strlen(value);
         memcpy(write, value, bytes);
         write += bytes;
     }
+    if (zero) {
+        *write++ = mark;
+        size_t bytes = strlen(zero);
+        memcpy(write, zero, bytes);
+        write += bytes;
+    }
+    /* TAFC PB201214 drops the delimiters the text ends with, so trailing
+       empty elements are left out with or without an end position, and so
+       is a last element that is the delimiter itself
+       (tests/tafc/matbuild-trailing.b, matrix-element-zero-cleared.b). */
+    while (trim && write > out && write[-1] == mark) --write;
     *write = '\0';
     return out;
 }
@@ -2647,6 +2687,9 @@ void jbc_matparse(jbc_variable *dest, int rank, const int *bounds,
     size_t first = matrix_position(start, 1, total, "MATPARSE", file, line, column);
     size_t last = matrix_position(end, total, total, "MATPARSE", file, line, column);
     size_t assigned = 0;
+    /* A start past the end changes nothing, SETTING included (TAFC
+       PB201214, tests/tafc/matbuild-element-zero.b). */
+    if (first > last) return;
     /* TAFC PB201214 (tests/tafc/emulation-rules-*.b): one trailing delimiter
        ends the record without an empty field after it, an empty delimiter
        splits the record into bytes, and SETTING is 0 when fields are left
@@ -3885,17 +3928,24 @@ static const char *numeric_format(const char *text, const char *mask)
         out[width] = '\0';
         return out;
     }
-    if (scale > 0) {
-        /* Descale: move the decimal point m places to the left. */
-        size_t digits = n.digits + n.places, total = digits > (size_t)scale ? digits : (size_t)scale;
+    if (scale >= 0) {
+        /* Descale: the scaling digit m moves the decimal point m less the
+           PRECISION places to the left, so to the right when m is the
+           smaller: under PRECISION 4 FMT(123456, 'R22') is 12345600.00 and
+           FMT(123456, 'R26') 1234.56 (TAFC PB201214,
+           tests/tafc/snippet-sweep-functions.b). */
+        size_t digits = n.digits + n.places;
+        long shift = (long)scale - (jbc_precision < 0 ? 4 : jbc_precision);
+        long point = (long)n.digits - shift;
+        size_t pad = point < 0 ? (size_t)-point : 0;
+        size_t tail = point > (long)digits ? (size_t)point - digits : 0;
+        size_t total = pad + digits + tail, whole = (size_t)(point < 0 ? 0 : point);
         char *shifted = allocate(total + 3), *w = shifted;
         if (n.sign < 0) *w++ = '-';
-        size_t pad = total - digits;
-        size_t whole = total - (size_t)scale;
         for (size_t i = 0; i < total; ++i) {
             if (i == whole) { if (!whole) *w++ = '0'; *w++ = '.'; }
             size_t k = i - pad;
-            *w++ = i < pad ? '0' : k < n.digits ? n.whole[k] : n.fraction[k - n.digits];
+            *w++ = i < pad || k >= digits ? '0' : k < n.digits ? n.whole[k] : n.fraction[k - n.digits];
         }
         *w = '\0';
         text = shifted;
@@ -4554,11 +4604,12 @@ static int64_t zone_offset(int64_t t, const char *file, int line, int column)
 const char *jbc_maketimestamp(const char *date, const char *time, const char *zone,
                               const char *file, int line, int column)
 {
-    int64_t day = milliseconds(date, "MAKETIMESTAMP requires a numeric internal date", file, line, column);
-    int64_t clock = milliseconds(time, "MAKETIMESTAMP requires a numeric internal time", file, line, column);
-    if (day % 1000) numeric_error(file, line, column, "MAKETIMESTAMP requires a whole internal date");
-    int64_t local = (day / 1000 - UNIX_EPOCH_DATE) * 86400000 + clock;
-    int64_t seconds = floor_div(local, 1000);
+    /* The date and the time are cut to whole numbers: MAKETIMESTAMP(732,
+       1.9, 'UTC') is 1 and MAKETIMESTAMP(732.9, 10, 'UTC') 10 (TAFC
+       PB201214, tests/tafc/snippet-sweep-functions.b). */
+    int64_t day = milliseconds(date, "MAKETIMESTAMP requires a numeric internal date", file, line, column) / 1000;
+    int64_t clock = milliseconds(time, "MAKETIMESTAMP requires a numeric internal time", file, line, column) / 1000;
+    int64_t seconds = (day - UNIX_EPOCH_DATE) * 86400 + clock;
     struct zone_scope scope;
     enter_zone(zone, &scope, file, line, column);
     /* Find the UTC second whose local reading is this one; the second pass
@@ -4566,13 +4617,16 @@ const char *jbc_maketimestamp(const char *date, const char *time, const char *zo
     int64_t utc = seconds - zone_offset(seconds, file, line, column);
     utc = seconds - zone_offset(utc, file, line, column);
     leave_zone(&scope);
-    return milliseconds_value(local + (utc - seconds) * 1000);
+    char *out = allocate(24);
+    snprintf(out, 24, "%" PRId64, utc);
+    return out;
 }
 
 static int64_t local_seconds(const char *stamp, const char *zone, const char *what,
                              const char *file, int line, int column)
 {
-    int64_t seconds = floor_div(milliseconds(stamp, what, file, line, column), 1000);
+    /* A fraction of a second is dropped: LOCALTIME(1.9, 'UTC') is 1. */
+    int64_t seconds = milliseconds(stamp, what, file, line, column) / 1000;
     struct zone_scope scope;
     enter_zone(zone, &scope, file, line, column);
     int64_t local = seconds + zone_offset(seconds, file, line, column);
@@ -4586,8 +4640,12 @@ const char *jbc_localdate(const char *stamp, const char *zone, const char *file,
        (tests/tafc/text-operands.b). */
     if (!*stamp) stamp = "0";
     int64_t local = local_seconds(stamp, zone, "LOCALDATE requires a numeric timestamp", file, line, column);
+    /* Before 1970 TAFC PB201214 divides towards zero, so the last day of
+       1969 is 732 too and its seconds are negative: LOCALDATE(-1, 'UTC')
+       is 732 and LOCALTIME(-1, 'UTC') -1
+       (tests/tafc/snippet-sweep-functions.b). */
     char *out = allocate(24);
-    snprintf(out, 24, "%" PRId64, floor_div(local, 86400) + UNIX_EPOCH_DATE);
+    snprintf(out, 24, "%" PRId64, local / 86400 + UNIX_EPOCH_DATE);
     return out;
 }
 
@@ -4595,7 +4653,9 @@ const char *jbc_localtime(const char *stamp, const char *zone, const char *file,
 {
     if (!*stamp) stamp = "0"; /* as LOCALDATE */
     int64_t local = local_seconds(stamp, zone, "LOCALTIME requires a numeric timestamp", file, line, column);
-    return size_value((uintmax_t)(local - floor_div(local, 86400) * 86400));
+    char *out = allocate(24);
+    snprintf(out, 24, "%" PRId64, local % 86400);
+    return out;
 }
 
 /* Days from 1970-01-01 to a proleptic Gregorian date, and back. */
@@ -7041,7 +7101,9 @@ int jbc_select(const char *source, jbc_variable *list, jbc_variable *setting)
     else assign_value(list, f ? &f->list_token : "");
     /* SELECT of a file leaves @SELECTED 0; TAFC counts its keys lazily. */
     note_selection(list, !f && !use_default && *source ? 1 + occurrences(source, "\376") : 0);
-    if (setting) assign_value(setting, success ? "" : "128");
+    /* SETTING is 0 after a SELECT or SSELECT that worked (TAFC PB201214,
+       tests/tafc/snippet-sweep-functions.b). */
+    if (setting) assign_value(setting, success ? "0" : "128");
     return success;
 }
 
@@ -7072,7 +7134,7 @@ int jbc_sselect(const char *source, jbc_variable *list, jbc_variable *setting)
     if (f) set_array_list(list, value, count != 0);
     else assign_value(list, "");
     note_selection(list, count);
-    if (setting) assign_value(setting, f ? "" : "128");
+    if (setting) assign_value(setting, f ? "0" : "128");
     return f != NULL;
 }
 
@@ -7315,26 +7377,36 @@ int jbc_writelist(const char *source, const char *name, jbc_variable *setting)
     return !status;
 }
 
+/* READLIST of the default list or a numbered one, as TAFC PB201214 has it
+   (tests/tafc/select-lists.b, tests/tafc/readlist-position.b): ELSE when no
+   keys are left, leaving the variable and SETTING alone. The variable takes
+   the whole list with its position, so its text has the keys READNEXT
+   already took and a READNEXT from it goes on after them. SELECT of a file
+   makes no list to read: READLIST takes ELSE and READNEXT goes on. */
+static int readlist_numbered(jbc_variable *active, jbc_variable *out)
+{
+    size_t left = 0;
+    if (!active->array_list) return 0;
+    list_snapshot(active->value, active->remove_offset, &left);
+    if (!left) return 0;
+    size_t taken = active->remove_offset;
+    set_array_list(out, strcpy(allocate(strlen(active->value)), active->value), 1);
+    out->remove_offset = taken;
+    assign_value(active, NULL);
+    note_selection(active, 0);
+    return 1;
+}
+
 int jbc_readlist(const char *name, jbc_variable *out, jbc_variable *setting)
 {
     size_t count = 0;
     const char *value = "";
     int found = 0;
     if (!*name) {
-        jbc_variable *active = &select_lists[0];
-        found = active->array_list || selected_file(active->value);
-        /* TAFC PB201214 takes ELSE when no keys are left, leaving the
-           variable alone, and gives SETTING '' (tests/tafc/select-lists.b). */
-        if (found) value = list_snapshot(active->value, active->remove_offset, &count);
-        if (!count) {
-            if (setting) assign_value(setting, "");
-            return 0;
-        }
-        set_array_list(out, value, 1);
-        assign_value(active, NULL);
-        last_external_selection = 0;
+        /* GETLIST '' takes the default list and gives SETTING ''. */
+        found = readlist_numbered(&select_lists[0], out);
         if (setting) assign_value(setting, "");
-        return 1;
+        return found;
     } else {
         const char *directory = getenv("JBCC_LIST_DIR");
         FILE *in = directory && *directory ? fopen(saved_list_path(directory, name), "rb") : NULL;
@@ -7355,6 +7427,16 @@ int jbc_readlist(const char *name, jbc_variable *out, jbc_variable *setting)
     else assign_value(out, "");
     if (setting) assign_value(setting, size_value(count));
     return found;
+}
+
+/* READLIST var FROM n reads numbered list n, for n from 0 to 10, when it
+   has keys, and the saved list of that name otherwise. */
+int jbc_readlist_from(const char *name, jbc_variable *out, jbc_variable *setting)
+{
+    int number = name[0] >= '0' && name[0] <= '9' && !name[1] ? name[0] - '0' : !strcmp(name, "10") ? 10 : -1;
+    if (!*name) return readlist_numbered(&select_lists[0], out);
+    if (number >= 0 && readlist_numbered(&select_lists[number], out)) return 1;
+    return jbc_readlist(name, out, setting);
 }
 
 void jbc_deletelist(const char *name, const char *file, int line, int column)
@@ -7720,10 +7802,11 @@ int jbc_matwrite(const char *handle, const char *key, const jbc_variable *src, i
                  const int *bounds, jbc_variable *setting, int keep_lock, const char *name,
                  const char *file, int line, int column)
 {
-    const char *record = matbuild(src, rank, bounds, NULL, NULL, "\376", name, 0, file, line, column);
-    /* Element 0 holds what MATREAD left over, written after the rest. */
-    if (jbc_emulation_prime && src[0].value && *src[0].value)
-        record = jbc_concat(jbc_concat(record, "\376"), src[0].value);
+    /* As MATBUILD: element 0, which holds what MATREAD left over, goes
+       after the rest under prime, and the field marks at the end are
+       dropped (TAFC PB201214, tests/tafc/matread-excess.b,
+       matrix-element-zero-cleared.b). */
+    const char *record = matbuild(src, rank, bounds, NULL, NULL, "\376", name, 1, file, line, column);
     int status = write_record_status(handle, key, record, 0, keep_lock);
     if (status == -1) return not_a_file(setting);
     if (setting) {
@@ -8009,6 +8092,15 @@ const char *jbc_bitor(const char *left, const char *right, const char *file, int
 const char *jbc_dtx(const char *value, const char *file, int line, int column)
 {
     uint32_t bits = decimal_word(value, "DTX requires a numeric operand", file, line, column);
+    /* A number whose double is past the signed 64-bit range is 0 in TAFC
+       PB201214: DTX('9223372036854775806') is 0, as its double is 2^63
+       (tests/tafc/snippet-sweep-functions.b). */
+    struct decimal n;
+    if (parse_decimal(value, &n) && n.digits > 18) {
+        double number = strtod(value, NULL);
+        if (!(number >= -9223372036854775808.0 && number < 9223372036854775808.0)) bits = 0;
+        else if (n.sign < 0 && number == -9223372036854775808.0) bits = 0;
+    }
     char *out = allocate(8);
     snprintf(out, 9, "%" PRIX32, bits);
     return out;
@@ -9159,18 +9251,38 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
 }
 #endif
 
+/* A cursor coordinate as TAFC PB201214 reads it: the low 32 bits of the
+   whole number, signed, and 0 for a number past the 64-bit range. So
+   @(4294967301,0) is column 5, @(4294967295,0) the code -1 and
+   @(9223372036854775807,0) column 0
+   (tests/tafc/snippet-sweep-functions.b). */
+static int32_t cursor_coordinate(const char *value, const char *file, int line, int column)
+{
+    struct decimal n;
+    if (parse_decimal(trim_blanks(value), &n) && n.digits > 18) {
+        double number = strtod(trim_blanks(value), NULL);
+        if (!(number >= -9223372036854775808.0 && number < 9223372036854775808.0)) return 0;
+        return (int32_t)(uint32_t)(uint64_t)(int64_t)number;
+    }
+    return (int32_t)(uint32_t)(uint64_t)truncated(value, file, line, column);
+}
+
 const char *jbc_cursor(const char *col, const char *row, const char *file, int line, int column)
 {
+    int32_t x = cursor_coordinate(col, file, line, column);
+    int32_t y = row ? cursor_coordinate(row, file, line, column) : -1;
     /* One-argument codes as TAFC PB201214 writes them for TERM=vt100
        (tests/tafc/at-minus-codes.b). A code the terminal does not define
-       is an empty string; @(n) moves to column n of the current line. */
-    if (!row) {
+       is an empty string; @(n) moves to column n of the current line.
+       A negative coordinate gives the one-argument code: @(0,-3) is @(0)
+       and @(-2,1) is @(-2) (tests/tafc/cursor-negative.b). */
+    if (x < 0 || y < 0) {
         static const char *const codes[] = {
             "", "\033[H\033[J", "\033[H", "\033[J", "\033[K", "\033[5m", "\033[m\017",
             "", "\033[m\017", "\b", "\033[A", "", "", "\033[7m", "\033[m\017", "\033[4m",
             "\033[m\017", "\033[5i", "\033[4i", "\033[C", "\n",
         };
-        int64_t code = truncated(col, file, line, column);
+        int64_t code = x;
         if (code == -128) return "\033[m\017";
         if (code < 0) return -code < (int64_t)(sizeof codes / sizeof *codes) ? codes[-code] : "";
         if (!code) return "\r";
@@ -9178,15 +9290,12 @@ const char *jbc_cursor(const char *col, const char *row, const char *file, int l
         snprintf(out, 25, "\r\033[%" PRId64 "C", code);
         return out;
     }
-    int64_t x = truncated(col, file, line, column);
-    int64_t y = truncated(row, file, line, column);
-    /* A negative coordinate gives the one-argument code: @(0,-3) is @(0)
-       and @(-2,1) is @(-2) (TAFC PB201214, tests/tafc/cursor-negative.b). */
-    if (x < 0 || y < 0) return jbc_cursor(col, NULL, file, line, column);
-    /* Two uint64_t values need at most 20 decimal digits each. */
-    size_t capacity = sizeof("\033[;H") + 2 * 20;
+    /* One past the largest 32-bit number wraps: @(2147483647,0) is column
+       -2147483648. */
+    size_t capacity = sizeof("\033[;H") + 2 * 11;
     char *out = allocate(capacity - 1);
-    snprintf(out, capacity, "\033[%" PRIu64 ";%" PRIu64 "H", (uint64_t)y + 1, (uint64_t)x + 1);
+    snprintf(out, capacity, "\033[%" PRId32 ";%" PRId32 "H", (int32_t)((uint32_t)y + 1),
+             (int32_t)((uint32_t)x + 1));
     return out;
 }
 #endif
@@ -12447,11 +12556,10 @@ static const char *update_bit(const char *number, const char *name, int mode,
     int all;
     unsigned char *flag = bit_flag(number, name, &all, file, line, column);
     if (all) {
-        if (mode == 0 || mode == 1) {
-            memset(bit_table, mode, sizeof bit_table);
-            return mode ? "1" : "0";
-        }
-        /* BITCHECK(0) and BITCHANGE(0) give 0 (TAFC PB201214). */
+        /* Bit 0 sets or resets the whole table; BITSET(0), BITRESET(0),
+           BITCHECK(0) and BITCHANGE(0) all give 0 (TAFC PB201214,
+           tests/tafc/snippet-sweep-functions.b). */
+        if (mode == 0 || mode == 1) memset(bit_table, mode, sizeof bit_table);
         return "0";
     }
     const char *previous = *flag ? "1" : "0";
@@ -12481,8 +12589,9 @@ const char *jbc_bitcheck(const char *bit, const char *file, int line, int column
 }
 
 /* BITLOAD returns the table as hexadecimal with trailing zero digits
-   removed. Given a nonempty string, it loads the table and returns the
-   previous contents (provisional: the guide names the result VALUE.OLD). */
+   removed. Given a nonempty string, it loads the table and returns 0, as
+   TAFC PB201214 does (tests/tafc/snippet-sweep-functions.b); the guide
+   names that result VALUE.OLD. */
 const char *jbc_bitload(const char *source)
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -12502,7 +12611,7 @@ const char *jbc_bitload(const char *source)
         int value = (int)(digit - hex);
         for (int j = 0; j < 4; ++j) bit_table[4 * i + j] = (unsigned char)(value >> (3 - j) & 1);
     }
-    return out;
+    return "0";
 }
 
 /* Character classes use the C locale's ASCII rules. The guide's ISCNTRL
@@ -12692,8 +12801,11 @@ const char *jbc_strs(const char *source, const char *count, const char *file, in
     return out;
 }
 
-/* SOUNDEX keeps the first letter and codes later consonants, skipping
-   repeats of the same letter. The guide gives one to three digits. */
+/* SOUNDEX keeps the first letter and codes the later consonants, one to
+   three digits. As in TAFC PB201214 (tests/tafc/snippet-sweep-functions.b),
+   a code that repeats the one before it is dropped, whatever stands
+   between the two letters, and the first letter's own code does not count:
+   Jackson is J25, Lloyd L43, Pfister P123 and Abab A1. */
 const char *jbc_soundex(const char *text)
 {
     static const char codes[] = "01230120022455012623010202";
@@ -12702,14 +12814,13 @@ const char *jbc_soundex(const char *text)
     char *out = allocate(4);
     int length = 0;
     out[length++] = ascii_upper((unsigned char)*text);
-    char previous = ascii_upper((unsigned char)*text);
+    char previous = '0';
     for (++text; *text && length < 4; ++text) {
         if (!ascii_alpha((unsigned char)*text)) continue;
-        char letter = ascii_upper((unsigned char)*text);
-        if (letter == previous) continue;
-        previous = letter;
-        char code = codes[letter - 'A'];
-        if (code != '0') out[length++] = code;
+        char code = codes[ascii_upper((unsigned char)*text) - 'A'];
+        if (code == '0' || code == previous) continue;
+        previous = code;
+        out[length++] = code;
     }
     out[length] = '\0';
     return out;

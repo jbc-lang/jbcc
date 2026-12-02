@@ -14,11 +14,19 @@ FOR R = 1 TO 2
         Grid(R,C) = R : C
     NEXT C
 NEXT R
-MATBUILD Grid(2,1) FROM Grid, Limit + 1 USING '/'
-PRINT Grid(2,1)
-MATBUILD Items(0) FROM Items, 6, 8 USING ''
-PRINT Items(0)
+MATBUILD Tail FROM Grid, Limit + 1 USING '/'
+PRINT Tail
+* An empty delimiter is a field mark.
+MATBUILD Joined FROM Items, 6, 8 USING ''
+PRINT CONVERT(@FM, '|', Joined)
+* A start past the end leaves the variable alone; an end past the last
+* element is the last element.
+Backwards = 'kept'
 MATBUILD Backwards FROM Items, 3, 2
-PRINT LEN(Backwards)
-MATBUILD Suffix FROM Items, 7, -1, '!'
+PRINT Backwards
+MATBUILD Suffix FROM Items, 7, 99, '!'
 PRINT Suffix
+* Under prime element 0 follows the elements asked for.
+Items(0) = 'zero'
+MATBUILD WithZero FROM Items, 1, 2 USING '/'
+PRINT WithZero

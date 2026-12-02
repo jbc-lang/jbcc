@@ -1,0 +1,51 @@
+select array [0]
+select empty [0]
+select to 3 [0]
+select file [0]
+sselect file [0]
+bitload value [0] [FF]
+bitload empty [FF]
+bitset 0 on empty 0
+bitset 0 on full 0
+bitreset 0 on full 0
+bitset 0 on some 0
+bitchange 0 0
+bitcheck 0 0
+dtx 1 1 0 0
+dtx 0 0 FFFFFFFF 0
+soundex Robert R163
+soundex Tymczak T52
+soundex Lee L
+soundex Ashcraft A261
+soundex Pfister P123
+soundex Jackson J25
+soundex Bobby B1
+soundex Lloyd L43
+soundex Mississippi M21
+soundex Honeyman H5
+soundex bbb B1
+soundex Ssss S2
+soundex Abab A1
+soundex Pfpf P1
+soundex Sczs S2
+soundex a1b2c3 A12
+at a 1B5B313B3648
+at b 
+at c 1B5B313B2D3231343734383336343848
+at d 1B5B333B3148
+at e 1B5B313B3148
+at f 1B5B313B3648
+at g 1B5B313B3148
+at h 1B5B481B5B4A
+at i 1B5B48
+at j 1B5B2D323134373438333634383B3148
+at k 0D
+at l 
+stamp 0 1 10 -1
+localdate 732 731 731 732 732
+localtime 0 -1 -1 1 0 86399
+pwr 3037000499.9761 1554944255987.7376 1592262918131443.3024 1.4142 1.0373
+sqrt 3037000499.9761 1.4142 2.7183 2.3026 -0.6931
+fmt 12345600.00 1234560000.00 123456.00 1234.56 123456.00
+fmt 12345600 123456 12345600.00 345,600.00       150.00
+conversions 1234.56 1234.56 1234.56

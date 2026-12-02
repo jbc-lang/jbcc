@@ -1,7 +1,8 @@
 * tafc-emulation: prime
 * TAFC-PROBES.md batch 5: under prime, MATREAD keeps the fields past the
 * last element in element 0, and MATWRITE writes element 0 after the rest;
-* MAT A = x leaves element 0 alone.
+* MAT A = x does not put x into element 0 (it makes it '':
+* matrix-element-zero-cleared.b).
 * jbcc-options: --memory-file PROBE.F
 EXECUTE 'CREATE-FILE PROBE.F 1 1' CAPTURING JUNK
 OPEN 'PROBE.F' TO F ELSE STOP 201, 'PROBE.F'

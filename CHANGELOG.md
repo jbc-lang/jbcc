@@ -13,6 +13,50 @@
   these statements anywhere else is still jbcc's own extension
   (`tests/tafc/else-after-armless-statement.b`).
 
+Found by running the snippets that differed from TAFC PB201214 one by one
+(TAFC-PROBES.md, "Snippet sweep on 2026-12-02";
+`tests/tafc/snippet-sweep-functions.b`, `fmt-scaling-precision.b`,
+`matbuild-element-zero.b`, `readlist-position.b`):
+
+- The scaling digit m of a FMT mask moves the decimal point m less the
+  PRECISION places to the left, not m places: under the default PRECISION
+  `FMT(123456, 'R22')` is `12345600.00` and `FMT(123456, 'R26')`
+  `1234.56`; jbcc gave `1234.56` and `0.12`.
+- MATBUILD under prime puts a non-empty element 0 after the elements it
+  was asked for, as MATWRITE does; an empty USING string is a field mark;
+  a position past the ends is the end, where jbcc stopped with "position
+  out of bounds"; a start past the end leaves the variable alone, in
+  MATBUILD and in MATPARSE, whose SETTING it leaves too.
+- MATBUILD with an end position and MATWRITE drop the delimiters the text
+  ends with, as MATBUILD without an end did: `MATBUILD R FROM M, 1, 3` of
+  `''`, `x`, `''` is `^x`, and MATWRITE of a cleared matrix writes `''`
+  (`tests/tafc/matbuild-trailing-ends.b`). jbcc kept the trailing empty
+  elements.
+- `MAT A = x` makes element 0 `''`; jbcc left it alone. With element 0
+  now part of MATBUILD, T24's `MAT R.NEW = ''` followed by a test of the
+  built record against `''` depends on it
+  (`tests/tafc/matrix-element-zero-cleared.b`).
+- READLIST gives its variable the whole list with its position, so the
+  text has the keys READNEXT already took; it leaves SETTING alone;
+  `FROM n` reads numbered list n; and after SELECT of a file it takes
+  ELSE, as that makes no list to read, where jbcc gave the keys.
+- SELECT and SSELECT give SETTING 0 on success; jbcc gave `''`.
+- PWR, SQRT, EXP, LN and the trigonometric functions round as TAFC does,
+  the double times 10^PRECISION to a whole number: `PWR(2, 31.5)` is
+  `3037000499.9761`, where jbcc gave `3037000499.976`.
+- SOUNDEX drops a code that repeats the one before it, whatever stands
+  between the two letters, and does not count the first letter's code:
+  Jackson is `J25` (was `J222`), Lloyd `L43` (was `L3`).
+- MAKETIMESTAMP, LOCALDATE and LOCALTIME drop fractions:
+  `MAKETIMESTAMP(732, 1.9, 'UTC')` is 1, and a date with a fraction is
+  no longer an error. Before 1970 they divide towards zero:
+  `LOCALDATE(-1, 'UTC')` is 732 and `LOCALTIME(-1, 'UTC')` -1.
+- `BITLOAD(value)` and `BITSET(0)` return 0; jbcc returned the old table
+  and 1.
+- DTX of a number whose double is past the signed 64-bit range is 0.
+- `@(column, row)` keeps the low 32 bits of a coordinate:
+  `@(4294967301,0)` is column 5.
+
 ### Added
 
 - `--tafc-strict` also refuses `THEN` or `ELSE` after an IN without FOR,

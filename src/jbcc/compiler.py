@@ -4333,7 +4333,7 @@ class Compiler:
         setting = self.file_setting()
         self.assigned.add(target.word)
         self.conditional_arms(
-            opening, f"jbc_readlist({name}, &{slot}, {setting})"
+            opening, f"jbc_readlist_from({name}, &{slot}, {setting})"
         )
 
     def select_statement(self):
@@ -5688,7 +5688,8 @@ class Compiler:
             f"jbc_matbuild({matrix.base}, {matrix.rank}, {matrix.limits}, "
             f"{start}, {end}, {delimiter}, {c_string(source.word)}, {self.location(opening)})"
         )
-        self.emit(f"jbc_assign_value(&{dest}, {result});")
+        # A start past the end leaves the variable alone.
+        self.emit(f"if ({result}) jbc_assign_value(&{dest}, {result});")
         if target.word not in self.matrices:
             self.assigned.add(target.word)
 

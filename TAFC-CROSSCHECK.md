@@ -361,9 +361,12 @@ Done for section 3 (2026-11-27):
 - `MATBUILD` without an end position leaves out trailing empty elements
   (`tests/tafc/matbuild-trailing.b`): a matrix of `a`, `''`, `c` and three
   empty elements builds `a^^c`. T24 unit tests compare records built from
-  `R.NEW` this way. jbcc's own records (STATUS, @USERSTATS and MATWRITE)
-  keep every field. Not followed: TAFC builds a five-element COMMON matrix
-  with an extra `0` at the end.
+  `R.NEW` this way. An end position changes nothing in that, and MATWRITE
+  does the same (`tests/tafc/matbuild-trailing-ends.b`); jbcc's own
+  records (STATUS, @USERSTATS) keep every field. TAFC builds a
+  five-element COMMON matrix with an extra `0` at the end: it is element
+  0, which starts as 0 in COMMON and which MATBUILD puts after the rest
+  (`tests/tafc/matrix-element-zero-cleared.b`).
 - A dimension of 0 or `''` gives a matrix of 10 elements: `A(10)` works and
   `A(11)` is ARRAY_SUBS (`tests/tafc/dim-zero.b`). T24 code runs
   `DIM LOCALI(V)` with the field count `V` unset. jbcc stopped with

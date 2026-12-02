@@ -374,6 +374,7 @@ int jbc_readnext(jbc_variable *list, jbc_variable *key, jbc_variable *mv, jbc_va
 int jbc_os_open_failed(int error);
 int jbc_writelist(const char *source, const char *name, jbc_variable *setting);
 int jbc_readlist(const char *name, jbc_variable *out, jbc_variable *setting);
+int jbc_readlist_from(const char *name, jbc_variable *out, jbc_variable *setting);
 void jbc_deletelist(const char *name, const char *file, int line, int column);
 int jbc_clear_file(const char *handle, jbc_variable *setting);
 int jbc_filelock(const char *handle, jbc_variable *setting);

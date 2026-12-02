@@ -1,0 +1,7 @@
+first
+0	0
+copy first
+default second
+copy second
+empty 0
+unchanged

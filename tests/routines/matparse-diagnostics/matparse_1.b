@@ -1,2 +1,2 @@
 DIM A(2)
-MATPARSE A, 1, 3 FROM "x"
+MATPARSE A, 1, -2 FROM "x"
