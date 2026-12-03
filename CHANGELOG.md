@@ -1,32 +1,6 @@
 # Changelog
 
-## Unreleased
-
-### jBASE hashed files
-
-- `OPEN` opens J4, JR, J3 and JP files on disk, and the record statements
-  read and write them in TAFC PB201214's format, so jbcc and TAFC can use
-  the same files. A name is looked up in the working
-  directory and in `JEDIFILEPATH`; `OPEN 'DICT', name` opens `name]D`. An
-  `OPEN` of such a file took ELSE before.
-- `OPEN` of a directory gives a UD file: a file for each record, with line
-  feeds for field marks. It took ELSE before.
-- `EXECUTE "CREATE-FILE ..."` makes J4, JR, J3, JP and UD files, with
-  TAFC's output and bytes, and `CLEAR-FILE` and `DELETE-FILE` empty and
-  remove them. The runtime runs the three commands; before, the shell
-  found no such command.
-- A name without a data section opens through the Q pointer in its
-  dictionary, so a dictionary made alone opens by its name.
-- The statements lock what TAFC locks, so processes of jbcc and of TAFC
-  can read and write one file at the same time. READU, READL, READVU,
-  MATREADU, RECORDLOCKU and FILELOCK hold between processes: with LOCKED
-  they take that clause, and without it they wait. RECORDLOCKED gives
-  -1, -2 and -3 for another process's locks.
-- `STATUS ... FROM` of such a file gives TAFC's 30 attributes, and
-  `FILEINFO` the same.
-- J4-JR-REIMPLEMENTATION.md lists the design decisions, the locks and
-  what is left out: encrypted files, secondary indexes
-  (`tests/test_hashed_files.py`, `just tafc-files`).
+## 0.16.0 (2026-12-03)
 
 ### Behaviour changes
 
@@ -245,6 +219,29 @@ Found by running the programs of `tests/io`, `tests/programs` and
 
 ### Added
 
+- `OPEN` opens J4, JR, J3 and JP files on disk, and the record statements
+  read and write them in TAFC PB201214's format, so jbcc and TAFC can use
+  the same files. A name is looked up in the working
+  directory and in `JEDIFILEPATH`; `OPEN 'DICT', name` opens `name]D`. An
+  `OPEN` of such a file took ELSE before.
+- `OPEN` of a directory gives a UD file: a file for each record, with line
+  feeds for field marks. It took ELSE before.
+- `EXECUTE "CREATE-FILE ..."` makes J4, JR, J3, JP and UD files, with
+  TAFC's output and bytes, and `CLEAR-FILE` and `DELETE-FILE` empty and
+  remove them. The runtime runs the three commands; before, the shell
+  found no such command.
+- A name without a data section opens through the Q pointer in its
+  dictionary, so a dictionary made alone opens by its name.
+- The statements lock what TAFC locks, so processes of jbcc and of TAFC
+  can read and write one file at the same time. READU, READL, READVU,
+  MATREADU, RECORDLOCKU and FILELOCK hold between processes: with LOCKED
+  they take that clause, and without it they wait. RECORDLOCKED gives
+  -1, -2 and -3 for another process's locks.
+- `STATUS ... FROM` of such a file gives TAFC's 30 attributes, and
+  `FILEINFO` the same.
+- J4-JR-REIMPLEMENTATION.md lists the design decisions, the locks and
+  what is left out: encrypted files, secondary indexes
+  (`tests/test_hashed_files.py`, `just tafc-files`).
 - The `@` names TAFC PB201214 knows and T24 does not use: `@CR`, `@LF`,
   `@TAB`, `@ESC`, `@FF`, `@USER.RETURN.CODE`, `@APPLICATION.ID` and
   `@USER.TYPE` (`tests/tafc/at-rare-names.b`). jbcc rejected them as
@@ -279,7 +276,7 @@ Found by running the programs of `tests/io`, `tests/programs` and
   instead of 7 min 51 s with 8 workers. `--c-batch UNITS` sets the
   number; `--c-batch 1` checks every unit alone.
 
-### Fixed
+### Changed
 
 - In a unit test (`tools/run_tuts.py`), a READ, READU or MATREAD of a file
   the target never opened takes ELSE again, and CLOSESEQ of one, or of a

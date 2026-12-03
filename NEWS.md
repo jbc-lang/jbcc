@@ -1,5 +1,21 @@
 # News
 
+## 2026-12-03 · jBASE files on disk (0.16.0)
+
+[jbcc 0.16.0](https://pypi.org/project/jbcc/0.16.0/) reads, writes and
+creates jBASE files: `OPEN` opens J4, JR, J3 and JP hashed files and UD
+directories in TAFC PB201214's formats, the record statements work on
+them, and `EXECUTE` runs `CREATE-FILE`, `CLEAR-FILE` and `DELETE-FILE`.
+The statements take the locks TAFC takes, so processes of jbcc and of
+TAFC can share one file: READU, READL and FILELOCK hold between them. The
+playground and unit tests keep to in-memory files. The release also
+follows TAFC in what a reading of its runtime in disassembly showed, each
+point probed first: the `MCXB` and `MCBX` conversions, a strict XMLTODYN,
+the 31 attributes of STATUS and FILEINFO, the rarely used `@` names such
+as `@TAB` and `@CR`, and the FMT elements T24 does not use, among them
+`U`, `Q`, the pound sign and patterns with groups. `--tafc-strict` refuses
+what TAFC's jcompile refuses.
+
 ## 2026-12-01 · TAFC's runtime, case by case (0.15.0)
 
 [jbcc 0.15.0](https://pypi.org/project/jbcc/0.15.0/) works through the
