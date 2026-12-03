@@ -4053,9 +4053,13 @@ static const char *numeric_format(const char *text, const char *mask)
 }
 
 /* G{n}cx: x groups delimited by c after skipping n, as in the guide's
-   OCONV('LONG STRING TO BE SPLIT', 'G1 3') = STRING TO BE. */
-static const char *group_extract(const char *text, const char *mask)
+   OCONV('LONG STRING TO BE SPLIT', 'G1 3') = STRING TO BE. nothing is set
+   when the text ends before the first group wanted, which OCONV and ICONV
+   report as STATUS() 1; an empty group with a delimiter after it is not
+   that (TAFC PB201214, tests/tafc/conversion-tests-input.b). */
+static const char *group_extract(const char *text, const char *mask, int *nothing)
 {
+    *nothing = 0;
     const char *p = mask + 1;
     size_t skip = 0, take = 0;
     while (ascii_digit((unsigned char)*p)) skip = skip * 10 + (size_t)(*p++ - '0');
@@ -4068,9 +4072,13 @@ static const char *group_extract(const char *text, const char *mask)
     const char *start = text;
     for (size_t i = 0; i < skip; ++i) {
         start = strchr(start, delimiter);
-        if (!start) return "";
+        if (!start) {
+            *nothing = 1;
+            return "";
+        }
         ++start;
     }
+    *nothing = !*start;
     const char *end = start;
     for (size_t i = 0; i < take; ++i) {
         const char *next = strchr(end, delimiter);
@@ -4143,7 +4151,8 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     if (strcmp(mask, "MX") == 0) return hex_bytes(text);
     if ((converted = pattern_format(text, mask))) return converted;
     if ((converted = numeric_format(text, mask))) return converted;
-    if (*mask == 'G' && (converted = group_extract(text, mask))) return converted;
+    int nothing;
+    if (*mask == 'G' && (converted = group_extract(text, mask, &nothing))) return converted;
     /* The guide's FMT table: D and M masks are dates and times, as OCONV
        formats them, as in FMT(16376, 'D4/') = 10/31/2012. */
     if (*mask == 'D' || strncmp(mask, "MT", 2) == 0) return jbc_oconv(text, mask, file, line, column);
@@ -4909,13 +4918,12 @@ const char *jbc_startup_date_part(char part, const char *file, int line, int col
     return out;
 }
 
-enum input_conversion { ICONV_UNSUPPORTED, ICONV_DATE, ICONV_DATE_EUROPEAN, ICONV_TIME, ICONV_HEX };
+enum input_conversion { ICONV_UNSUPPORTED, ICONV_DATE, ICONV_DATE_EUROPEAN, ICONV_TIME };
 
 /* D masks for ICONV: D, an optional year width, an optional separator and
    an optional E for day before month, as in D4/E; DG reads YYYYMMDD too. */
 static enum input_conversion input_mask(const char *mask)
 {
-    if (!strcmp(mask, "MX")) return ICONV_HEX;
     if (!strncmp(mask, "MT", 2)) return ICONV_TIME;
     if (*mask++ != 'D') return ICONV_UNSUPPORTED;
     if (!strcmp(mask, "G")) return ICONV_DATE;
@@ -4989,11 +4997,15 @@ static const char *input_date(const char *value, int european, int *status)
         month = (int)(numbers[0] / 100 % 100);
         day = numbers[0] % 100;
         year_width = 2;
-    } else if (!month && count == 1 && widths[0] == 7) {
-        /* YYYYDDD, a year and a day of the year: 2012123 is 2 May 2012. */
+    } else if (!month && count == 1 && (widths[0] == 7 || widths[0] == 5)) {
+        /* YYYYDDD or YYDDD, a year and a day of that year: 2012123 is
+           2 May 2012 and 12345 10 December 2012. Day 000 is the day before
+           the year and a day past its end is no date (TAFC PB201214,
+           tests/tafc/iconv-year-day.b). */
         year = numbers[0] / 1000;
         long day_of_year = numbers[0] % 1000;
-        if (year < 1 || day_of_year < 1) goto invalid;
+        if (widths[0] == 5) year += year < 30 ? 2000 : 1900;
+        if (year < 1 || day_of_year > 365 + leap_year((int)year)) goto invalid;
         *status = 0;
         return internal_date((int)year, (int)day_of_year);
     } else if (!month && count == 1 && widths[0] == 3
@@ -5116,21 +5128,30 @@ invalid:
     return "";
 }
 
-/* MX: pairs of hex digits to bytes, as in ICONV('4020412042', 'MX'). */
-/* MX: hex digit pairs to bytes, up to the first pair that is not hex; an
-   odd last digit is ignored, as TAFC PB201214 reads ICONV('414', 'MX') as
-   "A". A 00 pair is byte 0. */
-static const char *input_hex(const char *value, const char **error)
+/* ICONV MX as TAFC PB201214 does it (tests/tafc/conversion-hex-input.b):
+   each pair of bytes makes one byte, an odd last one is dropped, and
+   nothing is checked. A digit is its value and a to f are 10 to 15; any
+   other byte counts as its code less 55, which is right for A to F and
+   makes G 16, so ICONV('1G', 'MX') is CHAR(32). */
+static int loose_hex(unsigned char c)
 {
-    size_t n = strlen(value), used = 0;
-    char *out = allocate(n / 2);
-    for (size_t i = 0; i + 1 < n; i += 2) {
-        int high = hex_value(value[i]), low = hex_value(value[i + 1]);
-        if (high < 0 || low < 0) break;
-        out[used++] = (char)(high * 16 + low);
-    }
-    if (!used && n) *error = "ICONV MX found no hexadecimal pair";
-    return used || !n ? finish_bytes(out, used) : NULL;
+    return ascii_digit(c) ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c - 55;
+}
+
+static const char *input_hex(const char *value)
+{
+    size_t n = strlen(value) / 2;
+    char *out = allocate(n);
+    for (size_t i = 0; i < n; ++i)
+        out[i] = (char)(unsigned char)(loose_hex((unsigned char)value[2 * i]) * 16
+                                       + loose_hex((unsigned char)value[2 * i + 1]));
+    return finish_bytes(out, n);
+}
+
+/* MX and MX0C are one code (tests/tafc/conversion-hex-input.b). */
+static int hex_code(const char *mask)
+{
+    return !strcmp(mask, "MX") || !strcmp(mask, "MX0C");
 }
 
 static const char *convert_input(const char *value, enum input_conversion conversion,
@@ -5138,16 +5159,14 @@ static const char *convert_input(const char *value, enum input_conversion conver
 {
     (void)mask;
     *status = 0;
-    if (conversion == ICONV_HEX) {
-        const char *error = NULL;
-        const char *result = input_hex(value, &error);
-        if (result) return result;
-        *status = 1;
-        return "";
-    }
     if (conversion == ICONV_TIME) return input_time(value, status);
     return input_date(value, conversion == ICONV_DATE_EUROPEAN, status);
 }
+
+static const char *length_test(const char *value, const char *mask, const char *file, int line,
+                               int column);
+static const char *range_test(const char *value, const char *mask, const char *file, int line,
+                              int column);
 
 /* ICONV sets STATUS(): 0 when the conversion succeeds, 1 when the value or
    the mask is not valid (the result is then ''), 3 when a date or time
@@ -5178,6 +5197,17 @@ static const char *iconv_code(const char *value, const char *mask, const char *f
         last_file_status = status;
         return result;
     }
+    /* MX leaves STATUS() alone, as OCONV MX does. */
+    if (hex_code(mask)) return input_hex(value);
+    /* G, L and R do in ICONV what they do in OCONV (TAFC PB201214,
+       tests/tafc/conversion-tests-input.b). */
+    int nothing;
+    if (*mask == 'G' && (converted = group_extract(value, mask, &nothing))) {
+        if (nothing) last_file_status = 1;
+        return converted;
+    }
+    if (*mask == 'L') return length_test(value, mask, file, line, column);
+    if (*mask == 'R') return range_test(value, mask, file, line, column);
     enum input_conversion conversion = input_mask(mask);
     if (conversion == ICONV_UNSUPPORTED) {
         fprintf(stderr, "%s:%d:%d: warning: unsupported ICONV mask '%s' -- Unknown conversion code.\n",
@@ -5330,10 +5360,15 @@ static const char *convert_output(const char *value, const struct output_convers
             /* '' gives '' and text 00:00:00, both with STATUS() 1; text
                that starts with digits is that many seconds: 12abc is
                00:00:12 (TAFC PB201214, tests/tafc/conversion-input.b). */
-            last_file_status = 1;
+            size_t read = 0;
+            for (; *value && read < 9 && ascii_digit((unsigned char)written[read]); ++read)
+                seconds = seconds * 10 + (written[read] - '0');
+            /* STATUS() is 1 only when no digit was read, and not for a
+               lone sign or point (tests/tafc/conversion-time-status.b). */
+            const char *unsigned_text = value + (*value == '+' || *value == '-');
+            if (!read && (!*value || (*unsigned_text && strcmp(unsigned_text, "."))))
+                last_file_status = 1;
             if (!*value) return "";
-            for (size_t i = 0; i < 9 && ascii_digit((unsigned char)written[i]); ++i)
-                seconds = seconds * 10 + (written[i] - '0');
         }
         long hours = seconds / 3600;
         const char *suffix = "";
@@ -5534,6 +5569,16 @@ invalid:
     return "";
 }
 
+static int date_input_code(const char *mask)
+{
+    if (*mask++ != 'D') return 0;
+    if (ascii_digit((unsigned char)*mask)) ++mask;
+    if (*mask && !ascii_digit((unsigned char)*mask) && !ascii_alpha((unsigned char)*mask)
+        && (unsigned char)*mask != 253)
+        ++mask;
+    return *mask == 'I';
+}
+
 static const char *oconv_code(const char *value, const char *mask, const char *file, int line,
                               int column)
 {
@@ -5544,10 +5589,20 @@ static const char *oconv_code(const char *value, const char *mask, const char *f
         last_file_status = 0;
         return md_output(value, &md);
     }
+    /* A D code with an I after its year width and separator converts as
+       ICONV with D does, whatever follows the I: OCONV('1/2/68', 'DI') is
+       2 (TAFC PB201214, tests/tafc/conversion-date-input-code.b). */
+    if (date_input_code(mask)) return iconv_code(value, "D", file, line, column);
     const char *converted = mc_conversion(value, mask, file, line, column);
     if (converted) return converted;
-    if (strcmp(mask, "MX") == 0) return hex_bytes(value);
-    if (*mask == 'G' && (converted = group_extract(value, mask))) return converted;
+    if (hex_code(mask)) return hex_bytes(value);
+    /* A G code sets STATUS() 1 when the text ends before its first group,
+       and otherwise leaves it alone (tests/tafc/conversion-tests-input.b). */
+    int nothing;
+    if (*mask == 'G' && (converted = group_extract(value, mask, &nothing))) {
+        if (nothing) last_file_status = 1;
+        return converted;
+    }
     if (*mask == 'L') return length_test(value, mask, file, line, column);
     if (*mask == 'R') return range_test(value, mask, file, line, column);
     struct output_conversion conversion;
@@ -9209,7 +9264,9 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
 {
     if (!jbc_compare(code, "0", -1)) return size_value(last_system_error);
     if (!jbc_compare(code, "17", -1)) return jbc_system_return_code();
-    if (!jbc_compare(code, "18", -1)) return jbc_port_number(file, line, column);
+    /* 21 and 101 are the port too (tests/tafc/system-unknown-keys.b). */
+    if (!jbc_compare(code, "18", -1) || !jbc_compare(code, "21", -1) || !jbc_compare(code, "101", -1))
+        return jbc_port_number(file, line, column);
     if (!jbc_compare(code, "19", -1)) return jbc_login_name();
     if (!jbc_compare(code, "24", -1)) {
         if (jbc_hushed) return "0";
@@ -9282,16 +9339,29 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
     }
     /* 1013: TAFC's four memory figures, which jbcc does not keep. */
     if (!jbc_compare(code, "1013", -1)) return "0\3760\3760\3760";
-    static const char *const zeros[] = {"25", "32", "43", "47", "91", "600", "1025", "2003", "2021"};
-    for (size_t i = 0; i < sizeof zeros / sizeof *zeros; ++i)
-        if (!jbc_compare(code, zeros[i], -1)) return "0";
-    if (!jbc_compare(code, "1027", -1) || !jbc_compare(code, "1029", -1) ||
-        !jbc_compare(code, "1039", -1) || !jbc_compare(code, "2090", -1))
-        return "";
+    static const char *const empties[] = {"15", "49", "50", "1008", "1009", "1015", "1020",
+                                          "1027", "1029", "1039", "2090"};
+    for (size_t i = 0; i < sizeof empties / sizeof *empties; ++i)
+        if (!jbc_compare(code, empties[i], -1)) return "";
+    if (!jbc_compare(code, "44", -1)) return "99";
     /* 26: the INPUT prompt (TAFC PB201214, tests/tafc/data-stack.b). */
     if (!jbc_compare(code, "26", -1)) return jbc_input_prompt;
-    if (jbc_compare(code, "14", -1))
-        numeric_error(file, line, column, jbc_concat("unsupported SYSTEM key ", code));
+    if (jbc_compare(code, "14", -1)) {
+        /* The numbers TAFC PB201214 answers from its own process, terminal
+           and installation, which jbcc has no counterpart for, are refused.
+           Any other number, and anything that is not one, is 0 there and
+           never an error (tests/tafc/system-unknown-keys.b); the numbers
+           are those JLibESYSTEM_BBI tests for (TAFC-DEEP-DIVE.md). */
+        static const char *const refused[] = {
+            "4", "6", "52", "100", "1000", "1001", "1002", "1003", "1004", "1005", "1007",
+            "1010", "1011", "1012", "1016", "1018", "1023", "1024", "1026", "1028", "1030",
+            "1031", "1032", "1033", "1034", "1037", "1038", "1040", "1041",
+        };
+        for (size_t i = 0; i < sizeof refused / sizeof *refused; ++i)
+            if (!jbc_compare(code, refused[i], -1))
+                numeric_error(file, line, column, jbc_concat("unsupported SYSTEM key ", code));
+        return "0";
+    }
     fflush(stdout);
     int bytes;
     const char *error = pending_stdin_bytes(&bytes);

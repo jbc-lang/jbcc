@@ -4,6 +4,41 @@
 
 ### Behaviour changes
 
+Found by reading TAFC's runtime in disassembly and probing what it showed
+(TAFC-DEEP-DIVE.md):
+
+- `SYSTEM(n)` of a number TAFC PB201214 has no answer for is 0, as there,
+  and so is `SYSTEM` of text that is not a number; jbcc stopped with
+  "unsupported SYSTEM key". `SYSTEM(21)` and `SYSTEM(101)` are the port,
+  `SYSTEM(44)` is 99 and 15, 49, 50, 1008, 1009, 1015 and 1020 are empty.
+  The numbers TAFC answers from its process, terminal or installation
+  and jbcc has nothing for still stop (README, "SYSTEM")
+  (`tests/tafc/system-unknown-keys.b`).
+- ICONV with a D code reads five digits as `YYDDD`, a year and a day of
+  that year: `ICONV('12345', 'D')` is 16416, 10 December 2012; jbcc gave
+  `''` with STATUS() 1. In `YYYYDDD` and `YYDDD` day 000 is the day before
+  the year, and a day past the year's end is no date:
+  `ICONV('2012367', 'D')` is `''` with STATUS() 1, where jbcc gave 16438,
+  and `ICONV('2012000', 'D')` is 16071, where jbcc gave `''`
+  (`tests/tafc/iconv-year-day.b`).
+- A D code with an `I` after its year width and separator (`DI`, `D2I`,
+  `D/I`, `DI/`) converts in OCONV as ICONV with `D` does:
+  `OCONV('1/2/68', 'DI')` is 2 and `OCONV('abc', 'DI')` `''` with
+  STATUS() 1; jbcc gave the value back
+  (`tests/tafc/conversion-date-input-code.b`).
+- ICONV with MX makes a byte of every two, hex digits or not, and leaves
+  STATUS() alone: `ICONV('1G', 'MX')` is a blank. jbcc stopped at the
+  first pair that was not hex, gave `''` with STATUS() 1 when there was
+  none, and set STATUS() 0 otherwise. `MX0C` is `MX`, in OCONV and ICONV;
+  jbcc did not know it (`tests/tafc/conversion-hex-input.b`).
+- ICONV takes the G, L and R codes, which do what they do in OCONV; jbcc
+  warned of an unknown code and gave `''`. A G code sets STATUS() 1 when
+  the text ends before the first group it wants, in OCONV too, where
+  jbcc left STATUS() alone (`tests/tafc/conversion-tests-input.b`).
+- OCONV with an MT code leaves STATUS() alone for text that starts with
+  digits, such as `12abc`, and for a lone sign or point; jbcc set 1
+  (`tests/tafc/conversion-time-status.b`).
+
 - An `ELSE` after a WRITE, CLOSESEQ, OSCLOSE, RECORDLOCKU or an IN without
   FOR, inside a one-line `THEN` arm, belongs to the statement around it, as
   in TAFC PB201214, where these statements take no `ELSE`. jbcc gave it to

@@ -881,7 +881,8 @@ TAFC_OBSERVED = [
     ('iconv-diagnostics/date_8.b', False),
     ('iconv-diagnostics/date_9.b', False),
     ('iconv-diagnostics/date_10.b', False),
-    # jbcc's own result: TAFC adds a byte after A.
+    # A pair that is not hex makes a byte too, as in TAFC
+    # (tests/tafc/conversion-hex-input.b).
     ('iconv-diagnostics/date_11.b', False),
     # A 00 pair is byte 0, as in TAFC.
     ('iconv-diagnostics/date_12.b', False),

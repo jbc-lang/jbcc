@@ -52,10 +52,11 @@ DYNTOXML, XMLTODYN and XMLTOXML.
 
 ## Plan
 
-- [x] 1. `SYSTEM(n)`: the numbers TAFC answers (below).
+- [x] 1. `SYSTEM(n)`: the numbers TAFC answers (below). jbcc changed to
+      answer 0 where TAFC does.
 - [x] 2. OCONV and ICONV: the conversion codes TAFC has a handler for,
-      each run in TAFC and jbcc (below). Open: a probe and a decision for
-      each difference.
+      each run in TAFC and jbcc (below). The plain faults are fixed, each
+      with a recorded probe; the unknown codes are counted, none added.
 - [ ] 3. FMT: the mask characters (`JLibGFORMAT_BBBBB`).
 - [ ] 4. `@(-n)` cursor codes (`ATFUNC`) and the `@` variables
       (`ASSIGNSYS`).
@@ -129,15 +130,16 @@ What the numbers mean is not established here, only what TAFC returned.
 
 ### jbcc against it
 
-jbcc answers 0-3, 7, 11, 12, 14, 17-19, 24-26, 32, 35-41, 43, 47, 91,
-600, 1013, 1017, 1019, 1021, 1025, 1027, 1029, 1036, 1039, 2003, 2021
-and 2090, and refuses any other number with "unsupported SYSTEM key".
+Before this work jbcc answered 0-3, 7, 11, 12, 14, 17-19, 24-26, 32,
+35-41, 43, 47, 91, 600, 1013, 1017, 1019, 1021, 1025, 1027, 1029, 1036,
+1039, 2003, 2021 and 2090, and refused any other number with
+"unsupported SYSTEM key".
 
 Run side by side on the numbers jbcc answers:
 
 | n | TAFC | jbcc | Kind |
 |---|---|---|---|
-| 17 | `''` before any EXECUTE | `0` | to probe |
+| 17 | `''`, after an EXECUTE too | the last command's exit status | open, see below |
 | 18 | `1` | the process id | documented: jbcc's port comes from `JBCPORTNO` |
 | 19 | `''` | the login name | environment: no login in the container |
 | 24 | `1` | `0` | to probe: echo with no terminal |
@@ -148,15 +150,33 @@ Run side by side on the numbers jbcc answers:
 
 The rest agree.
 
+### Done (2026-12-03, `tests/tafc/system-unknown-keys.b`)
+
+Decided by Alexander: answer 0 as TAFC does.
+
+- A number TAFC does not test for, below 1 or not, and text that is not a
+  number, gives 0. The numbers TAFC tests for and answers 0 anyway (5,
+  8-10, 13, 16, 20, 23, 27, 30, 1014, 1022, 1035) need no code of their
+  own.
+- 21 and 101 are the port, as 18 is; 44 is 99; 15, 49, 50, 1008, 1009,
+  1015 and 1020 are `''`.
+- The numbers TAFC answers from its process, terminal or installation
+  are still refused: 4, 6, 52, 100, 1000-1005, 1007, 1010-1012, 1016,
+  1018, 1023, 1024, 1026, 1028, 1030-1034, 1037, 1038, 1040, 1041. 4 and
+  6 gave 19 and 7 in one run and 20 and 4 in the next, so they are not
+  fixed values.
+
 ### Open
 
-- jbcc refuses a number TAFC does not know, and the 70 or so TAFC knows
-  and jbcc does not; TAFC returns 0 for the first kind and never stops.
-  Refusing is jbcc's rule for services it lacks (AGENTS.md), so this is a
-  question for Alexander, not a fault: answer 0 for numbers TAFC does not
-  know, and add the ones with a fixed answer (4 to 6, 8 to 10, 13, 15,
-  16, 20, 21, 23, 27, 30, 44, 49, 50, 101, 1014)?
-- 17, 24 and 1019 need probes of their own before any change.
+- 17 is `''` in TAFC before any EXECUTE and after `EXECUTE 'true'`, where
+  `@SYSTEM.RETURN.CODE` is 0. jbcc gives the last command's exit status
+  for both, which README calls provisional. The scratch probe's failing
+  command did not fail as written, so what `@SYSTEM.RETURN.CODE` holds
+  after a failure is not known. Not changed: T24 reads both after jQL
+  commands, which this probe did not run.
+- 24 and 1019 need probes of their own before any change.
+- TAFC truncates the number: `SYSTEM(2.9)` is the width. jbcc compares the
+  value, so 2.9 is 0 there. Not probed further.
 
 ## 2. OCONV and ICONV
 
@@ -190,26 +210,55 @@ program per code: TAFC itself stops on some.
 MCU, MCT, MCP, MCPN, MCPU, MB, MO, MCC;a;b, MT, MTS, MTH, MTHS, R1,5,
 MD2, MR2, ML2 and an unknown code (`ZZ`).
 
-**Codes jbcc has, with a difference:**
+**Codes jbcc has, with a difference**, as that first probe showed them.
+Its STATUS() columns were wrong for most rows: the program did not set
+STATUS() before each conversion, so a code that leaves it alone showed
+the value the line before had left. The second round set STATUS() to 1
+and then to 0 before each call, and the table below is what held:
 
-| Code | Case | TAFC | jbcc |
-|---|---|---|---|
-| `D` and its forms (D2, D4/, DD, DM, DMA, DY, DQ, DW, DWA, DJ) | ICONV of `12345` | `16416`, STATUS 0 | `''`, STATUS 1 |
-| `DI` | OCONV | converts as ICONV D: `16416` for `12345`, `''` and STATUS 1 for text | returns the value |
-| `DG` | ICONV of anything | `30276`, STATUS 1 | `''`, STATUS 1 |
-| `MX` | OCONV of `65` and of `''` | STATUS 0 | STATUS 1 |
-| `MX` | ICONV of text that is not hex | bytes, STATUS 0 | `''`, STATUS 1 |
-| `MCDX`, `MCXD` | text that is not a number | the digits it read and bytes after them, as `41` and eight more for `4A` | the leading number |
-| `MCNP` | `1.2.3` | `1`, a byte, `3` | `1` and two bytes |
-| `G0.1`, `G1.2` | ICONV | extracts the group, as OCONV does | unknown code |
-| `G0.1` | OCONV | STATUS 0 | STATUS 1 |
-| `L0`, `L3`, `L2,4` | OCONV | STATUS 0 | STATUS 1 |
-| `L0`, `L3`, `L2,4` | ICONV | as OCONV | unknown code |
-| `P(2N)` | `65` | `65`, STATUS 1 | `''` |
+| Code | Case | TAFC | jbcc before | Now |
+|---|---|---|---|---|
+| `D` and its forms | ICONV of five digits | `YYDDD`: `12345` is 16416 | `''`, STATUS 1 | fixed |
+| `D` and its forms | ICONV of seven digits, day past the year's end or 000 | `''` STATUS 1; 000 is the day before the year | a date; `''` for 000 | fixed |
+| `DI`, `D2I`, `D/I`, `DI/` | OCONV | converts as ICONV D | returns the value | fixed |
+| `MX` | ICONV of text that is not hex | a byte from every pair, STATUS left alone | `''`, STATUS 1 | fixed |
+| `MX` | ICONV, STATUS | left alone | set to 0 | fixed |
+| `MX0C` | both | as `MX` | unknown code | fixed |
+| `G` | ICONV | as OCONV | unknown code | fixed |
+| `G` | STATUS | 1 when the text ends before the first group wanted, else left alone | left alone | fixed |
+| `L`, `R` | ICONV | as OCONV | unknown code | fixed |
+| `MT` codes | OCONV of `12abc`, `1.2.3`, a lone sign or point | STATUS left alone | STATUS 1 | fixed |
+| `DG` | ICONV of anything | a number that changes between runs, STATUS 1 | `''`, STATUS 1 | kept: TAFC's value is not a result |
+| `MCDX`, `MCXD` | text that is not a number | the digits it read and then bytes of an earlier message (`Unknown co`) | the leading number | kept: memory TAFC did not set |
+| `MCNP` | `1.2.3` | `1`, a byte, `3` | `1` and two bytes | open |
 
-MCDX's bytes after the digits look like memory TAFC did not set, so that
-row may be TAFC's fault and not something to copy; a probe has to show
-whether they repeat.
+`MX` in OCONV, and `L`, were right already: the STATUS difference the
+first probe showed was carry-over.
+
+How ICONV MX counts a byte that is not a hex digit, worked out from 31
+pairs (`tests/tafc/conversion-hex-input.b`): a digit is its value, `a` to
+`f` are 10 to 15, and any other byte is its code less 55, which is right
+for `A` to `F`; the two are combined as 16 times the first plus the
+second, modulo 256. So `G1` is byte 1, `1G` a blank and `xx` byte 81.
+
+The probes, recorded from TAFC on hpz on 2026-12-03:
+`tests/tafc/iconv-year-day.b`, `conversion-date-input-code.b`,
+`conversion-hex-input.b`, `conversion-tests-input.b`,
+`conversion-time-status.b`.
+
+Seen on the way and left alone:
+
+- `OCONV('..', 'G1.2')` is `''` in TAFC and `.` in jbcc: two empty groups
+  at the end of the text. The rule is not known.
+- A letter after a part code is ignored by TAFC: `OCONV(12345, 'DJI')` is
+  291, as `DJ` gives. jbcc returns the value.
+- `ICONV('1/2/68', 'DEI')` is 32 in TAFC, day first; jbcc reads an `E`
+  only at the end of the code and gives 2.
+- `ICONV('65', '3R')` is `65` with STATUS 0 in TAFC, and `''` with
+  STATUS 1 for text; jbcc gives `''` for both.
+- `P(2N)` was in the first table by mistake: jbcc has no P code in OCONV
+  at all, so it belongs to the unknown codes below. TAFC gives the value
+  when it matches the pattern (`65` for `P(2N)` and `P(0N)`).
 
 **Codes jbcc reports as unknown** (a warning, `''` and STATUS 1) that
 TAFC answers:
@@ -235,16 +284,35 @@ never returned (the probe timed out).
 Not run: the A and F correlatives, `Call`, `Itype`, `FileName` and
 `Transi`/`Transo` (file translation), which need files or dictionaries.
 
+### Use in the corpora
+
+Literal codes in OCONV and ICONV calls, all five releases (about 21,000
+calls with a literal code; codes built at run time are not counted):
+
+| Code | Calls |
+|---|---|
+| `MCXB` with ICONV | 9, all in R19 |
+| `MCBX` with ICONV | 2, both in R19 |
+| T text, `S`, `C`, `MK`, `MP`, `MCAX`, `MCXA`, `MCAB`, `MCABS`, `MCBA`, Roman numerals, `MCA64`, `MCUA`, `W`, `P`, the user exits | none |
+
+For the codes fixed above: `DI` with OCONV 2 to 7 per release and with
+ICONV 1 or 2, `G` with OCONV 7 to 73, `MX` 1 to 3 each way, `DG` with
+OCONV 17 in R19.
+
+What TAFC gave for the seven hex and binary codes on 16 values is in the
+scratch output, not recorded. `MCXB` writes each pair of hex digits as
+eight binary digits, bytes separated by a blank (`4142` gives
+`01000001 01000010`), and `MCBX` the reverse without blanks; both give
+the same in OCONV and ICONV. Text that is not hex gives `''` for `MCXB`
+(`G1`) and a wrong-looking group for an odd count (`414` gives
+`00000100 00010100`); `MCXB` of `''` crashes TAFC.
+
 ### Open
 
-- Each row of the first table needs a probe of its own in `tests/tafc`
-  with more values, then a fix or a note that jbcc keeps its behaviour.
-  ICONV D of a run of digits, `DI`, the STATUS of `MX`, `G` and `L`, and
-  `G` and `L` in ICONV look like plain faults in jbcc.
-- Which of the unknown codes to add is a question of use: count them in
-  the corpora (`just usage-count`) before doing any. T, S, C, MK, MP and
-  the MC hex and binary codes are small; the user exits are many and
-  each is its own function.
+- Add `MCXB` and `MCBX`? They are the only unknown codes the corpora use,
+  11 calls in R19. Alexander's rule is to add none without a count; the
+  count is above and the decision is theirs.
+- `MCNP` of `1.2.3`, and the four cases under "Seen on the way".
 - Read `ConvControlBlock::Compile` for the code texts of the handlers
   that the guesses above did not reach: Dalpha, Dnumeric, DAW, DYMD,
   DSimpleDateFormat, Ln, Lnn, the `MCn` forms, Un2D5, Un30C and Un319.

@@ -1,0 +1,13 @@
+* tafc-emulation: prime
+* ICONV with a D code of five or seven digits: a year and a day of the year.
+VALUES = '2012123 2012366 2012367 2011365 2011366 2012000 2012001 0001001 0000001 1234567 9999365 1968001'
+VALUES := ' 12345 12366 12367 11366 00001 00000 99365 99366 12000 29001 30001 49365 50001'
+VALUES := ' -2012123 2012123A -12345 +12345 12345A A12345 1234 123456 12345678 1234.5'
+N = DCOUNT(VALUES, ' ')
+FOR I = 1 TO N
+    V = FIELD(VALUES, ' ', I)
+    X = ICONV(V, 'D') ; S = STATUS()
+    Y = ICONV(V, 'D2/') ; T = STATUS()
+    Z = ICONV(V, 'DE') ; U = STATUS()
+    CRT V : ' D=[' : X : '] ' : S : ' D2/=[' : Y : '] ' : T : ' DE=[' : Z : '] ' : U
+NEXT I

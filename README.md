@@ -1004,7 +1004,10 @@ ICONV reads dates as TAFC PB201214 does (`tests/tafc/iconv-dates.b`) with
 any `D` mask (`D`, `D4`, `D/`, `D4/E`, `DG`):
 
 - `YYYYMMDD`, as in `ICONV('20121231', 'D')`, which returns `16437`, the
-  number of days since 31 December 1967; `YYYYDDD`, a day of the year;
+  number of days since 31 December 1967; `YYYYDDD` or `YYDDD`, a year and
+  a day of that year, so `2012123` is 2 May 2012 and `12345` 10 December
+  2012; day `000` is the day before the year, and a day past the year's
+  end is no date (`tests/tafc/iconv-year-day.b`);
 - a day, a month name or its first three letters and a year, in either
   order and with or without spaces: `31 JAN 2020`, `JAN 31 2020`,
   `31JAN20`;
@@ -1025,7 +1028,12 @@ or PM suffix and return seconds since midnight; as in TAFC, the parts may
 overflow (`25:00` is 90000) and `12 AM` stays 12. An unknown mask warns,
 as TAFC prints `Unknown conversion code.`, returns an empty string and
 sets `STATUS()` to 1; so does an unknown OCONV mask. An empty mask returns
-the value. ICONV also takes the MC codes, as OCONV does.
+the value. ICONV also takes the MC codes, as OCONV does, and the G, L and
+R codes, which do in ICONV what they do in OCONV
+(`tests/tafc/conversion-tests-input.b`). A D code with an `I` after its
+year width and separator, such as `DI`, `D2I` or `D/I`, converts in OCONV
+as ICONV with `D` does, so `OCONV('1/2/68', 'DI')` is `2`
+(`tests/tafc/conversion-date-input-code.b`).
 
 `STATUS()` after a conversion follows TAFC PB201214
 (`tests/tafc/conversion-*.b`):
@@ -1035,7 +1043,11 @@ the value. ICONV also takes the MC codes, as OCONV does.
   the same way but leaves `STATUS()` alone on success;
 - OCONV with an MD, MR or ML mask, or an FMT mask, sets 0; with a date or
   time mask it sets 1 for `''` or text and otherwise leaves `STATUS()`
-  alone, as do MC, MX, G and L codes;
+  alone; text that starts with a number is not text here, nor is a lone
+  sign or point (`tests/tafc/conversion-time-status.b`);
+- MC, MX and L codes leave `STATUS()` alone, in ICONV too; a G code sets 1
+  when the text ends before the first group it wants and otherwise leaves
+  it alone;
 - an unknown mask sets 1.
 
 Codes separated by value marks run left to right, so
@@ -1400,10 +1412,12 @@ diagnostic. [FMT](https://jbc-lang.org/pages/fmt.html).
 upper-case hexadecimal digits, so `FMT('ABCDEF', 'MX')` returns
 `414243444546` and `FMT(@FM, 'MX')` returns `FE`. `ICONV(hex, 'MX')`
 turns pairs of hexadecimal digits back into bytes, as in
-`ICONV('4020412042', 'MX')`, which returns `@ A B`. As in TAFC, decoding
-stops at the first pair that is not hexadecimal and ignores an odd last
-digit, so `ICONV('414', 'MX')` is `A`; a `00` pair is byte 0. jbcc works
-on bytes, so a
+`ICONV('4020412042', 'MX')`, which returns `@ A B`. As in TAFC, an odd
+last digit is ignored, so `ICONV('414', 'MX')` is `A`, and a `00` pair is
+byte 0. Nothing is checked: every pair makes a byte, a byte that is not a
+hex digit counting as its code less 55, so `ICONV('1G', 'MX')` is a
+blank, and `STATUS()` is left alone. `MX0C` is `MX`
+(`tests/tafc/conversion-hex-input.b`). jbcc works on bytes, so a
 character outside ASCII shows as the bytes of the source encoding.
 
 `FMT` and `OCONV` accept the `MC` conversions of the guide's `OCONV`
@@ -2469,8 +2483,15 @@ probes in `tests/tafc/` record its output.
   reads, `SYSTEM(11)` is the default select list's count, `SYSTEM(1019)`
   the host, and `SYSTEM(1021)` a TAFC-style release string that names jbcc
   and contains `TEMENOS`, so T24's `SYSTEM(1021)[1,4] = 'TAFJ'` test takes
-  the TAFC path; 25, 32, 43, 47, 91, 600, 1025, 2003 and 2021 are 0 and
-  1027, 1029, 1039 and 2090 are empty, as in TAFC PB201214.
+  the TAFC path; 1027, 1029, 1039 and 2090 are empty, as in TAFC PB201214.
+  `SYSTEM(21)` and `SYSTEM(101)` are the port, as `SYSTEM(18)` is,
+  `SYSTEM(44)` is 99, and 15, 49, 50, 1008, 1009, 1015 and 1020 are empty.
+  Any other number, and a value that is not a number, gives 0 and never
+  an error, as in TAFC (`tests/tafc/system-unknown-keys.b`), except the
+  numbers TAFC answers from its own process, terminal or installation and
+  jbcc has nothing for, which stop with "unsupported SYSTEM key": 4, 6, 52,
+  100, 1000 to 1005, 1007, 1010 to 1012, 1016, 1018, 1023, 1024, 1026,
+  1028, 1030 to 1034, 1037, 1038, 1040 and 1041.
   `ASSIGN value TO SYSTEM(n)` keeps the value for `SYSTEM(n)` to return,
   as TAFC does (`tests/tafc/system-keys-t24.b`).
 
