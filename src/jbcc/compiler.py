@@ -3595,6 +3595,7 @@ class Compiler:
 
     def file_error_and_lock_arms(self, opening, call, setting):
         before = self.assigned.copy()
+        switch = len(self.body)
         self.emit(f"switch ({call}) {{")
         self.emit("case 0: break;")
         self.emit("default: {")
@@ -3617,6 +3618,12 @@ class Compiler:
             self.emit("    break;")
             self.emit("}")
             self.assigned = before
+        elif opening.word == 'FILELOCK':
+            # Without LOCKED it waits for another process (the runtime
+            # clears the flag).
+            self.body[switch] = (
+                f"jbc_lock_waits = 1; {self.body[switch].lstrip()}"
+            )
         self.emit("}")
 
     def file_error_arm(self, opening, call, setting):
@@ -4232,6 +4239,18 @@ class Compiler:
                 self.emit("} else {")
                 self.depth += 1
             elif not sequential_open:
+                # Without LOCKED the statement waits for another process.
+                # The call was emitted before the arms were seen, so the
+                # flag goes around it now, on its line: the jump sites
+                # count the lines of the body.
+                declaration = f"int {status} = "
+                for at in range(len(self.body) - 1, -1, -1):
+                    if self.body[at].lstrip().startswith(declaration):
+                        self.body[at] = (
+                            f"jbc_lock_waits = 1; {self.body[at].lstrip()} "
+                            "jbc_lock_waits = 0;"
+                        )
+                        break
                 self.emit(
                     f'if ({status} == JBC_LOCKED) jbc_numeric_error({self.location(opening)}, '
                     f'"{opening.word} cannot wait for a simulated foreign lock");'

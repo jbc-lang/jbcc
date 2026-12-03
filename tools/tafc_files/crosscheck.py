@@ -6,7 +6,11 @@ The files must come out the same bytes, and each runtime must list the
 other's file as the scenario's recorded listing. Then both run the
 CREATE-FILE, CLEAR-FILE and DELETE-FILE commands of
 tests/hashed/create.commands, and tests/hashed/ud.b on a UD file: they
-must print the same and leave the same files (container.sh).
+must print the same and leave the same files. Last come the locks: a
+TAFC process and a jbcc process meet on one file, one holding a lock and
+the other asking for it, and two of each work on one file at the same
+time; and the statuses of damaged files, the STATUS statement and a file
+deleted under an open descriptor (container.sh).
 
 Runs on Linux with Docker and the tafc-106034 image, so on hpz
 (../cloud-audit/hpz/jbcc.md): the jbcc program is linked statically and
@@ -48,7 +52,18 @@ def main():
     with tempfile.TemporaryDirectory(prefix='jbcc-tafc-files-') as directory:
         work = Path(directory)
         os.chmod(work, 0o755)
-        for program in ('ops', 'create', 'ud'):
+        for program in (
+            'ops',
+            'create',
+            'ud',
+            'hold',
+            'locked',
+            'wait',
+            'busy',
+            'failures',
+            'status',
+            'deleted',
+        ):
             subprocess.run(
                 [
                     ROOT / 'jbcc',
@@ -62,6 +77,8 @@ def main():
             )
             shutil.copy(HASHED / (program + '.b'), work)
         shutil.copy(HASHED / 'create.commands', work)
+        for expected in HASHED.glob('locked.*.stdout'):
+            shutil.copy(expected, work)
         for name in ('container.sh', 'faketime.c'):
             shutil.copy(HERE / name, work / name)
         (work / 'out').mkdir()

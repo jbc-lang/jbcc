@@ -378,6 +378,9 @@ int jbc_readlist_from(const char *name, jbc_variable *out, jbc_variable *setting
 void jbc_deletelist(const char *name, const char *file, int line, int column);
 int jbc_clear_file(const char *handle, jbc_variable *setting);
 int jbc_filelock(const char *handle, jbc_variable *setting);
+/* Set for a statement without a LOCKED clause: it waits for a lock that
+   another process holds. */
+extern int jbc_lock_waits;
 int jbc_fileunlock(const char *handle);
 int jbc_delete_record(const char *handle, const char *key, jbc_variable *setting);
 const char *jbc_trans(const char *filename, const char *keys, const char *field,

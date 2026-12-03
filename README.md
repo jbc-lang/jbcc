@@ -821,7 +821,7 @@ Their record counts require a query backend.
 [SYSTEM functions](https://jbc-lang.org/pages/system_functions.html).
 
 `SYSTEM(1036)` counts contention when an update read or RECORDLOCKU tries to lock a
-simulated foreign-locked record. `ASSIGN 0 TO SYSTEM(1036)` resets that
+record that another process holds, or a simulated foreign-locked record. `ASSIGN 0 TO SYSTEM(1036)` resets that
 process-wide count, following T24 usage. Assignments for other keys
 produce a source-located diagnostic, including the journaling request
 at key 1039 and the T24 request at key 2021.
@@ -2763,8 +2763,8 @@ because jbcc's file backend has no secondary-index metadata.
 UD directory, and the record statements read and write it in TAFC
 PB201214's format: READ, READU,
 READL, READV, MATREAD, WRITE, WRITEU, WRITEV, MATWRITE, DELETE, CLEARFILE,
-SELECT, SSELECT, TRANS and XLATE. A file is interchangeable between jbcc
-and TAFC when the two do not have it open at the same time. The guide
+SELECT, SSELECT, TRANS and XLATE. jbcc and TAFC can work on a file at
+the same time: jbcc takes the locks TAFC takes. The guide
 describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
 [JR](https://jbc-lang.org/pages/jr_file_format.html); J3 and JP are in
 `../jbc-internals/J3-JP-FORMAT.md`).
@@ -2795,17 +2795,33 @@ describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
   directory with all it holds. The runtime runs the three commands
   itself, also through PERFORM and CHAIN.
 - Every statement reads its group from the file and writes it back, so
-  nothing is held between statements. Locks are kept inside the process
-  only: READU and FILELOCK do not stop another process, jbcc or TAFC.
+  nothing is held between statements, and locks what it works on as TAFC
+  does, so processes of jbcc and of TAFC can read and write one file
+  together.
+- READU, READL, READVU, MATREADU, RECORDLOCKU and FILELOCK hold between
+  processes. When another process has the record or the file, a
+  statement with a LOCKED clause takes that clause and one without waits.
+  RECORDLOCKED gives -1, -2 or -3 for another process's READL, READU or
+  FILELOCK, and 3 for the process's own FILELOCK. WRITE does not ask for
+  the record's lock, as in TAFC. A UD file has no locks between
+  processes. `STATUS()` in a LOCKED arm is -2, where TAFC gives the port
+  of the holder.
 - SELECT takes the keys the file holds at that moment, in the order of
   TAFC's SELECT. SSELECT sorts them.
 - A file that cannot be written (its permissions) gives WRITE, DELETE and
-  CLEARFILE status 24576. A damaged group gives every statement status
-  2007, TAFC's code for it. Both go to ON ERROR or ELSE, with the status
-  in SETTING and `STATUS()`.
-- `STATUS info FROM F` gives the file size in attribute 6, the absolute
-  path in 20 and the type (`J4`, `JR`, `J3`, `JP` or `UD`) in 21. TAFC
-  fills more attributes.
+  CLEARFILE 24576 in SETTING and 13 in `STATUS()`. A damaged file gives
+  every statement 32768 in SETTING, and in `STATUS()` 2007 for a damaged
+  group or 22 for a file that ends too early. Both go to ON ERROR, as in
+  TAFC.
+- `STATUS info FROM F` gives TAFC's 30 attributes and an empty one: the
+  mode in 5, the size in 6, the links, owner, group, inode and device in
+  7 to 11, the times of access, change and status change in 13 to 18,
+  the path the file was found by in 20 and 27 (`./name` in the working
+  directory), the type (`J4`, `JR`, `J3`, `JP` or `UD`) in 21, the modulo
+  in 22, the frame size in units of 4096 in 23 and the owner's name in
+  30. SETTING is left as it was.
+- A file that DELETE-FILE removes while the program has it open can
+  still be read and written through its descriptor.
 - The environment variable `JBCC_FILE_TIME`, seconds since 1970, replaces
   the clock in the times a write records, which makes files reproducible.
 - Not implemented: encrypted files, secondary indexes, the JR
@@ -2820,8 +2836,10 @@ are TAFC's bytes. `just tafc-files` runs the same scenarios against TAFC
 itself in Docker: TAFC and jbcc apply the operations each alone and in
 turn on one file, and the files must come out the same bytes; then both
 run the commands of `tests/hashed/create.commands` and the UD program
-`tests/hashed/ud.b` (`tools/tafc_files/crosscheck.py`; 0 of 109 failed on
-2026-12-03).
+`tests/hashed/ud.b`; then a TAFC process and a jbcc process meet on one
+file, one holding a lock and the other asking for it, and two of each
+work on one file together (`tools/tafc_files/crosscheck.py`; 0 of 142
+failed on 2026-12-03).
 
 ## In-memory file tests
 

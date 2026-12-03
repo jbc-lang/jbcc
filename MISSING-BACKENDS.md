@@ -38,7 +38,7 @@ run.
 |---|---|---|
 | Other jBASE commands (`LIST`, `COPY`, `jstat`) | Only `CREATE-FILE`, `CLEAR-FILE` and `DELETE-FILE` are built in | `EXECUTE` finds no such program |
 | The MD | File names that are not paths; Q pointers outside the file's own dictionary | `OPEN` takes ELSE |
-| Locks between processes | Record and file locks that other processes see | none: locks hold inside the process only |
+| Ports | `STATUS()` and `SYSTEM(43)` as the port of the process that holds a lock | none: `STATUS()` is -2 in a LOCKED arm |
 | Encrypted files, the JR secure-update log | | not detected |
 | `INDICES(file, ...)` | Secondary indexes | `INDICES requires a secondary-index backend` |
 | `ITYPE(descriptor)` | Compiled dictionary I-types | `ITYPE requires a compiled dictionary backend` |

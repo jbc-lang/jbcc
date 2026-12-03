@@ -49,7 +49,19 @@ def programs(tmp_path_factory, precompiled_runtime):
     work = tmp_path_factory.mktemp('hashed')
     return {
         name: build(HASHED / (name + '.b'), work / name, precompiled_runtime)
-        for name in ('ops', 'statements', 'failures', 'create', 'ud')
+        for name in (
+            'ops',
+            'statements',
+            'failures',
+            'create',
+            'ud',
+            'hold',
+            'locked',
+            'wait',
+            'busy',
+            'status',
+            'deleted',
+        )
     }
 
 
@@ -168,7 +180,7 @@ def test_file_that_cannot_be_written(programs, tmp_path, kind):
         [programs['failures'], path], capture_output=True, text=True, env=ENV
     )
     assert (run.returncode, run.stderr) == (0, '')
-    assert run.stdout == 'write error 24576 24576\nno record 128\nselect 0\n'
+    assert run.stdout == 'write error 24576 13\nno record 128\nselect 0\n'
 
 
 @pytest.mark.parametrize('kind', MODELS)
@@ -183,8 +195,36 @@ def test_damaged_file(programs, tmp_path, kind):
     )
     assert (run.returncode, run.stderr) == (0, '')
     assert run.stdout == (
-        'write error 2007 2007\nread error 2007 2007\nselect 2007\n'
+        'write error 32768 22\nread error 32768 22\nselect 32768\n'
     )
+
+
+@pytest.mark.parametrize('kind', MODELS)
+def test_file_with_a_damaged_group(programs, tmp_path, kind):
+    path = tmp_path / 'DAMAGED'
+    create(kind, path)
+    replay(kind, ['W 1 65 10', 'W 2 65 10'], path)
+    data = path.read_bytes()
+    at = data.index(b'1\xff' + b'A' * 10)
+    path.write_bytes(data[: at + 1] + b'A' + data[at + 2 :])
+    run = subprocess.run(
+        [programs['failures'], path], capture_output=True, text=True, env=ENV
+    )
+    assert (run.returncode, run.stderr) == (0, '')
+    assert run.stdout == (
+        'write error 32768 2007\nread error 32768 2007\nselect 32768\n'
+    )
+
+
+def test_short_jr_file_is_not_opened(programs, tmp_path):
+    path = tmp_path / 'SHORT'
+    create('jr', path)
+    with open(path, 'r+b') as f:
+        f.truncate(4000)
+    run = subprocess.run(
+        [programs['failures'], path], capture_output=True, text=True, env=ENV
+    )
+    assert (run.returncode, run.stdout) == (0, 'no file\n')
 
 
 def test_other_files_are_not_opened(programs, tmp_path):
@@ -307,3 +347,196 @@ def test_created_file_takes_records(compiler, type):
         f'[ 417 ] File STOCK created , type = {type}\n'
         'nuts\nempty dictionary\n'
     )
+
+
+# Locks between processes. What TAFC PB201214 gives in these cases was
+# observed on 2026-12-03; `just tafc-files` runs them with a TAFC process
+# on one side and a jbcc process on the other.
+
+LOCKED = {
+    mode: (HASHED / f'locked.{mode}.stdout').read_text() for mode in 'ULF'
+}
+HOLDING = {'U': 'holding 2 0\n', 'L': 'holding 1 0\n', 'F': 'holding 3 3\n'}
+
+
+def hold(programs, mode, path):
+    holder = subprocess.Popen(
+        [programs['hold'], mode, path],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=ENV,
+    )
+    assert holder.stdout.readline() == HOLDING[mode]
+    return holder
+
+
+def let_go(holder):
+    # A process that waited can have the record or the file by now.
+    out, _ = holder.communicate('\n', timeout=30)
+    assert out in ('released 0\n', 'released -2\n', 'released -3\n')
+    assert holder.returncode == 0
+
+
+@pytest.mark.parametrize('kind', MODELS)
+@pytest.mark.parametrize('mode', LOCKED)
+def test_lock_of_another_process(programs, tmp_path, kind, mode):
+    path = tmp_path / 'SHARED'
+    create(kind, path)
+    holder = hold(programs, mode, path)
+    try:
+        run = subprocess.run(
+            [programs['locked'], path],
+            capture_output=True,
+            text=True,
+            env=ENV,
+            timeout=30,
+        )
+    finally:
+        let_go(holder)
+    assert (run.returncode, run.stderr) == (0, '')
+    assert run.stdout == LOCKED[mode]
+
+
+@pytest.mark.parametrize('kind', MODELS)
+@pytest.mark.parametrize('held,wanted', ['UU', 'LU', 'FU', 'UF', 'FF', 'FW'])
+def test_statement_waits_for_another_process(
+    programs, tmp_path, kind, held, wanted
+):
+    path = tmp_path / 'SHARED'
+    create(kind, path)
+    # FILELOCK holds up a write to a group that has a frame. The first
+    # write to an empty JR file locks nothing in FILELOCK's range.
+    replay(kind, ['W k1 65 10'], path)
+    holder = hold(programs, held, path)
+    waiter = subprocess.Popen(
+        [programs['wait'], wanted, path],
+        stdout=subprocess.PIPE,
+        text=True,
+        env=ENV,
+    )
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            waiter.wait(timeout=0.5)
+    finally:
+        let_go(holder)
+    out, _ = waiter.communicate(timeout=30)
+    assert waiter.returncode == 0
+    assert out == (
+        'waiting\ndone ' + {'U': '2', 'F': '3', 'W': '0'}[wanted] + '\n'
+    )
+
+
+def test_write_does_not_wait_for_a_record_lock(programs, tmp_path):
+    path = tmp_path / 'SHARED'
+    create('j4', path)
+    holder = hold(programs, 'U', path)
+    try:
+        run = subprocess.run(
+            [programs['wait'], 'W', path],
+            capture_output=True,
+            text=True,
+            env=ENV,
+            timeout=30,
+        )
+    finally:
+        let_go(holder)
+    assert run.stdout == 'waiting\ndone -2\n'
+
+
+@pytest.mark.parametrize('kind', MODELS)
+@pytest.mark.parametrize('params', ['small', 'large'])
+def test_processes_share_a_file(programs, tmp_path, kind, params):
+    """Four processes write, delete and read their own keys of one file."""
+    path = tmp_path / 'BUSY'
+    sizes = {'j4': '3', 'jr': '-', 'j3': '3,4', 'jp': '3'}
+    create(kind, path, sizes[kind] if params == 'small' else '-')
+    count = 150
+    names = ['a', 'b', 'c', 'd']
+    running = [
+        subprocess.Popen(
+            [programs['busy'], path, name, str(count)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=ENV,
+        )
+        for name in names
+    ]
+    for name, process in zip(names, running):
+        out, err = process.communicate(timeout=300)
+        assert (process.returncode, out, err) == (0, f'finished {name}\n', '')
+    expected = {}
+    for name in names:
+        for i in range(1, count + 1):
+            expected[f'{name}-{i}'.encode()] = name.encode() * (
+                20 + i * 37 % 3000
+            )
+        for i in range(5, count + 1, 5):
+            del expected[f'{name}-{i - 3}'.encode()]
+    file = MODELS[kind].open(str(path))
+    assert dict(file.records()) == expected
+    file.close()
+    run = subprocess.run(
+        [programs['busy'], path, 'CHECK', str(count)],
+        capture_output=True,
+        text=True,
+        env=ENV,
+    )
+    assert (
+        run.stdout
+        == f'checked {len(expected)} selected {len(expected)} bad 0\n'
+    )
+
+
+def test_status_of_a_file(programs, tmp_path):
+    for kind, params in (('j4', '7,2'), ('jr', '-'), ('j3', '5'), ('jp', '5')):
+        create(kind, tmp_path / kind.upper(), params)
+    (tmp_path / 'UD').mkdir()
+    run = subprocess.run(
+        [programs['status']],
+        capture_output=True,
+        text=True,
+        env=ENV,
+        cwd=tmp_path,
+    )
+    assert (run.returncode, run.stderr) == (0, '')
+    lines = run.stdout.splitlines()
+    shown = dict(line.split(' ', 1) for line in lines)
+    modulo = {
+        'J4': '7|2',
+        'JR': '3,7,19 31|1',
+        'J3': '5|0',
+        'JP': '5|1',
+        'UD': '0|0',
+    }
+    for name, numbers in modulo.items():
+        mode = '%o' % (tmp_path / name).stat().st_mode
+        assert (
+            shown[name] == f'31|{mode}|./{name}|{name}|{numbers}|./{name}|unset'
+        )
+    stat = (tmp_path / 'J4').stat()
+    assert shown['numbers'] == (
+        f'0|0|0|0|{stat.st_size}|{stat.st_nlink}|{stat.st_uid}|{stat.st_gid}'
+        f'|{stat.st_ino}|{stat.st_dev}|0|0|0|0|0|0|0'
+    )
+    assert shown['empty'] == '[]'
+
+
+@pytest.mark.parametrize('kind', MODELS)
+def test_deleted_file_stays_open(programs, tmp_path, kind):
+    create(kind, tmp_path / 'GONE')
+    create(kind, tmp_path / 'GONE]D')
+    run = subprocess.run(
+        [programs['deleted']],
+        capture_output=True,
+        text=True,
+        env=ENV,
+        cwd=tmp_path,
+    )
+    assert (run.returncode, run.stderr) == (0, '')
+    assert run.stdout == (
+        'before one\nopenpath 1\nsystem 0\nafter one\nwritten two\nkeys 2\n'
+        'opens again 0\nopenpath missing 128 2\n'
+    )
+    assert not (tmp_path / 'GONE').exists()

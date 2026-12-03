@@ -54,9 +54,11 @@ UD, CLEAR-FILE, DELETE-FILE and Q pointers (decisions 13 to 18).
 5. **Name lookup.** `OPEN name` tries the name as a path, then each
    directory of `JEDIFILEPATH`, for a name without a slash. `OPEN 'DICT',
    name` is the file `name]D`. The file is registered under its absolute
-   path (the working directory joined with the name; symbolic links are
-   not resolved), so two OPENs of one path share a descriptor and its
-   locks. TAFC's own lookup rules were not studied: `JEDIFILENAME_MD`,
+   path (the working directory joined with the name). A file that is
+   open already is found by its device and inode, however the path is
+   written, so every OPEN of one file shares a descriptor and its locks,
+   and the file is opened once: closing a second descriptor would give
+   up the process's locks (decision 19). TAFC's own lookup rules were not studied: `JEDIFILENAME_MD`,
    `JEDIFILENAME_SYSTEM`, Q-pointers and F-pointers in the MD are not
    followed.
 
@@ -79,10 +81,13 @@ UD, CLEAR-FILE, DELETE-FILE and Q pointers (decisions 13 to 18).
 8. **Errors are a status, not a stop.** The first failed read or write
    of a statement sets `error`; later reads give zeroes and later writes
    are dropped, so a damaged file is not damaged further. The statement
-   returns 2007 (TAFC's code for a damaged group), 24576 for a file that
-   cannot be written or 32768 for a failed write. All three go to ON
-   ERROR or ELSE with the status in SETTING and `STATUS()`. What TAFC
-   reports to a program for these cases was not probed.
+   goes to ON ERROR as in TAFC (observed 2026-12-03): SETTING is 32768
+   and `STATUS()` the driver's status, which is 2007 for a damaged
+   group, 22 for a file that ends before a frame does or a key that is
+   too long, and the system's error number for a deadlock. A file that
+   cannot be written gives WRITE, DELETE and CLEARFILE 24576 in SETTING
+   and 13 in `STATUS()`. A JR file shorter than its header frame does
+   not open.
 
 9. **Limits against damage.** Pointer frames nested more than 64 deep,
    a pointer index outside its frame and a JR group that still does not
@@ -132,8 +137,9 @@ UD, CLEAR-FILE, DELETE-FILE and Q pointers (decisions 13 to 18).
     12): the runtime runs them. CLEAR-FILE clears what OPEN of the name
     would open, in-memory files included. DELETE-FILE works on disk
     files only. A file the program still has open when it is deleted
-    stays a valid descriptor: it reads as an empty in-memory file that
-    no name opens.
+    stays a valid descriptor, which reads and writes the file that is
+    gone, as in TAFC; no name opens it. For a UD file, whose records
+    went with the directory, the descriptor is an empty in-memory file.
 
 17. **DELETE-FILE removes a UD directory with everything in it**, as
     TAFC does, also a directory that CREATE-FILE did not make
@@ -149,9 +155,34 @@ UD, CLEAR-FILE, DELETE-FILE and Q pointers (decisions 13 to 18).
     pointers elsewhere are not found. Clearing a dictionary puts its `Q`
     record back, as TAFC does for CLEARFILE and CLEAR-FILE.
 
+19. **TAFC's locks, byte for byte.** A lock is a POSIX `fcntl` lock of
+    one byte of the data file; the offset names what is locked. jbcc
+    takes the same bytes in the same order, so its processes and TAFC's
+    keep each other out. The section "Locks" below has the protocol.
+    Three things follow from POSIX locks: they hold between processes
+    and not inside one (the process's own table of record locks stays,
+    for RECORDLOCKED and for `--memory-lock`); a file opened without
+    write permission takes read locks where write locks are asked for;
+    and all of a process's locks on a file go when it closes any
+    descriptor of it, so jbcc opens a file once (decision 5).
+
+20. **A statement without LOCKED waits.** READU, READL, READVU,
+    MATREADU, RECORDLOCKU and FILELOCK first ask without waiting. With a
+    LOCKED clause they take it; without one they ask again and wait, as
+    TAFC does. The generated C tells the runtime which by setting
+    `jbc_lock_waits` on the line of the call. Output is flushed before
+    the wait.
+
+21. **CLEARFILE of a JR file locks one group at a time.** TAFC locks
+    the frames from the table down as it clears, and leaves some of
+    them locked until the process ends. jbcc scans as SELECT does, then
+    clears each data frame under the lock that a WRITE to that group
+    would hold, if the frame still is the group the scan saw. The bytes
+    left are TAFC's.
+
 ## Checked against TAFC
 
-Run on 2026-12-03 in the `tafc-106034` image on hpz: 0 of 109 failed.
+Run on 2026-12-03 in the `tafc-106034` image on hpz: 0 of 142 failed.
 
 - 107 scenarios (24 J4, 35 JR, 24 J3, 24 JP) of writes, deletes and
   CLEARFILE, with the hash methods, separations, secondary sizes, JR
@@ -167,6 +198,20 @@ Run on 2026-12-03 in the `tafc-106034` image on hpz: 0 of 109 failed.
   byte for byte.
 - The record statements on a UD file (`tests/hashed/ud.b`): the same
   output and the same 17 files.
+- Locks, for each of J4, JR, J3 and JP and for each pair of holder and
+  other process (TAFC and TAFC, TAFC and jbcc, jbcc and TAFC, jbcc and
+  jbcc): one process holds a record with READU or READL, or the file
+  with FILELOCK. The other gets the LOCKED arms and RECORDLOCKED values
+  of `tests/hashed/locked.*.stdout` (`locked.b`), and its READU,
+  FILELOCK or WRITE without LOCKED waits until the holder lets go
+  (`wait.b`).
+- Two TAFC processes and two jbcc processes write, delete, read and
+  select one file at the same time, 150 rounds each (`busy.b`), on a
+  small and a larger file of each type. Both runtimes then find every
+  record as it has to be.
+- WRITE and READ of a file cut short and of a group with a damaged key
+  (`failures.b`), the STATUS statement (`status.b`), and DELETE-FILE
+  under an open descriptor with OPENPATH (`deleted.b`): the same output.
 
 Offline, `tests/test_hashed_files.py` repeats the scenarios against the
 models and the recorded listings, and the two programs against TAFC's
@@ -267,11 +312,88 @@ recorded output and file checksums (`create.tafc.stdout`,
 - Any directory opens as a UD file. STATUS gives `UD` in attribute 21.
 - READ of a missing record sets SETTING to 128 and leaves `STATUS()` 0.
 
+## Locks
+
+Seen with a logger of TAFC's `fcntl` calls (an `LD_PRELOAD` library) on
+2026-12-03, and in the disassembly of `JRunFileIOLockHash` and
+`HASHRLock`. Every lock is one byte of the data file unless said
+otherwise. `R` is a read lock and `W` a write lock.
+
+**Records.** READU (`W`) and READL (`R`) lock the byte
+`JRunFileIOLockHash(key)`, without waiting: an FNV hash of the key
+(start 0x14a24a5, `h = (c xor h) * 0x1000193` on 32 bits) with the top
+bit cleared. A value that is a multiple of 512, or 512 or less, is
+replaced by `((length + value) and 0x7ffffffe) or 1` until it is
+neither. So a record's byte is never a multiple of 512, which every
+group and frame byte is. The byte is unlocked by RELEASE, and by WRITE
+and DELETE of the key (not by WRITEU). WRITE and DELETE do not ask for
+it: a record that another process holds can be written. The hashed
+types share the rule. A UD file has no record locks.
+
+**FILELOCK** locks the range from 0x1ff, 0x7ffffe00 bytes long, for
+writing. That holds every record byte and every group and frame byte of
+the first 2 GB, so FILELOCK waits for, or gives way to, any process that
+holds a record or is at work in the file, and holds them all up until
+FILEUNLOCK. The header bytes below 0x1ff are outside it: the first write
+to an empty JR file goes on. For a UD file TAFC locks the same range of
+a file `/tmp/jbase/jlock_<inode>_<device>`; jbcc does not.
+
+**RECORDLOCKED** gives 3 for the process's own FILELOCK, 2 and 1 for its
+own READU and READL, and for another process -3 when byte 0x1ff is
+locked, -2 for a write lock of the record's byte and -1 for a read lock.
+
+**J4.** An operation locks its group at the offset of the group's first
+frame, `R` for READ and SELECT and `W` for the others, and waits for it.
+SELECT and CLEARFILE lock one group after another. Taking a frame from
+the free list, or giving one, locks byte 0x30 for writing, inside the
+group's lock.
+
+**J3 and JP.** The group is locked at its base frame in the same way.
+The free list is locked at its two header fields, head then count (0x28
+and 0x2c in J3, 0x2c and 0x34 in JP), and a frame added at the end of
+the file under byte 2 as well. The frames of a body out of the group are
+allocated and written before the group is locked, and the old body is
+released after the group's lock is given up.
+
+**JR** (`HASHRLock`). A lock has an address in the file: a header field
+or table slot, a frame, or a pointer in a pointer frame. The byte is the
+address divided by 8 for the header and multiplied by 64 for the rest.
+The free list is locked at 0x2c and 0x34, and a frame added at the end
+under 0x10 as well. Finding a group (`HASHRFindRecord`) leaves one lock
+for the operation, `R` for READ and `W` for the others, except that a
+frame is always locked for writing:
+
+- Table slots that refer to child slots are read without a lock.
+- A slot that can still split into child slots, or an empty slot, is
+  locked itself. Its frame is locked only while it is read.
+- A frame in a slot of the last table level is locked, and not the slot.
+- In a pointer frame the pointer's address is locked before the frame's
+  lock is given up, and then the child frame is locked. A child that is
+  a data frame is unlocked at once: the pointer's lock holds the group.
+  A child that is a pointer frame keeps its lock, the pointer's lock
+  goes, and the walk continues.
+- An empty pointer leaves the pointer frame locked, and the new frame is
+  allocated under that lock.
+
+A split into child slots locks the first child slot while the slots are
+written. A delete that gives a frame back locks the parent frame while
+its pointer is cleared. SELECT locks each slot and each frame for
+reading, alone, while it reads it.
+
+The parent frame's lock in that delete is asked for while a pointer of
+that frame is held, and a walk asks for the two the other way round. The
+system reports the deadlock to one of the processes, whose statement
+fails; TAFC has the same order.
+
 ## Differences from TAFC
 
 | Area | TAFC PB201214 | jbcc |
 |---|---|---|
-| Locks | record and file locks that every process sees (`JRunFileIOLock*`) | inside the process only; two processes must not write one file at the same time |
+| `STATUS()` and `SYSTEM(43)` in a LOCKED arm | the port of the process that holds the lock, in `STATUS()` after READVU, MATREADU and FILELOCK and in `SYSTEM(43)` | -2 in `STATUS()`; no ports |
+| FILELOCK of a UD file | a lock file in `/tmp/jbase` | inside the process only |
+| CLEARFILE of a JR file | locks frames from the table down and keeps some locked | one group at a time (decision 21) |
+| READU of a file without write permission | not probed | a read lock, which other readers share |
+| A deadlock between processes | not probed | the statement goes to ON ERROR with the system's error number in `STATUS()` |
 | File types | others than J4, JR, J3, JP and UD (J2, JD, remote and SQL drivers) | OPEN takes ELSE, and CREATE-FILE gives `JEDI_FILEOP_ILLEGAL_CMD` as TAFC does for a type it does not know |
 | J3 and JP body of one frame | a next pointer or unused bytes from memory never set (decision 14) | zeroes |
 | J3 frame size | a separation of 65536 and probably more | CREATE-FILE stops at 65536; a file with a frame above 64 MB is not opened |
@@ -289,33 +411,29 @@ recorded output and file checksums (`create.tafc.stdout`,
 | SELECT | scans as READNEXT goes | snapshot at SELECT (decision 7) |
 | File name lookup | MD, Q-pointers anywhere, `JEDIFILENAME_*` | path and `JEDIFILEPATH`, and the Q pointer in the dictionary of the same name (decisions 5 and 18) |
 | Clearing a dictionary | puts back its own record when that is `Q`, and not when it is `q`; `Q^^target` was not tried. Records of other names go, whatever they hold | puts back the record only when it is exactly `Q` |
-| DELETE-FILE of an open file | not probed | decision 16 |
+| DELETE-FILE of an open UD file | not probed | decision 16 |
 | DELETE-FILE and JEDIFILEPATH | not probed | each section is looked up by itself, so they can come from different directories |
 | Multiple data sections | `CREATE-FILE A,B` makes `A]MB` | not supported: `A,B` is taken as a file name |
 | CREATE-FILE options | `(S` and other option letters, `NETWORK`, `FRAMESIZE=` | not supported: a word without `=` is read as a size, and `FRAMESIZE=` is ignored |
 | CREATE-FILE with descending `INTMODS` | also prints a `HASHR: Error` line and blank lines to the terminal | prints only the 416 message |
 | CREATE-FILE on a path that cannot be written | not probed | `CREATE-FILE: cannot create ...` on standard error, exit status 1 |
 | JR limits in CREATE-FILE | not probed | `INTMODS` must fit the header's 485 slots; an `EXTMODS` modulo is at most 509 |
-| `SYSTEM(0)` after CREATE-FILE | 0 in the three cases probed, errors included | the exit status (1 or 22 on errors) is kept as the command's return code, as for a shell command; not compared |
+| `SYSTEM(0)` after a command | 0 after file commands and shell commands, errors included | also 0; the exit status (1 or 22 on errors) is the command's return code, `SYSTEM(17)`, as for a shell command, which was not compared |
 | The other commands (`LIST`, `COPY`, `jstat` and the rest) | jBASE commands | not provided |
-| `STATUS ... FROM` | 30 attributes, among them the mode, the size, the inode and the times; `UD` in 21 for a directory | size in attribute 6, path in 20, the type in 21; the others empty |
-| Statuses of failed statements | not probed | 2007, 24576 or 32768 (decision 8) |
+| `STATUS ... FROM` | 30 attributes and an empty one | the same; the path in 20 and 27 is the one the file was first opened by, which was compared for names in the working directory only |
+| SELECT of a damaged file | SETTING 0, and READNEXT stops the program with READNEXT_ERROR | SELECT goes to ON ERROR, as it reads the keys at once (decision 7) |
+| A JR group with a damaged key | prints `HASHR: Error ... Short group detected` on the terminal | status 2007, as for the other types |
 | Group and frame limits | none | decision 9 |
 | `Binary UNLOCK not found` | TAFC logs it for some JR scenarios, on its own files too | nothing logged |
 
 ## To revise
 
-- Locks that TAFC sees. The lock protocol (`JRunFileIOLockRecord`,
-  `JRunFileIOLockGroup`) is not described yet. Until then an `flock` on
-  the whole file for the time of a statement would at least keep two
-  jbcc processes apart.
-- Probe TAFC for what a program sees on a damaged or read-only file, for
-  the `STATUS` attributes of J4 and JR files, and for `SYSTEM(0)` after
-  commands.
+- `READU ... WAIT` and `MATREAD ... LOCKED`, which are still refused at
+  translation, and the ports in `STATUS()` and `SYSTEM(43)`.
+- FILELOCK of a UD file through TAFC's lock file.
+- What TAFC gives a process whose lock would deadlock.
 - The MD and Q pointers in it, if programs open files by names that are
   not paths.
-- The other attributes of `STATUS ... FROM`, now that TAFC's values for
-  a UD file are known.
 - A driver table in place of the `type` switch: there are now five
   types in seven `hashed_*` functions (decision 2).
 - UD: SELECT in sorted order would make runs repeatable across machines;
