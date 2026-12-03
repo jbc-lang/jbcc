@@ -70,8 +70,9 @@ DYNTOXML, XMLTODYN and XMLTOXML.
       LOCATE's order codes, the STATUS statement and FILEINFO, IOCTL
       commands and the bit functions. Five gaps that T24 code meets are
       open for a decision; nothing was changed.
-- [ ] 7. Constants: precision limits, default sizes and buffer lengths
-      that a probe showed but did not explain.
+- [x] 7. Limits (below): PRECISION, FOR steps, CALL and GOSUB depth,
+      CHAR, STR, SPACE, DTX, XTD and RND at their edges. One difference,
+      FOR with a step below 1 under prime, is open for a decision.
 - [ ] 8. `libTAFCxml`, for the XML functions.
 
 ## 1. SYSTEM(n)
@@ -643,3 +644,44 @@ IOCTL on record files (commands 9, 10, 11, 15, 24): jbcc's record files
 are in memory. `IOCTL(F, 100, X)` on a sequential file was probed in one
 expression with its result, which TAFC evaluates right to left, so that
 line shows nothing.
+
+## 7. Limits
+
+Scratch probes run in TAFC and jbcc on hpz. The arithmetic limits were
+covered before (`tests/tafc/precision-*.b`, `big-integers.b`,
+`string-math*.b`), so this looked at the rest.
+
+| What | TAFC | jbcc |
+| --- | --- | --- |
+| `PRECISION n`, n from 0 to 32 | every value is taken; `1/3` has n places | same |
+| GOSUB depth | 512; the 513th stops with STACK_FULL | no limit (kept) |
+| CALL depth | between 1,025 and 1,100 levels, then SUBROUTINE_OVF | no limit (kept) |
+| `CHAR(n)` | n modulo 256 (`CHAR(256)` is `CHAR(0)`, `CHAR(-1)` is `CHAR(255)`); a fraction is cut; `''` is 0 | same |
+| `SEQ('')`, `SEQ('AB')` | 0, 65 | same |
+| `STR(s, n)`, `SPACE(n)` | n below 1 or `''` gives `''`; a fraction is cut; 1,000,000 characters work | same |
+| `DTX(n)` | 32 bits: -1 is `FFFFFFFF`, 4294967296 and above is 0; `''` is 0; a fraction is cut | same |
+| `XTD(s)` | either case; over 32 bits gives -1; `''` and `G` give 0; `1G` is 1; `0x10` is 16 | same |
+| `RND(n)` | 0 to n-1; 0 for 0, 1 and `''`; `RND(2.9)` is 0 or 1; `RND(-10)` is not -9 to 0 | same |
+| `RND(100000000000)` | gives values above 2^31 | stays below 2^31 |
+| `CHAR('x')`, `STR('ab', 'x')` | noise: `CHAR(128)`, a string of 8,413,552 characters | 0, `''` |
+
+### FOR with a step below 1
+
+Under prime, TAFC runs no iteration and leaves the loop variable
+unassigned when the whole part of the step is 0: `STEP 0`, `STEP 0.5`,
+`STEP 0.99`, `STEP -0.5`, a variable holding 0 or 0.25. A step of 1 or
+more keeps its fraction: `FOR I = 1 TO 4 STEP 1.5` gives 1, 2.5 and 4.
+Under jbase a fractional step works and a step of 0 loops for ever.
+
+jbcc agrees under jbase. Under prime it runs the fractional loop
+(`FOR J = 1 TO 2 STEP 0.5` gives 1, 1.5 and 2) and loops for ever at
+step 0. It already runs no iteration for an empty step
+(`tests/tafc/for-empty-bounds.b`). No release has a literal step below
+1; a step held in a variable cannot be counted.
+
+### Open
+
+- Whether jbcc should skip a FOR loop whose step is below 1 under prime
+  is Alexander's call.
+- The exact CALL depth was not narrowed further: it looks like a stack
+  size, not a counter.
