@@ -67,6 +67,49 @@ publish:
     fi
     git push origin "refs/tags/$tag"
 
+# Run the jfiles tests.
+jfiles-test *args:
+    uvx --from 'pytest>=9,<10' pytest jfiles "$@"
+
+# Copy the jfiles format models and test fixtures from a jbc-internals checkout.
+jfiles-sync internals="../jbc-internals":
+    python3 jfiles/sync.py "$1"
+    uvx ruff check --select I,F401,F811,F821,F841 --fix jfiles
+    uvx ruff format jfiles
+
+# Show the jfiles version, or bump it (patch, minor or major).
+jfiles-version part="":
+    @cd jfiles && if [ -n "$1" ]; then uv version --frozen --bump "$1"; else uv version --short; fi
+
+# Build the jfiles source distribution and wheel.
+jfiles-dist directory="dist":
+    cd jfiles && uv build --no-sources --out-dir "$1"
+
+# Push the jfiles version tag to start its release workflow.
+jfiles-publish:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "$(git branch --show-current)" != main ] || [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+        echo 'Publish from a clean main branch.' >&2
+        exit 1
+    fi
+    git fetch origin main
+    if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+        echo 'Sync main with origin before publishing.' >&2
+        exit 1
+    fi
+    version=$(cd jfiles && uv version --short)
+    tag="jfiles-v$version"
+    if git show-ref --verify --quiet "refs/tags/$tag"; then
+        if [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
+            echo "Tag $tag already points to another commit." >&2
+            exit 1
+        fi
+    else
+        git tag -a "$tag" -m "Release jfiles $version"
+    fi
+    git push origin "refs/tags/$tag"
+
 # Build a native executable from one or more sources.
 build output +sources:
     @out="$1"; shift; ./jbcc --exe -o "$out" "$@"
