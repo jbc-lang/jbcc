@@ -10,7 +10,7 @@
 #if defined(JBC_SEQUENTIAL) && defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE 1
 #endif
-#if (defined(JBC_SEQUENTIAL) || defined(JBC_SAVED_LISTS) || defined(JBC_REPORT) || defined(JBC_TERMINAL) || defined(JBC_HUSH) || defined(JBC_SLEEP) || defined(JBC_EXECUTE) || defined(JBC_PUTENV) || defined(JBC_HOST_INFO) || defined(JBC_REGEXP) || defined(JBC_XML) || defined(JBC_SESSION) || defined(JBC_TIMESTAMP)) && !defined(_POSIX_C_SOURCE)
+#if (defined(JBC_SEQUENTIAL) || defined(JBC_SAVED_LISTS) || defined(JBC_HASHED_FILES) || defined(JBC_REPORT) || defined(JBC_TERMINAL) || defined(JBC_HUSH) || defined(JBC_SLEEP) || defined(JBC_EXECUTE) || defined(JBC_PUTENV) || defined(JBC_HOST_INFO) || defined(JBC_REGEXP) || defined(JBC_XML) || defined(JBC_SESSION) || defined(JBC_TIMESTAMP)) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 
@@ -381,6 +381,9 @@ int jbc_readlist_from(const char *name, jbc_variable *out, jbc_variable *setting
 void jbc_deletelist(const char *name, const char *file, int line, int column);
 int jbc_clear_file(const char *handle, jbc_variable *setting);
 int jbc_filelock(const char *handle, jbc_variable *setting);
+/* Set for a statement without a LOCKED clause: it waits for a lock that
+   another process holds. */
+extern int jbc_lock_waits;
 int jbc_fileunlock(const char *handle);
 int jbc_delete_record(const char *handle, const char *key, jbc_variable *setting);
 const char *jbc_trans(const char *filename, const char *keys, const char *field,

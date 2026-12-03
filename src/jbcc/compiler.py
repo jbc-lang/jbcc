@@ -1945,6 +1945,7 @@ class Compiler:
         self.terminal = False
         self.uses_sequential = False
         self.uses_saved_lists = False
+        self.uses_hashed_files = False
         self.uses_report = False
         self.uses_hush = False
         self.uses_sleep = False
@@ -2715,6 +2716,8 @@ class Compiler:
                     (str(int(word == 'DECRYPT')), self.location(target))
                 )
                 word = 'CRYPT'
+            if word in ('TRANS', 'XLATE'):
+                self.uses_hashed_files = True
             if word == 'XLATE':
                 word = 'TRANS'
             if word == 'LOWCASE':
@@ -3603,6 +3606,7 @@ class Compiler:
 
     def file_error_and_lock_arms(self, opening, call, setting):
         before = self.assigned.copy()
+        switch = len(self.body)
         self.emit(f"switch ({call}) {{")
         self.emit("case 0: break;")
         self.emit("default: {")
@@ -3625,6 +3629,12 @@ class Compiler:
             self.emit("    break;")
             self.emit("}")
             self.assigned = before
+        elif opening.word == 'FILELOCK':
+            # Without LOCKED it waits for another process (the runtime
+            # clears the flag).
+            self.body[switch] = (
+                f"jbc_lock_waits = 1; {self.body[switch].lstrip()}"
+            )
         self.emit("}")
 
     def file_error_arm(self, opening, call, setting):
@@ -3713,7 +3723,7 @@ class Compiler:
         opening = self.current
         self.host_only(opening)
         self.advance()
-        self.uses_execute = True
+        self.uses_execute = self.uses_hashed_files = True
         clauses = (
             'CAPTURING',
             'RETURNING',
@@ -4240,6 +4250,18 @@ class Compiler:
                 self.emit("} else {")
                 self.depth += 1
             elif not sequential_open:
+                # Without LOCKED the statement waits for another process.
+                # The call was emitted before the arms were seen, so the
+                # flag goes around it now, on its line: the jump sites
+                # count the lines of the body.
+                declaration = f"int {status} = "
+                for at in range(len(self.body) - 1, -1, -1):
+                    if self.body[at].lstrip().startswith(declaration):
+                        self.body[at] = (
+                            f"jbc_lock_waits = 1; {self.body[at].lstrip()} "
+                            "jbc_lock_waits = 0;"
+                        )
+                        break
                 self.emit(
                     f'if ({status} == JBC_LOCKED) jbc_numeric_error({self.location(opening)}, '
                     f'"{opening.word} cannot wait for a simulated foreign lock");'
@@ -4457,6 +4479,7 @@ class Compiler:
 
     def open_statement(self):
         opening = self.current
+        self.uses_hashed_files = True
         self.advance()
         section = '""'
         name = self.expression()
@@ -6393,7 +6416,7 @@ class Compiler:
         elif self.statement_word('CHAIN') or self.statement_word('ENTER'):
             opening = self.current
             self.host_only(opening)
-            self.uses_execute = True
+            self.uses_execute = self.uses_hashed_files = True
             self.advance()
             if opening.word == 'ENTER' and self.word == '@':
                 # ENTER @name: the program name is in the variable name.
@@ -7841,6 +7864,8 @@ def runtime_features(units):
         flags.append("#define JBC_SEQUENTIAL 1")
     if any(unit.uses_saved_lists for unit in units):
         flags.append("#define JBC_SAVED_LISTS 1")
+    if any(unit.uses_hashed_files for unit in units):
+        flags.append("#define JBC_HASHED_FILES 1")
     if any(unit.uses_report for unit in units):
         flags.append("#define JBC_REPORT 1")
     if any(unit.terminal for unit in units):

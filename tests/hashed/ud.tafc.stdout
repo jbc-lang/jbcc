@@ -1,0 +1,29 @@
+dictionary opens
+empty key error 2
+dot error 21
+k1=61FE62FD63FC64
+empty=
+nl=78FE79
+bin=74FB75C876
+.hidden=646F74
+a/b=736C
+a]2fb=736C
+t1=
+t2=61FE
+t3=FE
+t4=61
+t5=61FE62FEFE
+t6=FD
+sub=
+.=
+no nope 128 0
+v=62FD63FC64
+k0=6F6E65FEFE51
+keys [.hidden][Zed][a/b][bin][empty][k0][k1][nl][sub][t1][t2][t3][t4][t5][t6][with space]
+type UD
+delete sub error 21
+keys [.hidden][Zed][bin][empty][k1][nl][sub][t1][t2][t3][t4][t5][t6][with space]
+empty dictionary
+a directory opens
+text
+a text file does not open

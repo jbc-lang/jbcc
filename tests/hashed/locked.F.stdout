@@ -1,0 +1,10 @@
+recordlocked -3 -3
+readu locked
+readl locked
+readvu locked
+matreadu locked
+other key locked
+own lock -3
+filelock locked
+after filelock -3
+recordlocked -3 -3

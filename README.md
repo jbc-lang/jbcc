@@ -221,7 +221,7 @@ The second concatenates 3 and prints `23`. Each output ends in a newline.
 only provisionally.
 
 [MISSING-BACKENDS.md](MISSING-BACKENDS.md) lists the features that parse and
-translate but need a service jbcc does not have, such as persistent files,
+translate but need a service jbcc does not have, such as secondary indexes,
 XML, ciphers or a JVM, with how often T24 uses each.
 
 [RELEASING.md](RELEASING.md) lists the steps of a release, from the
@@ -824,7 +824,7 @@ Their record counts require a query backend.
 [SYSTEM functions](https://jbc-lang.org/pages/system_functions.html).
 
 `SYSTEM(1036)` counts contention when an update read or RECORDLOCKU tries to lock a
-simulated foreign-locked record. `ASSIGN 0 TO SYSTEM(1036)` resets that
+record that another process holds, or a simulated foreign-locked record. `ASSIGN 0 TO SYSTEM(1036)` resets that
 process-wide count, following T24 usage. Assignments for other keys
 produce a source-located diagnostic, including the journaling request
 at key 1039 and the T24 request at key 2021.
@@ -2856,6 +2856,91 @@ index. The file operand is a variable or a matrix element, as in the
 reference grammar. Executing either form reports a source-located error
 because jbcc's file backend has no secondary-index metadata.
 [jBASE file index metadata](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/JRCS_INTERFACE.htm).
+
+## jBASE hashed files
+
+`OPEN` opens a jBASE hashed file of type J4, JR, J3 or JP on disk, or a
+UD directory, and the record statements read and write it in TAFC
+PB201214's format: READ, READU,
+READL, READV, MATREAD, WRITE, WRITEU, WRITEV, MATWRITE, DELETE, CLEARFILE,
+SELECT, SSELECT, TRANS and XLATE. jbcc and TAFC can work on a file at
+the same time: jbcc takes the locks TAFC takes. The guide
+describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
+[JR](https://jbc-lang.org/pages/jr_file_format.html); J3 and JP are in
+`../jbc-internals/J3-JP-FORMAT.md`).
+
+- `OPEN name` opens the file `name` and `OPEN 'DICT', name` the file
+  `name]D`, as `CREATE-FILE` makes them. A name without a slash is looked
+  up in the working directory and then in the directories of
+  `JEDIFILEPATH`, separated by colons. A file named with `--memory-file`
+  or `--memory-dict` stays in memory and comes first.
+- A directory is a UD file: each record is the file of its key's name,
+  where a slash is written `]2f`. A line feed in the file is a field
+  mark, and a record that is not empty ends with a line feed. SELECT
+  gives the names in the directory's order, without `.jbase_header`.
+- A name with a dictionary and no data section opens the dictionary when
+  that holds the record `name` = `Q`, as one made by `CREATE-FILE DICT`
+  does, or the file named in the third field of that record.
+- Anything else takes ELSE, as a missing file does: a file of another
+  type, a JR file with a frame size other than 4096.
+- `EXECUTE "CREATE-FILE [DICT|DATA] name [size] [size] [TYPE=J4|JR|J3|JP|UD]"`
+  makes a file, with TAFC's output, RETURNING values and bytes. A size is
+  `modulo[,separation[,secondary]]`: the first is the dictionary's and the
+  second the data section's, and a J4, J3 or JP file needs them.
+  `HASHMETHOD` and, for JR, `INTMODS`, `EXTMODS`, `SECSIZE` and
+  `DEALLOCATE` are taken.
+- `EXECUTE "CLEAR-FILE [DICT|DATA] name"` empties a section and
+  `EXECUTE "DELETE-FILE [DICT|DATA] name"` removes both sections or one,
+  with TAFC's messages and RETURNING values. DELETE-FILE removes a UD
+  directory with all it holds. The runtime runs the three commands
+  itself, also through PERFORM and CHAIN.
+- Every statement reads its group from the file and writes it back, so
+  nothing is held between statements, and locks what it works on as TAFC
+  does, so processes of jbcc and of TAFC can read and write one file
+  together.
+- READU, READL, READVU, MATREADU, RECORDLOCKU and FILELOCK hold between
+  processes. When another process has the record or the file, a
+  statement with a LOCKED clause takes that clause and one without waits.
+  RECORDLOCKED gives -1, -2 or -3 for another process's READL, READU or
+  FILELOCK, and 3 for the process's own FILELOCK. WRITE does not ask for
+  the record's lock, as in TAFC. A UD file has no locks between
+  processes. `STATUS()` in a LOCKED arm is -2, where TAFC gives the port
+  of the holder.
+- SELECT takes the keys the file holds at that moment, in the order of
+  TAFC's SELECT. SSELECT sorts them.
+- A file that cannot be written (its permissions) gives WRITE, DELETE and
+  CLEARFILE 24576 in SETTING and 13 in `STATUS()`. A damaged file gives
+  every statement 32768 in SETTING, and in `STATUS()` 2007 for a damaged
+  group or 22 for a file that ends too early. Both go to ON ERROR, as in
+  TAFC.
+- `STATUS info FROM F` gives TAFC's 30 attributes and an empty one: the
+  mode in 5, the size in 6, the links, owner, group, inode and device in
+  7 to 11, the times of access, change and status change in 13 to 18,
+  the path the file was found by in 20 and 27 (`./name` in the working
+  directory), the type (`J4`, `JR`, `J3`, `JP` or `UD`) in 21, the modulo
+  in 22, the frame size in units of 4096 in 23 and the owner's name in
+  30. SETTING is left as it was. `FILEINFO(F, 1)` gives the same 30
+  attributes, with a JR file's first internal modulo alone in 22.
+- A file that DELETE-FILE removes while the program has it open can
+  still be read and written through its descriptor.
+- The environment variable `JBCC_FILE_TIME`, seconds since 1970, replaces
+  the clock in the times a write records, which makes files reproducible.
+- Not implemented: encrypted files, secondary indexes, the JR
+  secure-update log and JR preallocation (`MINSPLIT`). Unit tests
+  (`.tut`) and the playground keep to in-memory files.
+- [J4-JR-REIMPLEMENTATION.md](J4-JR-REIMPLEMENTATION.md) records the
+  design decisions and every known difference from TAFC.
+
+`tests/test_hashed_files.py` replays 107 scenarios: jbcc must print the
+listing TAFC printed and leave the same bytes as the jfiles models, which
+are TAFC's bytes. `just tafc-files` runs the same scenarios against TAFC
+itself in Docker: TAFC and jbcc apply the operations each alone and in
+turn on one file, and the files must come out the same bytes; then both
+run the commands of `tests/hashed/create.commands` and the UD program
+`tests/hashed/ud.b`; then a TAFC process and a jbcc process meet on one
+file, one holding a lock and the other asking for it, and two of each
+work on one file together (`tools/tafc_files/crosscheck.py`; 0 of 142
+failed on 2026-12-03).
 
 ## In-memory file tests
 

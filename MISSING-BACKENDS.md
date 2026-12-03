@@ -28,12 +28,18 @@ match, so comments count too):
 
 ## Database files
 
-jbcc keeps records only in in-memory files, named at translation time with
-`--memory-file` and `--memory-dict`. They start empty in every run.
+jbcc reads, writes, creates, clears and deletes J4, JR, J3, JP and UD
+files (README.md, "jBASE hashed files"; J4-JR-REIMPLEMENTATION.md lists
+the differences from TAFC). It also keeps records in in-memory files, named at translation
+time with `--memory-file` and `--memory-dict`, which start empty in every
+run.
 
 | Feature | What is missing | Message |
 |---|---|---|
-| Persistent jBASE files (J4, JR) | Files that outlive the process, shared between programs | `OPEN` of an unnamed file takes ELSE |
+| Other jBASE commands (`LIST`, `COPY`, `jstat`) | Only `CREATE-FILE`, `CLEAR-FILE` and `DELETE-FILE` are built in | `EXECUTE` finds no such program |
+| The MD | File names that are not paths; Q pointers outside the file's own dictionary | `OPEN` takes ELSE |
+| Ports | `STATUS()` and `SYSTEM(43)` as the port of the process that holds a lock | none: `STATUS()` is -2 in a LOCKED arm |
+| Encrypted files, the JR secure-update log | | not detected |
 | `INDICES(file, ...)` | Secondary indexes | `INDICES requires a secondary-index backend` |
 | `ITYPE(descriptor)` | Compiled dictionary I-types | `ITYPE requires a compiled dictionary backend` |
 | `MATREAD ... LOCKED` | Lock clauses on MATREAD | at translation: `MATREAD LOCKED requires a locking file backend` |
@@ -43,7 +49,7 @@ jbcc keeps records only in in-memory files, named at translation time with
 ## jBASE commands
 
 `EXECUTE`, `PERFORM` and `CHAIN` run a command with `/bin/sh -c`. jBASE
-shell and jQL commands, such as `CREATE-FILE`, `SELECT`, `COUNT`, `LIST`,
+shell and jQL commands, such as `DELETE-FILE`, `SELECT`, `COUNT`, `LIST`,
 `SORT` and `SH`, are not available unless a program of that name is on
 `PATH`. TAFC PB201214 runs commands without a shell (LANGUAGE-GAPS.md).
 

@@ -7270,6 +7270,2439 @@ const char *jbc_fields(const char *source, const char *separator, const char *st
     }
 }
 
+#if defined(JBC_HASHED_FILES) && !defined(__wasi__) && !defined(JBC_UTF)
+#define JBC_DISK_FILES 1
+#include <dirent.h>
+#include <fcntl.h>
+#include <pwd.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+/* jBASE files on disk: the hashed types J4 (HASH4), JR (HASHR), J3 (HASH3)
+   and JP (HASHP), read and written as TAFC PB201214 does it, and UD, a
+   directory with a file for each record. jfiles/src/jfiles/j4.py, jr.py,
+   j3.py and jp.py are the same routines as Python models, which reproduce
+   TAFC's files byte for byte; the guide's chapters on the file formats
+   describe the layouts. Every operation reads the group of its key from
+   the file, so nothing is cached between statements, and takes the locks
+   TAFC takes, so that programs of both can work on one file. Encrypted
+   files, secondary indexes and the JR secure-update log are not
+   implemented. */
+
+#define HASHED_CORRUPT 2007 /* the status TAFC gives for a damaged group */
+#define HASHED_SHORT 22 /* and for a file that ends before a frame does */
+#define HASHED_PAGE 0x1000
+
+#define J4_HEADER 0x98
+#define J4_FRAME_HEADER 0x34
+#define J4_RECORD_HEADER 0x10
+#define J4_FREE_INFO 0x30 /* free head (8), free count (4), end of file (8) */
+
+#define JR_TABLE 0xd8 /* the pointer table in the header */
+#define JR_FRAME_HEADER 0x18
+#define JR_RECORD_HEADER 0x0c
+#define JR_OUTSIDE 0x10000 /* in the key length field: the body is out of the group */
+#define JR_FREE_HEAD 0x2c
+#define JR_FREE_COUNT 0x34
+#define JR_END_OF_FILE 0x38
+#define JR_DATA 0xdada
+#define JR_POINTERS 0xcafe
+#define JR_BODY 0xbeef
+#define JR_FREE 0xdead
+#define JR_DEPTH 64 /* more nested pointer frames than this is damage */
+
+/* J3 and JP frames start with the offsets of the next and the previous
+   frame, 4 bytes each in J3 and 8 in JP. The fields below follow them. */
+#define J3_KIND 0
+#define J3_USED 4 /* also the size of a body frame's header */
+#define J3_SEQ 8
+#define J3_STAMP 12 /* also the size of an overflow frame's header */
+#define J3_OUTSIDE 16 /* how many records have their body out of the group */
+#define J3_BASE_HEADER 20
+#define J3_BASE 1
+#define J3_OVERFLOW 2
+#define J3_BODY 3
+#define J3_FREE 4
+
+struct hashed_bytes {
+    unsigned char *data;
+    size_t length, capacity;
+};
+
+struct hashed_file {
+    int fd, writable;
+    char type; /* '4', 'R', '3' (J3), 'P' (JP) or 'U' (UD) */
+    int error; /* of the operation in progress */
+    uint32_t frame_size, secondary, groups, hash_method;
+    uint64_t group_offset;
+    uint32_t pointer; /* J3 and JP: the size of a file offset */
+    /* JR */
+    uint32_t revision, min_split, deallocate, internal[3], external[32];
+    int internals, externals;
+    /* TAFC keeps one frame buffer per open JR, J3 or JP file and builds
+       frames in it without clearing it, so its history shows in the file. */
+    unsigned char *work;
+    char *found; /* the path the file was found by, for STATUS */
+    char path[];
+};
+
+struct hashed_record {
+    size_t at, size, key_length, length;
+    int outside;
+    uint64_t pointer;
+};
+
+static void hashed_reserve(struct hashed_bytes *b, size_t more)
+{
+    if (more > SIZE_MAX - b->length) fail("record group is too large");
+    size_t needed = b->length + more;
+    if (needed <= b->capacity) return;
+    size_t capacity = b->capacity ? b->capacity : 256;
+    while (capacity < needed) capacity = capacity > SIZE_MAX / 2 ? needed : capacity * 2;
+    unsigned char *data = realloc(b->data, capacity);
+    if (!data) fail("out of memory");
+    b->data = data;
+    b->capacity = capacity;
+}
+
+static void hashed_add(struct hashed_bytes *b, const void *data, size_t size)
+{
+    hashed_reserve(b, size);
+    if (size) memcpy(b->data + b->length, data, size);
+    b->length += size;
+}
+
+static void hashed_add_zeros(struct hashed_bytes *b, size_t size)
+{
+    hashed_reserve(b, size);
+    memset(b->data + b->length, 0, size);
+    b->length += size;
+}
+
+/* Replace the bytes from start to end with the given ones. */
+static void hashed_splice(struct hashed_bytes *b, size_t start, size_t end, const void *data,
+                          size_t size)
+{
+    size_t tail = b->length - end;
+    if (size > end - start) hashed_reserve(b, size - (end - start));
+    memmove(b->data + start + size, b->data + end, tail);
+    if (size) memcpy(b->data + start, data, size);
+    b->length = start + size + tail;
+}
+
+static void *hashed_memory(size_t size)
+{
+    void *memory = calloc(size ? size : 1, 1);
+    if (!memory) fail("out of memory");
+    return memory;
+}
+
+static uint32_t get16(const unsigned char *p)
+{
+    return (uint32_t)p[0] << 8 | p[1];
+}
+
+static uint32_t get32(const unsigned char *p)
+{
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static uint64_t get64(const unsigned char *p)
+{
+    return (uint64_t)get32(p) << 32 | get32(p + 4);
+}
+
+static void put16(unsigned char *p, uint32_t n)
+{
+    p[0] = (unsigned char)(n >> 8);
+    p[1] = (unsigned char)n;
+}
+
+static void put32(unsigned char *p, uint32_t n)
+{
+    put16(p, n >> 16);
+    put16(p + 2, n);
+}
+
+static void put64(unsigned char *p, uint64_t n)
+{
+    put32(p, (uint32_t)(n >> 32));
+    put32(p + 4, (uint32_t)n);
+}
+
+/* Reads and writes stop at the first failure of an operation: what is
+   read after it is zeroes and nothing more is written. */
+static int hashed_get(struct hashed_file *h, uint64_t at, void *out, size_t size)
+{
+    size_t done = 0;
+    while (!h->error && done < size) {
+        ssize_t n = pread(h->fd, (char *)out + done, size - done, (off_t)(at + done));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        done += (size_t)n;
+    }
+    if (done == size) return 1;
+    memset((char *)out + done, 0, size - done);
+    if (!h->error) h->error = HASHED_SHORT;
+    return 0;
+}
+
+/* Locks, as TAFC PB201214 takes them (observed with a logger of its fcntl
+   calls in the tafc-106034 image on 2026-12-03). Each is a POSIX lock of
+   one byte of the data file, and the offset of the byte names what is
+   locked: a group, a frame, a field of the header or a record key. The
+   offsets of the kinds never meet. The locks hold between processes, not
+   inside one. A file that is open for reading takes a read lock where a
+   write lock is asked for. A lock the system cannot give is done without,
+   and a deadlock fails the operation. */
+static int hashed_fcntl(struct hashed_file *h, uint64_t at, uint64_t length, int type, int wait)
+{
+    if (type == F_WRLCK && !h->writable) type = F_RDLCK;
+    struct flock lock;
+    memset(&lock, 0, sizeof lock);
+    lock.l_type = (short)type;
+    lock.l_whence = SEEK_SET;
+    lock.l_start = (off_t)at;
+    lock.l_len = (off_t)length;
+    while (fcntl(h->fd, wait ? F_SETLKW : F_SETLK, &lock))
+        if (errno != EINTR) return 0;
+    return 1;
+}
+
+static void hashed_lock(struct hashed_file *h, uint64_t at, int type)
+{
+    if (!hashed_fcntl(h, at, 1, type, 1) && errno == EDEADLK && !h->error) h->error = EDEADLK;
+}
+
+static void hashed_unlock(struct hashed_file *h, uint64_t at)
+{
+    hashed_fcntl(h, at, 1, F_UNLCK, 0);
+}
+
+/* The kind of lock another process holds on a byte, or F_UNLCK. */
+static int hashed_holder(struct hashed_file *h, uint64_t at)
+{
+    struct flock lock;
+    memset(&lock, 0, sizeof lock);
+    lock.l_type = F_WRLCK;
+    lock.l_whence = SEEK_SET;
+    lock.l_start = (off_t)at;
+    lock.l_len = 1;
+    return fcntl(h->fd, F_GETLK, &lock) ? F_UNLCK : lock.l_type;
+}
+
+/* JRunFileIOLockHash: the byte that stands for a record key in READU,
+   READL and RELEASE. It is never a multiple of 512, which the offsets of
+   groups and frames are. */
+static uint64_t hashed_key_lock(const char *key, size_t length)
+{
+    uint32_t hash = 0x14a24a5;
+    for (size_t i = 0; i < length; ++i) hash = ((unsigned char)key[i] ^ hash) * 0x1000193;
+    uint32_t at = hash & 0x7fffffff;
+    if (!(hash & 0x1ff) || at <= 0x200)
+        do at = (((uint32_t)length + at) & 0x7ffffffe) | 1;
+        while (!(at & 0x1ff) || at <= 0x200);
+    return at;
+}
+
+/* FILELOCK takes this range, which holds the bytes of the record keys and
+   of the groups and frames in the first 2 GB. */
+#define HASHED_FILE_LOCK 0x1ff
+#define HASHED_FILE_LOCK_SIZE 0x7ffffe00
+
+static void hashed_put(struct hashed_file *h, uint64_t at, const void *data, size_t size)
+{
+    size_t done = 0;
+    while (!h->error && done < size) {
+        ssize_t n = pwrite(h->fd, (const char *)data + done, size - done, (off_t)(at + done));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            h->error = 32768;
+            break;
+        }
+        done += (size_t)n;
+    }
+}
+
+static uint64_t hashed_get64(struct hashed_file *h, uint64_t at)
+{
+    unsigned char bytes[8];
+    hashed_get(h, at, bytes, 8);
+    return get64(bytes);
+}
+
+static void hashed_put64(struct hashed_file *h, uint64_t at, uint64_t n)
+{
+    unsigned char bytes[8];
+    put64(bytes, n);
+    hashed_put(h, at, bytes, 8);
+}
+
+static uint32_t hashed_get32(struct hashed_file *h, uint64_t at)
+{
+    unsigned char bytes[4];
+    hashed_get(h, at, bytes, 4);
+    return get32(bytes);
+}
+
+static void hashed_put32(struct hashed_file *h, uint64_t at, uint32_t n)
+{
+    unsigned char bytes[4];
+    put32(bytes, n);
+    hashed_put(h, at, bytes, 4);
+}
+
+static uint64_t hashed_size(struct hashed_file *h)
+{
+    struct stat st;
+    if (fstat(h->fd, &st) < 0) {
+        if (!h->error) h->error = 32768;
+        return 0;
+    }
+    return (uint64_t)st.st_size;
+}
+
+/* The time a write records. JBCC_FILE_TIME, seconds since 1970, replaces
+   the clock, which makes the files of a run reproducible. */
+static uint64_t hashed_time(void)
+{
+    const char *fixed = getenv("JBCC_FILE_TIME");
+    if (fixed && *fixed) return strtoull(fixed, NULL, 10);
+    return (uint64_t)time(NULL);
+}
+
+/* JediBaseHashUINT: the hash of a record key for a header hash method. */
+static uint64_t hashed_hash(const unsigned char *key, size_t length, uint32_t method)
+{
+    uint64_t h = 0;
+    if (method == 2) {
+        for (size_t i = 0; i < length; ++i) {
+            h = (h << 4) + key[i];
+            uint64_t top = h & 0xf0000000u;
+            if (top) h ^= top ^ top >> 24;
+        }
+        return h & 0x7fffffff;
+    }
+    if (method == 3) {
+        for (size_t i = 0; i < length; ++i) h = h * 10 + key[i];
+        return h & 0xffffffffu;
+    }
+    if (method == 4) {
+        for (size_t i = 0; i < length; ++i) h = (h * 10 + key[i]) & 0x7fffffff;
+        return h;
+    }
+    if (method == 5 || method == 6) {
+        if (!length) return method == 5 ? 0x14a24a5 : 0x11c9dc5;
+        h = method == 5 ? 0x14a24a5 : 0x811c9dc5u;
+        for (size_t i = 0; i < length; ++i) h = (key[i] ^ h) * 0x1000193;
+        return h & 0x7fffffff;
+    }
+    for (size_t i = 0; i < length; ++i) h = (h << 4) + key[i];
+    return h & 0x7fffffff;
+}
+
+/* The next record of a group's bytes, from *at, which moves past it.
+   Returns 0 at the end, and at a record that does not fit its group. */
+static int hashed_next(struct hashed_file *h, const struct hashed_bytes *d, size_t *at,
+                       struct hashed_record *r)
+{
+    int j4 = h->type == '4';
+    size_t header = j4 ? J4_RECORD_HEADER : JR_RECORD_HEADER, offset = h->type == '3' ? 4 : 8;
+    if (h->error || *at > d->length || d->length - *at <= header) return 0;
+    const unsigned char *p = d->data + *at;
+    uint32_t field = get32(p);
+    r->at = *at;
+    r->key_length = j4 ? field & 0x0fffffff : field & 0xffff;
+    r->length = get32(p + 4);
+    r->outside = j4 ? r->length >= h->secondary : (field & JR_OUTSIDE) != 0;
+    r->pointer = 0;
+    size_t key_end = *at + header + r->key_length;
+    if (key_end >= d->length || d->data[key_end] != 0xff) {
+        h->error = HASHED_CORRUPT;
+        return 0;
+    }
+    r->size = header + r->key_length + 1 + (r->outside ? offset : r->length + 1);
+    if (r->size > d->length - *at || (!r->outside && p[r->size - 1] != 0xff)) {
+        h->error = HASHED_CORRUPT;
+        return 0;
+    }
+    if (r->outside)
+        r->pointer = offset == 4 ? get32(d->data + key_end + 1) : get64(d->data + key_end + 1);
+    *at += r->size;
+    return 1;
+}
+
+static const unsigned char *hashed_key(const struct hashed_file *h, const struct hashed_bytes *d,
+                                       const struct hashed_record *r)
+{
+    return d->data + r->at + (h->type == '4' ? J4_RECORD_HEADER : JR_RECORD_HEADER);
+}
+
+static int hashed_find(struct hashed_file *h, const struct hashed_bytes *d, const char *key,
+                       size_t key_length, struct hashed_record *r)
+{
+    size_t at = 0;
+    while (hashed_next(h, d, &at, r))
+        if (r->key_length == key_length && !memcmp(hashed_key(h, d, r), key, key_length)) return 1;
+    return 0;
+}
+
+/* J4 frame chains: JRunFileIOLinkRead, JRunFileIONewLink. */
+
+struct j4_chain {
+    uint64_t base, *overflow;
+    size_t overflows;
+    uint32_t seq, flags;
+    struct hashed_bytes data;
+};
+
+static void j4_free_chain(struct j4_chain *c)
+{
+    free(c->overflow);
+    free(c->data.data);
+}
+
+/* A first frame and its overflow frames as one byte string. */
+static void j4_read_chain(struct hashed_file *h, uint64_t base, struct j4_chain *c)
+{
+    memset(c, 0, sizeof *c);
+    c->base = base;
+    size_t payload = h->frame_size - J4_FRAME_HEADER, capacity = 0;
+    unsigned char *frame = hashed_memory(h->frame_size);
+    if (hashed_get(h, base, frame, h->frame_size)) {
+        uint64_t used = get32(frame + 0x30), previous = base, at = get64(frame);
+        uint32_t following = get32(frame + 0x08);
+        c->seq = get32(frame + 0x20);
+        c->flags = get32(frame + 0x2c);
+        hashed_add(&c->data, frame + J4_FRAME_HEADER, payload);
+        for (uint32_t i = 0; i < following; ++i) {
+            if (!hashed_get(h, at, frame, h->frame_size)) break;
+            if (get32(frame + 0x20) != c->seq || get64(frame + 0x0c) != previous) {
+                h->error = HASHED_CORRUPT;
+                break;
+            }
+            if (c->overflows == capacity) {
+                capacity = capacity ? capacity * 2 : 8;
+                c->overflow = realloc(c->overflow, capacity * sizeof *c->overflow);
+                if (!c->overflow) fail("out of memory");
+            }
+            c->overflow[c->overflows++] = at;
+            /* The first frame counts as full. Each overflow frame adds the
+               bytes it uses. */
+            size_t part = get32(frame + 0x30);
+            used += part;
+            hashed_add(&c->data, frame + J4_FRAME_HEADER, part < payload ? part : payload);
+            previous = at;
+            at = get64(frame);
+        }
+        if (used < c->data.length) c->data.length = (size_t)used;
+    }
+    free(frame);
+}
+
+/* jfgetovflink: a frame from the free list, or a new one at the end. */
+static uint64_t j4_allocate(struct hashed_file *h)
+{
+    unsigned char info[0x14];
+    hashed_lock(h, J4_FREE_INFO, F_WRLCK);
+    hashed_get(h, J4_FREE_INFO, info, sizeof info);
+    uint64_t head = get64(info);
+    if (head) {
+        hashed_get(h, head, info, 8);
+        put32(info + 8, get32(info + 8) - 1);
+        hashed_put(h, J4_FREE_INFO, info, sizeof info);
+        hashed_unlock(h, J4_FREE_INFO);
+        return head;
+    }
+    uint64_t end = get64(info + 0x0c);
+    if (!end) end = hashed_size(h);
+    if (end % h->frame_size) end += h->frame_size - end % h->frame_size;
+    put64(info + 0x0c, end + h->frame_size);
+    static const unsigned char zeros[HASHED_PAGE];
+    for (uint32_t part = 0; part < h->frame_size; part += HASHED_PAGE)
+        hashed_put(h, end + part, zeros, HASHED_PAGE);
+    hashed_put(h, J4_FREE_INFO, info, sizeof info);
+    hashed_unlock(h, J4_FREE_INFO);
+    return end;
+}
+
+/* JRunFileIOLinkOverflowRelease: put a frame on the free list. */
+static void j4_release(struct hashed_file *h, uint64_t at)
+{
+    unsigned char info[0x14], page[HASHED_PAGE] = {0};
+    hashed_lock(h, J4_FREE_INFO, F_WRLCK);
+    hashed_get(h, J4_FREE_INFO, info, sizeof info);
+    memcpy(page, info, 8);
+    hashed_put(h, at, page, sizeof page);
+    put32(info + 8, get32(info + 8) + 1);
+    put64(info, at);
+    hashed_put(h, J4_FREE_INFO, info, sizeof info);
+    hashed_unlock(h, J4_FREE_INFO);
+}
+
+/* Write bytes as a chain and return its first frame. A chain that exists
+   is rewritten in its own frames: frames it no longer needs go to the free
+   list, and frames it lacks are allocated. */
+static uint64_t j4_write_chain(struct hashed_file *h, const unsigned char *data, size_t length,
+                               uint64_t base, const uint64_t *overflow, size_t overflows,
+                               uint32_t seq, uint32_t flags)
+{
+    uint64_t stamp = hashed_time();
+    size_t payload = h->frame_size - J4_FRAME_HEADER;
+    size_t count = length / payload + (length % payload || !length);
+    if (!base) base = j4_allocate(h);
+    unsigned char *frame = hashed_memory(h->frame_size);
+    uint64_t at = base, previous = 0;
+    size_t spare = 0;
+    for (size_t index = 0; index < count && !h->error; ++index) {
+        size_t start = index * payload;
+        size_t chunk = length - start < payload ? length - start : payload;
+        size_t following = count - 1 - index;
+        uint64_t after = !following ? 0 : spare < overflows ? overflow[spare++] : j4_allocate(h);
+        put64(frame, after);
+        put32(frame + 0x08, (uint32_t)following);
+        put64(frame + 0x0c, previous);
+        put32(frame + 0x14, (uint32_t)index);
+        put64(frame + 0x18, base);
+        put32(frame + 0x20, seq + 1);
+        put64(frame + 0x24, stamp);
+        put32(frame + 0x2c, flags | 1);
+        put32(frame + 0x30, (uint32_t)chunk);
+        if (chunk) memcpy(frame + J4_FRAME_HEADER, data + start, chunk);
+        hashed_put(h, at, frame, J4_FRAME_HEADER + chunk);
+        previous = at;
+        at = after;
+    }
+    free(frame);
+    while (spare < overflows) j4_release(h, overflow[spare++]);
+    return base;
+}
+
+/* JRunFileIODeleteLink: put every frame of a chain on the free list. */
+static void j4_delete_chain(struct hashed_file *h, uint64_t at)
+{
+    while (at && !h->error) {
+        unsigned char head[J4_FRAME_HEADER];
+        hashed_get(h, at, head, sizeof head);
+        j4_release(h, at);
+        at = get64(head);
+    }
+}
+
+/* A group is locked at its first frame for all of an operation: for
+   reading by READ and SELECT and for writing by the others. Taking a frame
+   from the free list or giving one to it locks the list in the header. */
+static void j4_lock_group(struct hashed_file *h, uint64_t number, int type, struct j4_chain *group)
+{
+    uint64_t base = h->group_offset + number * h->frame_size;
+    hashed_lock(h, base, type);
+    j4_read_chain(h, base, group);
+}
+
+static void j4_free_group(struct hashed_file *h, struct j4_chain *group)
+{
+    hashed_unlock(h, group->base);
+    j4_free_chain(group);
+}
+
+static void j4_read_group(struct hashed_file *h, const char *key, size_t key_length, int type,
+                          struct j4_chain *group)
+{
+    j4_lock_group(h, hashed_hash((const unsigned char *)key, key_length, h->hash_method) % h->groups,
+                  type, group);
+}
+
+static void j4_write_group(struct hashed_file *h, struct j4_chain *group)
+{
+    j4_write_chain(h, group->data.data, group->data.length, group->base, group->overflow,
+                   group->overflows, group->seq, group->flags);
+}
+
+/* JediReadRecordHASH4. */
+static int j4_read(struct hashed_file *h, const char *key, size_t key_length,
+                   struct hashed_bytes *body)
+{
+    struct j4_chain group;
+    struct hashed_record r;
+    j4_read_group(h, key, key_length, F_RDLCK, &group);
+    int found = hashed_find(h, &group.data, key, key_length, &r);
+    if (found && !r.outside) {
+        hashed_add(body, hashed_key(h, &group.data, &r) + key_length + 1, r.length);
+    } else if (found) {
+        struct j4_chain chain;
+        j4_read_chain(h, r.pointer, &chain);
+        hashed_add(body, chain.data.data, chain.data.length < r.length ? chain.data.length : r.length);
+        j4_free_chain(&chain);
+    }
+    j4_free_group(h, &group);
+    return found;
+}
+
+/* JediWriteRecordHASH4. */
+static void j4_write(struct hashed_file *h, const char *key, size_t key_length, const char *body,
+                     size_t length)
+{
+    struct j4_chain group;
+    struct hashed_record r;
+    j4_read_group(h, key, key_length, F_WRLCK, &group);
+    int found = hashed_find(h, &group.data, key, key_length, &r);
+    if (h->error) {
+        j4_free_group(h, &group);
+        return;
+    }
+    int outside = length >= h->secondary;
+    unsigned char pointer[8];
+    size_t at;
+    if (!found) {
+        at = group.data.length;
+        if (outside)
+            put64(pointer, j4_write_chain(h, (const unsigned char *)body, length, 0, NULL, 0, 0, 0));
+        hashed_add_zeros(&group.data, J4_RECORD_HEADER);
+        hashed_add(&group.data, key, key_length);
+        hashed_add(&group.data, "\377", 1);
+    } else {
+        at = r.at;
+        if (r.outside && outside) {
+            /* The chain is rewritten in its frames, and its offset stays. */
+            struct j4_chain old;
+            j4_read_chain(h, r.pointer, &old);
+            j4_write_chain(h, (const unsigned char *)body, length, old.base, old.overflow,
+                           old.overflows, old.seq, old.flags);
+            j4_free_chain(&old);
+            put64(pointer, r.pointer);
+        } else if (r.outside) {
+            j4_delete_chain(h, r.pointer);
+        } else if (outside) {
+            put64(pointer, j4_write_chain(h, (const unsigned char *)body, length, 0, NULL, 0, 0, 0));
+        }
+        /* The record keeps its place, and the records after it move. */
+        hashed_splice(&group.data, at + J4_RECORD_HEADER + key_length + 1, at + r.size, NULL, 0);
+    }
+    size_t tail = at + J4_RECORD_HEADER + key_length + 1;
+    if (outside) {
+        hashed_splice(&group.data, tail, tail, pointer, 8);
+    } else {
+        hashed_splice(&group.data, tail, tail, "\377", 1);
+        hashed_splice(&group.data, tail, tail, body, length);
+    }
+    put32(group.data.data + at, (uint32_t)key_length);
+    put32(group.data.data + at + 4, (uint32_t)length);
+    put64(group.data.data + at + 8, hashed_time());
+    j4_write_group(h, &group);
+    j4_free_group(h, &group);
+}
+
+/* JediDeleteRecordHASH4. */
+static void j4_delete(struct hashed_file *h, const char *key, size_t key_length)
+{
+    struct j4_chain group;
+    struct hashed_record r;
+    j4_read_group(h, key, key_length, F_WRLCK, &group);
+    int found = hashed_find(h, &group.data, key, key_length, &r);
+    if (!h->error) {
+        /* TAFC writes the group back even when it found nothing. */
+        if (found) hashed_splice(&group.data, r.at, r.at + r.size, NULL, 0);
+        j4_write_group(h, &group);
+        if (found && r.outside) j4_delete_chain(h, r.pointer);
+    }
+    j4_free_group(h, &group);
+}
+
+/* JediClearFileHASH4. */
+static void j4_clear(struct hashed_file *h)
+{
+    for (uint32_t number = 0; number < h->groups && !h->error; ++number) {
+        struct j4_chain group;
+        struct hashed_record r;
+        j4_lock_group(h, number, F_WRLCK, &group);
+        if (group.data.length > J4_RECORD_HEADER) {
+            /* Every record is checked before the first chain is released. */
+            size_t at = 0;
+            while (hashed_next(h, &group.data, &at, &r)) continue;
+            at = 0;
+            while (hashed_next(h, &group.data, &at, &r))
+                if (r.outside) j4_delete_chain(h, r.pointer);
+            group.data.length = 0;
+            j4_write_group(h, &group);
+        }
+        j4_free_group(h, &group);
+    }
+}
+
+/* The keys of a group's records, each after a field mark. */
+static void hashed_add_keys(struct hashed_file *h, const struct hashed_bytes *d,
+                            struct hashed_bytes *keys, size_t *count)
+{
+    struct hashed_record r;
+    size_t at = 0;
+    while (hashed_next(h, d, &at, &r)) {
+        hashed_add(keys, "\376", 1);
+        hashed_add(keys, hashed_key(h, d, &r), r.key_length);
+        ++*count;
+    }
+}
+
+/* JediSelectHASH4: by group, then by position in the group. */
+static void j4_keys(struct hashed_file *h, struct hashed_bytes *keys, size_t *count)
+{
+    for (uint32_t number = 0; number < h->groups && !h->error; ++number) {
+        struct j4_chain group;
+        j4_lock_group(h, number, F_RDLCK, &group);
+        hashed_add_keys(h, &group.data, keys, count);
+        j4_free_group(h, &group);
+    }
+}
+
+/* JR. A group is one data frame, found through the header's pointer table
+   and then through pointer frames. */
+
+struct jr_group {
+    uint64_t parent, frame; /* the offset of the pointer to the frame; the frame, or 0 */
+    uint32_t index, level;
+    uint64_t held, latch; /* what jr_find_group left locked, or 0 */
+    struct hashed_bytes data;
+};
+
+/* HASHRLock. A lock is named by an address in the file: of a field or a
+   table slot of the header, of a frame, or of a pointer in a pointer
+   frame. The byte locked is the address divided by 8 for the header, and
+   multiplied by 64 for the others.
+
+   jr_find_group leaves one lock on the group it found, until
+   jr_unlock_group. Which one it is depends on where the group's pointer
+   is:
+
+   - a table slot that has child slots, or an empty slot: the slot;
+   - a slot of the last table level with a frame: the frame;
+   - a pointer in a pointer frame, with a frame: the pointer;
+   - an empty pointer in a pointer frame: the pointer frame.
+
+   On the way down a frame is locked while it is read, and the lock of a
+   pointer is taken before the lock of its frame is given up. A pointer or
+   slot is locked for reading by READ and for writing by the others; a
+   frame is always locked for writing. Slots that hold a reference to
+   child slots are read without a lock. */
+static void jr_lock(struct hashed_file *h, uint64_t address, int type)
+{
+    hashed_lock(h, address <= 0xfff ? address >> 3 : address << 6, type);
+}
+
+static void jr_unlock(struct hashed_file *h, uint64_t address)
+{
+    hashed_unlock(h, address <= 0xfff ? address >> 3 : address << 6);
+}
+
+static void jr_unlock_group(struct hashed_file *h, struct jr_group *group)
+{
+    if (group->latch) jr_unlock(h, group->latch);
+    if (group->held) jr_unlock(h, group->held);
+    group->latch = group->held = 0;
+}
+
+static int jr_read_work(struct hashed_file *h, uint64_t at)
+{
+    if (!at || at % h->frame_size) {
+        if (!h->error) h->error = HASHED_CORRUPT;
+        return 0;
+    }
+    return hashed_get(h, at, h->work, h->frame_size);
+}
+
+static void jr_write_work(struct hashed_file *h, uint64_t at)
+{
+    hashed_put(h, at, h->work, h->frame_size);
+}
+
+static uint32_t jr_external(const struct hashed_file *h, uint32_t level)
+{
+    return h->external[level < (uint32_t)h->externals ? level : (uint32_t)h->externals - 1];
+}
+
+/* HASHRRehash: the child index in a pointer frame of a given level. */
+static uint32_t jr_rehash(const struct hashed_file *h, uint64_t hash, uint32_t level)
+{
+    uint32_t mask = 0xf0cc55aau, turn = level & 31;
+    if (turn) mask = mask << turn | mask >> (32 - turn);
+    return (uint32_t)((mask ^ hash) & 0x7fffffff) % jr_external(h, level);
+}
+
+/* HASHRHashUINT: the hash for even levels and the one for odd levels. */
+static void jr_hashes(const struct hashed_file *h, const unsigned char *key, size_t length,
+                      uint64_t hashes[2])
+{
+    hashes[0] = hashed_hash(key, length, h->hash_method);
+    hashes[1] = h->revision > 1 ? hashed_hash(key, length, 6) : hashes[0];
+}
+
+/* HASHRAllocateOVF: frames from the free list, or new ones at the end. The
+   list is locked at its two header fields, and the end of the file at the
+   field at 0x10. */
+static void jr_allocate(struct hashed_file *h, size_t count, uint64_t *frames)
+{
+    jr_lock(h, JR_FREE_HEAD, F_WRLCK);
+    jr_lock(h, JR_FREE_COUNT, F_WRLCK);
+    uint64_t head = hashed_get64(h, JR_FREE_HEAD), start = head;
+    unsigned char word[4];
+    hashed_get(h, JR_FREE_COUNT, word, 4);
+    uint32_t available = get32(word);
+    for (size_t i = 0; i < count; ++i) {
+        frames[i] = 0;
+        if (h->error) continue;
+        if (head) {
+            unsigned char frame[JR_FRAME_HEADER];
+            hashed_get(h, head, frame, sizeof frame);
+            if (head % h->frame_size || get16(frame) != JR_FREE) {
+                if (!h->error) h->error = HASHED_CORRUPT;
+                continue;
+            }
+            frames[i] = head;
+            head = get64(frame + 0x10);
+            --available;
+        } else {
+            jr_lock(h, 0x10, F_WRLCK);
+            uint64_t end = hashed_size(h);
+            unsigned char *zeros = hashed_memory(h->frame_size);
+            hashed_put(h, end, zeros, h->frame_size);
+            free(zeros);
+            frames[i] = end;
+            hashed_put64(h, JR_END_OF_FILE, end + h->frame_size);
+            available = 0;
+            jr_unlock(h, 0x10);
+        }
+    }
+    if (start) {
+        put32(word, available);
+        hashed_put(h, JR_FREE_COUNT, word, 4);
+        hashed_put64(h, JR_FREE_HEAD, head);
+    }
+    jr_unlock(h, JR_FREE_COUNT);
+    jr_unlock(h, JR_FREE_HEAD);
+}
+
+/* HASHRReleaseOVF: free a frame. For the first frame of a body chain, free
+   the chain. */
+static void jr_release(struct hashed_file *h, uint64_t at)
+{
+    jr_lock(h, JR_FREE_HEAD, F_WRLCK);
+    jr_lock(h, JR_FREE_COUNT, F_WRLCK);
+    uint64_t head = hashed_get64(h, JR_FREE_HEAD);
+    unsigned char word[4];
+    hashed_get(h, JR_FREE_COUNT, word, 4);
+    uint32_t available = get32(word);
+    while (at && !h->error) {
+        if (at % h->frame_size || at <= 0xfff || !jr_read_work(h, at)) {
+            if (!h->error) h->error = HASHED_CORRUPT;
+            break;
+        }
+        uint32_t kind = get16(h->work);
+        uint64_t after = get64(h->work + 0x10);
+        memset(h->work, 0, h->frame_size);
+        put16(h->work, JR_FREE);
+        put64(h->work + 0x10, head);
+        jr_write_work(h, at);
+        if (kind != JR_DATA && kind != JR_POINTERS && kind != JR_BODY) {
+            h->error = HASHED_CORRUPT;
+            break;
+        }
+        head = at;
+        ++available;
+        at = kind == JR_BODY ? after : 0;
+    }
+    put32(word, available);
+    hashed_put(h, JR_FREE_COUNT, word, 4);
+    hashed_put64(h, JR_FREE_HEAD, head);
+    jr_unlock(h, JR_FREE_COUNT);
+    jr_unlock(h, JR_FREE_HEAD);
+}
+
+/* HASHRFindRecord: the group of a key, locked. */
+static void jr_find_group(struct hashed_file *h, const char *key, size_t key_length, int type,
+                          struct jr_group *group)
+{
+    uint64_t hashes[2], pointer, parent;
+    jr_hashes(h, (const unsigned char *)key, key_length, hashes);
+    memset(group, 0, sizeof *group);
+    uint32_t base = 0, path = 0, width = 1, level = 0, index;
+    for (;;) {
+        int last = (int)level >= h->internals - 1;
+        index = (uint32_t)(hashes[level & 1] % h->internal[level]);
+        path = path * h->internal[level] + index;
+        parent = JR_TABLE + 8 * (uint64_t)(base + path);
+        pointer = hashed_get64(h, parent);
+        if (!pointer || pointer > 0xfff) {
+            if (last && pointer) break;
+            /* The slot can have changed before its lock was given. */
+            jr_lock(h, parent, type);
+            group->held = parent;
+            pointer = hashed_get64(h, parent);
+            if (!pointer || (pointer > 0xfff && !last)) break;
+            jr_unlock(h, parent);
+            group->held = 0;
+            if (pointer > 0xfff) break;
+        }
+        if (last) {
+            h->error = HASHED_CORRUPT; /* an internal reference where a frame was expected */
+            return;
+        }
+        width *= h->internal[level];
+        base += width;
+        ++level;
+    }
+    if ((int)level >= h->internals - 1) level = 0;
+    while (pointer && !h->error) {
+        jr_lock(h, pointer, F_WRLCK);
+        group->latch = pointer;
+        if (!jr_read_work(h, pointer)) return;
+        uint32_t kind = get16(h->work);
+        if ((kind != JR_DATA && kind != JR_POINTERS) || get64(h->work + 8) != parent
+            || get16(h->work + 4) != index || get16(h->work + 6) != level) {
+            h->error = HASHED_CORRUPT;
+            return;
+        }
+        if (kind == JR_DATA) {
+            size_t used = get16(h->work + 2), payload = h->frame_size - JR_FRAME_HEADER;
+            hashed_add(&group->data, h->work + JR_FRAME_HEADER, used < payload ? used : payload);
+            if (group->held) jr_unlock(h, pointer);
+            else group->held = pointer;
+            group->latch = 0;
+            break;
+        }
+        if (group->held) jr_unlock(h, group->held);
+        group->held = 0;
+        index = jr_rehash(h, hashes[level & 1], level);
+        if (JR_FRAME_HEADER + 8 * (size_t)index + 8 > h->frame_size) {
+            h->error = HASHED_CORRUPT;
+            return;
+        }
+        parent = pointer + JR_FRAME_HEADER + 8 * (uint64_t)index;
+        uint64_t child = get64(h->work + JR_FRAME_HEADER + 8 * (size_t)index);
+        ++level;
+        if (child) {
+            jr_lock(h, parent, type);
+            jr_unlock(h, pointer);
+            group->held = parent;
+        } else {
+            group->held = pointer;
+        }
+        group->latch = 0;
+        pointer = child;
+    }
+    if (h->error) return;
+    group->parent = parent;
+    group->frame = pointer;
+    group->index = index;
+    group->level = level;
+}
+
+/* HASHRReadLinkChain: a record body out of its group. */
+static void jr_read_body(struct hashed_file *h, uint64_t pointer, size_t length,
+                         struct hashed_bytes *body)
+{
+    uint64_t previous = 0;
+    uint32_t index = 0;
+    size_t start = body->length;
+    while (pointer && body->length - start < length) {
+        if (!jr_read_work(h, pointer)) return;
+        if (get16(h->work) != JR_BODY || get64(h->work + 8) != previous
+            || get16(h->work + 6) != (index & 0xffff)) {
+            h->error = HASHED_CORRUPT;
+            return;
+        }
+        hashed_add(body, h->work + JR_FRAME_HEADER, h->frame_size - JR_FRAME_HEADER);
+        previous = pointer;
+        pointer = get64(h->work + 0x10);
+        ++index;
+    }
+    if (body->length - start < length) h->error = HASHED_CORRUPT;
+    else body->length = start + length;
+}
+
+static uint64_t jr_write_body(struct hashed_file *h, const char *body, size_t length)
+{
+    size_t payload = h->frame_size - JR_FRAME_HEADER;
+    size_t count = length / payload + (length % payload != 0);
+    if (!count) return 0;
+    uint64_t *frames = hashed_memory(count * sizeof *frames);
+    jr_allocate(h, count, frames);
+    for (size_t index = 0; index < count && !h->error; ++index) {
+        size_t start = index * payload;
+        size_t chunk = length - start < payload ? length - start : payload;
+        put16(h->work, JR_BODY);
+        put16(h->work + 4, (uint32_t)(count - 1 - index));
+        put16(h->work + 6, (uint32_t)index);
+        put64(h->work + 8, index ? frames[index - 1] : 0);
+        put64(h->work + 0x10, index + 1 < count ? frames[index + 1] : 0);
+        memcpy(h->work + JR_FRAME_HEADER, body + start, chunk);
+        jr_write_work(h, frames[index]);
+    }
+    uint64_t first = frames[0];
+    free(frames);
+    return first;
+}
+
+/* JediReadRecordHASHR. */
+static int jr_read(struct hashed_file *h, const char *key, size_t key_length,
+                   struct hashed_bytes *body)
+{
+    struct jr_group group;
+    struct hashed_record r;
+    jr_find_group(h, key, key_length, F_RDLCK, &group);
+    int found = hashed_find(h, &group.data, key, key_length, &r);
+    if (found && !r.outside)
+        hashed_add(body, hashed_key(h, &group.data, &r) + key_length + 1, r.length);
+    else if (found) jr_read_body(h, r.pointer, r.length, body);
+    jr_unlock_group(h, &group);
+    free(group.data.data);
+    return found;
+}
+
+/* The header slot where the children of an internal slot start, or 0. */
+static uint32_t jr_child_table(const struct hashed_file *h, uint64_t slot)
+{
+    const uint32_t *mods = h->internal;
+    if (h->internals == 1) return 0;
+    if (slot < mods[0]) return mods[1] * (uint32_t)slot + mods[0];
+    uint32_t end = (mods[1] + 1) * mods[0];
+    if (slot < end && h->internals == 3) return end + mods[2] * ((uint32_t)slot - mods[0]);
+    return 0;
+}
+
+static void jr_frame(struct hashed_file *h, uint32_t kind, uint32_t used,
+                     const struct jr_group *group, const unsigned char *payload, size_t size)
+{
+    size_t room = h->frame_size - JR_FRAME_HEADER;
+    memset(h->work, 0, h->frame_size);
+    put16(h->work, kind);
+    put16(h->work + 2, used);
+    put16(h->work + 4, group->index);
+    put16(h->work + 6, group->level);
+    put64(h->work + 8, group->parent);
+    if (size) memcpy(h->work + JR_FRAME_HEADER, payload, size < room ? size : room);
+    jr_write_work(h, group->frame);
+}
+
+/* HASHRWriteGrp. A group that outgrew its frame is split: its records are
+   dealt out to children by the next level's hash, into the child slots of
+   its table slot when it has them, and otherwise under its own frame,
+   which becomes a pointer frame. */
+static void jr_write_group(struct hashed_file *h, struct jr_group *group, int top, int depth)
+{
+    struct hashed_bytes *data = &group->data;
+    size_t payload = h->frame_size - JR_FRAME_HEADER;
+    if ((data->length && data->length < JR_RECORD_HEADER) || depth > JR_DEPTH) {
+        if (!h->error) h->error = HASHED_CORRUPT;
+        return;
+    }
+    uint64_t original = group->frame, table = 0;
+    if (!group->frame) jr_allocate(h, 1, &group->frame);
+    if (h->error) return;
+    if (data->length <= payload) {
+        jr_frame(h, JR_DATA, (uint32_t)data->length, group, data->data, data->length);
+    } else {
+        uint32_t level = group->level;
+        if (group->parent <= 0xfff) {
+            uint32_t child = jr_child_table(h, (group->parent - JR_TABLE) / 8);
+            if (child) {
+                table = JR_TABLE + 8 * (uint64_t)child;
+                ++level;
+            }
+        }
+        uint32_t modulo = table ? h->internal[level] : jr_external(h, level);
+        uint32_t parity = level & 1;
+        if (group->parent <= 0xfff && (int)level >= h->internals - 1) level = 0;
+        struct hashed_bytes *parts = hashed_memory(modulo * sizeof *parts);
+        struct hashed_record r;
+        size_t at = 0;
+        while (hashed_next(h, data, &at, &r)) {
+            uint64_t hashes[2];
+            jr_hashes(h, hashed_key(h, data, &r), r.key_length, hashes);
+            uint32_t index = table ? (uint32_t)(hashes[parity] % modulo)
+                                   : jr_rehash(h, hashes[parity], level);
+            hashed_add(&parts[index], data->data + r.at, r.size);
+        }
+        if (!table) ++level;
+        unsigned char *pointers = hashed_memory(8 * (size_t)modulo);
+        uint32_t used = 0;
+        for (uint32_t index = 0; index < modulo && !h->error; ++index) {
+            if (!parts[index].length) continue;
+            ++used;
+            struct jr_group child = {0};
+            child.parent = (table ? table : group->frame + JR_FRAME_HEADER) + 8 * (uint64_t)index;
+            child.index = index;
+            child.level = level;
+            child.data = parts[index];
+            jr_write_group(h, &child, 0, depth + 1);
+            put64(pointers + 8 * (size_t)index, child.frame);
+        }
+        if (table) {
+            jr_lock(h, table, F_WRLCK);
+            hashed_put(h, table, pointers, 8 * (size_t)modulo);
+            jr_unlock(h, table);
+            group->frame = table;
+        } else {
+            jr_frame(h, JR_POINTERS, used, group, pointers, 8 * (size_t)modulo);
+        }
+        for (uint32_t index = 0; index < modulo; ++index) free(parts[index].data);
+        free(parts);
+        free(pointers);
+    }
+    if (!top || group->frame == original || h->error) return;
+    if (group->parent <= 0xfff) {
+        hashed_put64(h, group->parent, group->frame);
+        if (table) jr_release(h, original);
+    } else {
+        uint64_t base = group->parent & ~(uint64_t)0xfff;
+        if (!jr_read_work(h, base)) return;
+        put16(h->work + 2, get16(h->work + 2) + 1);
+        put64(h->work + (size_t)(group->parent - base), group->frame);
+        jr_write_work(h, base);
+    }
+}
+
+/* JediWriteRecordHASHR. A rewritten record moves to the end of its group. */
+static void jr_write(struct hashed_file *h, const char *key, size_t key_length, const char *body,
+                     size_t length)
+{
+    if (key_length > 0xffff || length > UINT32_MAX) {
+        h->error = 32768;
+        return;
+    }
+    uint64_t pointer = 0, old = 0;
+    if (length >= h->secondary) pointer = jr_write_body(h, body, length);
+    struct jr_group group;
+    struct hashed_record r;
+    jr_find_group(h, key, key_length, F_WRLCK, &group);
+    if (hashed_find(h, &group.data, key, key_length, &r)) {
+        old = r.pointer;
+        hashed_splice(&group.data, r.at, r.at + r.size, NULL, 0);
+    }
+    if (!h->error) {
+        unsigned char head[JR_RECORD_HEADER], offset[8];
+        put32(head, (uint32_t)key_length | (pointer ? JR_OUTSIDE : 0));
+        put32(head + 4, (uint32_t)length);
+        put32(head + 8, (uint32_t)hashed_time());
+        hashed_add(&group.data, head, sizeof head);
+        hashed_add(&group.data, key, key_length);
+        hashed_add(&group.data, "\377", 1);
+        if (pointer) {
+            put64(offset, pointer);
+            hashed_add(&group.data, offset, 8);
+        } else {
+            hashed_add(&group.data, body, length);
+            hashed_add(&group.data, "\377", 1);
+        }
+        jr_write_group(h, &group, 1, 0);
+        jr_unlock_group(h, &group);
+        if (old) jr_release(h, old);
+    }
+    jr_unlock_group(h, &group);
+    free(group.data.data);
+}
+
+/* HASHRDeallocateFrame, for the frame that is in the frame buffer. Returns
+   the number of frames given to the free list. A file made without
+   DEALLOCATE keeps the frame: it becomes an empty data frame, and the bytes
+   after its header stay as they were. */
+static int jr_deallocate(struct hashed_file *h, uint64_t at, int depth)
+{
+    uint32_t kind = get16(h->work), index = get16(h->work + 4), level = get16(h->work + 6);
+    uint64_t parent = get64(h->work + 8);
+    uint32_t lowest = h->min_split ? h->min_split - 1 : 0;
+    if (lowest > level || (kind != JR_DATA && kind != JR_POINTERS && kind != JR_BODY)
+        || depth > JR_DEPTH) {
+        if (!h->error) h->error = HASHED_CORRUPT;
+        return 0;
+    }
+    int wanted = kind == JR_DATA ? h->deallocate & 1 : kind == JR_POINTERS ? h->deallocate & 2 : 1;
+    uint64_t base = parent & ~(uint64_t)0xfff;
+    if (!wanted || lowest == level || !base) {
+        put16(h->work, JR_DATA);
+        put16(h->work + 2, 0);
+        jr_write_work(h, at);
+        return 0;
+    }
+    /* The parent frame is locked while its pointer goes. */
+    jr_lock(h, base, F_WRLCK);
+    if (!jr_read_work(h, base)) {
+        jr_unlock(h, base);
+        return 0;
+    }
+    size_t where = JR_FRAME_HEADER + 8 * (size_t)index;
+    if (where != parent - base || where + 8 > h->frame_size || get64(h->work + where) != at
+        || get16(h->work + 6) + 1 != level) {
+        h->error = HASHED_CORRUPT;
+        jr_unlock(h, base);
+        return 0;
+    }
+    uint32_t left = (get16(h->work + 2) - 1) & 0xffff;
+    int freed = 1;
+    if (!left && h->deallocate & 2) {
+        freed += jr_deallocate(h, base, depth + 1);
+    } else {
+        put16(h->work + 2, left);
+        put64(h->work + where, 0);
+        jr_write_work(h, base);
+    }
+    jr_unlock(h, base);
+    jr_release(h, at);
+    return freed;
+}
+
+/* JediDeleteRecordHASHR. Deleting a key that is not there writes nothing. */
+static void jr_delete(struct hashed_file *h, const char *key, size_t key_length)
+{
+    struct jr_group group;
+    struct hashed_record r;
+    jr_find_group(h, key, key_length, F_WRLCK, &group);
+    if (hashed_find(h, &group.data, key, key_length, &r) && !h->error) {
+        hashed_splice(&group.data, r.at, r.at + r.size, NULL, 0);
+        if (group.parent > 0xfff && !group.data.length && group.level >= h->min_split)
+            jr_deallocate(h, group.frame, 0);
+        else jr_write_group(h, &group, 0, 0);
+        jr_unlock_group(h, &group);
+        if (r.pointer) jr_release(h, r.pointer);
+    }
+    jr_unlock_group(h, &group);
+    free(group.data.data);
+}
+
+/* HASHRScanfileRead: groups in table order, depth first. The children of a
+   split slot come in place of the slot, and the children of a pointer
+   frame in index order. visit gets each data frame. */
+typedef void jr_visit(struct hashed_file *h, uint64_t frame, uint64_t parent,
+                      const struct hashed_bytes *data, void *context);
+
+static void jr_scan_frames(struct hashed_file *h, uint64_t pointer, uint32_t level, int depth,
+                           jr_visit *visit, void *context)
+{
+    if (!pointer || h->error) return;
+    if (depth > JR_DEPTH) {
+        h->error = HASHED_CORRUPT;
+        return;
+    }
+    /* A scan locks each slot and each frame for reading, alone, while it
+       reads it. */
+    jr_lock(h, pointer, F_RDLCK);
+    int read = jr_read_work(h, pointer);
+    jr_unlock(h, pointer);
+    if (!read) return;
+    uint32_t kind = get16(h->work);
+    size_t payload = h->frame_size - JR_FRAME_HEADER;
+    if (kind == JR_DATA) {
+        size_t used = get16(h->work + 2);
+        struct hashed_bytes data = {0};
+        hashed_add(&data, h->work + JR_FRAME_HEADER, used < payload ? used : payload);
+        visit(h, pointer, get64(h->work + 8), &data, context);
+        free(data.data);
+    } else if (kind == JR_POINTERS) {
+        size_t modulo = jr_external(h, level);
+        if (modulo > payload / 8) modulo = payload / 8;
+        unsigned char *children = hashed_memory(8 * modulo);
+        memcpy(children, h->work + JR_FRAME_HEADER, 8 * modulo);
+        for (size_t n = 0; n < modulo; ++n)
+            jr_scan_frames(h, get64(children + 8 * n), level + 1, depth + 1, visit, context);
+        free(children);
+    } else {
+        h->error = HASHED_CORRUPT;
+    }
+}
+
+static void jr_scan_slots(struct hashed_file *h, uint32_t start, int level, jr_visit *visit,
+                          void *context)
+{
+    for (uint32_t index = 0; index < h->internal[level] && !h->error; ++index) {
+        uint64_t slot = JR_TABLE + 8 * (uint64_t)(start + index);
+        jr_lock(h, slot, F_RDLCK);
+        uint64_t pointer = hashed_get64(h, slot);
+        jr_unlock(h, slot);
+        if (pointer && pointer <= 0xfff) {
+            if (level + 1 >= h->internals || pointer < JR_TABLE) h->error = HASHED_CORRUPT;
+            else jr_scan_slots(h, (uint32_t)((pointer - JR_TABLE) / 8), level + 1, visit, context);
+        } else {
+            jr_scan_frames(h, pointer, level >= h->internals - 1 ? 0 : (uint32_t)level, 0, visit,
+                           context);
+        }
+    }
+}
+
+struct jr_key_scan {
+    struct hashed_bytes *keys;
+    size_t *count;
+};
+
+static void jr_visit_keys(struct hashed_file *h, uint64_t frame, uint64_t parent,
+                          const struct hashed_bytes *data, void *context)
+{
+    struct jr_key_scan *scan = context;
+    (void)frame, (void)parent;
+    hashed_add_keys(h, data, scan->keys, scan->count);
+}
+
+/* The data frames that hold records, each with the offset of its pointer.
+   Every record is checked. */
+static void jr_visit_clear(struct hashed_file *h, uint64_t frame, uint64_t parent,
+                           const struct hashed_bytes *data, void *context)
+{
+    struct hashed_bytes *list = context;
+    struct hashed_record r;
+    unsigned char offsets[16];
+    size_t at = 0, records = 0;
+    while (hashed_next(h, data, &at, &r)) ++records;
+    if (!records) return;
+    put64(offsets, frame);
+    put64(offsets + 8, parent);
+    hashed_add(list, offsets, sizeof offsets);
+}
+
+/* JediClearFileHASHR: every data frame that holds records is deallocated,
+   and the bodies out of the group of its records are released. Each frame
+   is cleared under the lock of its group, if it still is the group it was
+   when the scan saw it. (TAFC locks the frames from the table down as it
+   goes, and leaves some of them locked; that is not followed.) */
+static void jr_clear(struct hashed_file *h)
+{
+    struct hashed_bytes list = {0};
+    jr_scan_slots(h, 0, 0, jr_visit_clear, &list);
+    for (size_t at = 0; at < list.length && !h->error; at += 16) {
+        uint64_t frame = get64(list.data + at), parent = get64(list.data + at + 8);
+        uint64_t lock = parent > 0xfff || jr_child_table(h, (parent - JR_TABLE) / 8) ? parent : frame;
+        struct hashed_bytes data = {0}, bodies = {0};
+        struct hashed_record r;
+        jr_lock(h, lock, F_WRLCK);
+        if (jr_read_work(h, frame) && get16(h->work) == JR_DATA && get64(h->work + 8) == parent
+            && get16(h->work + 2)) {
+            size_t used = get16(h->work + 2), payload = h->frame_size - JR_FRAME_HEADER;
+            hashed_add(&data, h->work + JR_FRAME_HEADER, used < payload ? used : payload);
+            for (size_t next = 0; hashed_next(h, &data, &next, &r);)
+                if (r.pointer) hashed_add(&bodies, &r.pointer, sizeof r.pointer);
+            if (!h->error) jr_deallocate(h, frame, 0);
+        }
+        jr_unlock(h, lock);
+        for (size_t next = 0; next < bodies.length && !h->error; next += sizeof r.pointer) {
+            memcpy(&r.pointer, bodies.data + next, sizeof r.pointer);
+            jr_release(h, r.pointer);
+        }
+        free(data.data);
+        free(bodies.data);
+    }
+    free(list.data);
+}
+
+/* J3 (HASH3) and JP (HASHP). The two have one structure: a group is a base
+   frame at a fixed place and a chain of overflow frames, and a record body
+   of the secondary size or more is a chain of body frames. JP holds file
+   offsets in 8 bytes where J3 has 4. */
+
+struct j3_group {
+    uint64_t base, *frames; /* the overflow frames */
+    size_t count;
+    uint32_t seq, outside;
+    int locked;
+    struct hashed_bytes data;
+};
+
+static void j3_unlock_group(struct hashed_file *h, struct j3_group *g)
+{
+    if (g->locked) hashed_unlock(h, g->base);
+    g->locked = 0;
+}
+
+static void j3_free_group(struct hashed_file *h, struct j3_group *g)
+{
+    j3_unlock_group(h, g);
+    free(g->frames);
+    free(g->data.data);
+}
+
+static size_t j3_at(const struct hashed_file *h, size_t field)
+{
+    return 2 * h->pointer + field;
+}
+
+static uint64_t j3_offset(const struct hashed_file *h, const unsigned char *p)
+{
+    return h->pointer == 8 ? get64(p) : get32(p);
+}
+
+static void j3_set_offset(const struct hashed_file *h, unsigned char *p, uint64_t n)
+{
+    if (h->pointer == 8) put64(p, n);
+    else put32(p, (uint32_t)n);
+}
+
+/* The header's free list: its first frame, the count, and the end of file. */
+static uint64_t j3_free_head(const struct hashed_file *h)
+{
+    return 0x24 + h->pointer;
+}
+
+static uint64_t j3_free_count(const struct hashed_file *h)
+{
+    return 0x24 + 2 * h->pointer;
+}
+
+static uint64_t j3_get(struct hashed_file *h, uint64_t at)
+{
+    unsigned char bytes[8];
+    hashed_get(h, at, bytes, h->pointer);
+    return j3_offset(h, bytes);
+}
+
+static void j3_put(struct hashed_file *h, uint64_t at, uint64_t n)
+{
+    unsigned char bytes[8];
+    j3_set_offset(h, bytes, n);
+    hashed_put(h, at, bytes, h->pointer);
+}
+
+static void j3_reserve_frames(struct j3_group *g, size_t count)
+{
+    if (count > SIZE_MAX / sizeof *g->frames) fail("record group is too large");
+    uint64_t *frames = realloc(g->frames, (count ? count : 1) * sizeof *frames);
+    if (!frames) fail("out of memory");
+    g->frames = frames;
+}
+
+/* JediHASH3ReadGroup. Every frame goes through the frame buffer. The group
+   is locked at its base frame, for reading or for writing, until
+   j3_free_group. */
+static void j3_read_group(struct hashed_file *h, uint32_t number, int type, struct j3_group *g)
+{
+    memset(g, 0, sizeof *g);
+    g->base = h->group_offset + (uint64_t)number * h->frame_size;
+    hashed_lock(h, g->base, type);
+    g->locked = 1;
+    if (!jr_read_work(h, g->base)) return;
+    const unsigned char *w = h->work;
+    size_t base_header = j3_at(h, J3_BASE_HEADER), overflow_header = j3_at(h, J3_STAMP);
+    uint64_t next = j3_offset(h, w);
+    uint32_t used = get32(w + j3_at(h, J3_USED));
+    /* JP keeps a second number in the high half of this field. */
+    if (h->pointer == 8) used &= 0xffff;
+    if (j3_offset(h, w + h->pointer) || get32(w + j3_at(h, J3_KIND)) != J3_BASE
+        || (next && used != h->frame_size) || used < base_header || used > h->frame_size) {
+        h->error = HASHED_CORRUPT;
+        return;
+    }
+    g->seq = get32(w + j3_at(h, J3_SEQ));
+    g->outside = get32(w + j3_at(h, J3_OUTSIDE));
+    hashed_add(&g->data, w + base_header, used - base_header);
+    uint64_t previous = g->base, limit = hashed_size(h) / h->frame_size;
+    size_t room = 0;
+    while (next && !h->error) {
+        if (g->count > limit || !jr_read_work(h, next)) {
+            if (!h->error) h->error = HASHED_CORRUPT;
+            break;
+        }
+        used = get32(w + j3_at(h, J3_USED));
+        if (j3_offset(h, w + h->pointer) != previous || get32(w + j3_at(h, J3_KIND)) != J3_OVERFLOW
+            || get32(w + j3_at(h, J3_SEQ)) != g->seq || used < overflow_header
+            || used > h->frame_size) {
+            h->error = HASHED_CORRUPT;
+            break;
+        }
+        if (g->count == room) j3_reserve_frames(g, room = room ? room * 2 : 8);
+        g->frames[g->count++] = next;
+        hashed_add(&g->data, w + overflow_header, used - overflow_header);
+        previous = next;
+        next = j3_offset(h, w);
+    }
+}
+
+static void j3_find_group(struct hashed_file *h, const char *key, size_t key_length, int type,
+                          struct j3_group *g)
+{
+    uint64_t hash = hashed_hash((const unsigned char *)key, key_length, h->hash_method);
+    j3_read_group(h, (uint32_t)(hash % h->groups), type, g);
+}
+
+/* A record body out of its group: a chain of body frames. */
+static void j3_read_body(struct hashed_file *h, uint64_t pointer, size_t length,
+                         struct hashed_bytes *out)
+{
+    size_t header = j3_at(h, J3_USED);
+    uint64_t previous = 0;
+    while (pointer && out->length < length && !h->error) {
+        if (!jr_read_work(h, pointer)) break;
+        if (get32(h->work + j3_at(h, J3_KIND)) != J3_BODY
+            || j3_offset(h, h->work + h->pointer) != previous) {
+            h->error = HASHED_CORRUPT;
+            break;
+        }
+        size_t take = h->frame_size - header;
+        if (take > length - out->length) take = length - out->length;
+        hashed_add(out, h->work + header, take);
+        previous = pointer;
+        pointer = j3_offset(h, h->work);
+    }
+    if (out->length < length && !h->error) h->error = HASHED_CORRUPT;
+}
+
+static int j3_read(struct hashed_file *h, const char *key, size_t key_length,
+                   struct hashed_bytes *body)
+{
+    struct j3_group g;
+    struct hashed_record r;
+    j3_find_group(h, key, key_length, F_RDLCK, &g);
+    int found = hashed_find(h, &g.data, key, key_length, &r);
+    if (found && r.outside) j3_read_body(h, r.pointer, r.length, body);
+    else if (found) hashed_add(body, hashed_key(h, &g.data, &r) + key_length + 1, r.length);
+    j3_free_group(h, &g);
+    return found;
+}
+
+/* A frame that can be free or hold a body: one after the groups. */
+static int j3_valid(const struct hashed_file *h, uint64_t at)
+{
+    return at && at % h->frame_size == 0
+           && at >= h->group_offset + (uint64_t)h->groups * h->frame_size;
+}
+
+/* HASH3AllocateOVF: frames from the free list, or new ones at the end of
+   the file. A frame taken from the list is not written. The list is
+   locked at its two header fields, and the end of the file at byte 2. */
+static void j3_allocate(struct hashed_file *h, size_t count, uint64_t *frames)
+{
+    hashed_lock(h, j3_free_head(h), F_WRLCK);
+    hashed_lock(h, j3_free_count(h), F_WRLCK);
+    uint64_t head = j3_get(h, j3_free_head(h));
+    uint32_t available = hashed_get32(h, j3_free_count(h));
+    for (size_t i = 0; i < count; ++i) {
+        frames[i] = 0;
+        if (h->error) continue;
+        if (head) {
+            unsigned char frame[20];
+            if (j3_valid(h, head)) hashed_get(h, head, frame, j3_at(h, J3_USED));
+            if (!j3_valid(h, head) || get32(frame + j3_at(h, J3_KIND)) != J3_FREE) {
+                if (!h->error) h->error = HASHED_CORRUPT;
+                continue;
+            }
+            frames[i] = head;
+            head = j3_offset(h, frame);
+            --available;
+        } else {
+            hashed_lock(h, 2, F_WRLCK);
+            uint64_t end = hashed_size(h);
+            unsigned char *zeros = hashed_memory(h->frame_size);
+            hashed_put(h, end, zeros, h->frame_size);
+            free(zeros);
+            frames[i] = end;
+            j3_put(h, 0x28 + 2 * h->pointer, end + h->frame_size);
+            available = 0;
+            hashed_unlock(h, 2);
+        }
+    }
+    hashed_put32(h, j3_free_count(h), available);
+    j3_put(h, j3_free_head(h), head);
+    hashed_unlock(h, j3_free_count(h));
+    hashed_unlock(h, j3_free_head(h));
+}
+
+/* HASH3ReleaseOVF: free a frame and the frames linked after it. Only the
+   frame headers are rewritten, and the last frame of the chain becomes the
+   head of the list. */
+static void j3_release(struct hashed_file *h, uint64_t at)
+{
+    hashed_lock(h, j3_free_head(h), F_WRLCK);
+    hashed_lock(h, j3_free_count(h), F_WRLCK);
+    uint64_t head = j3_get(h, j3_free_head(h));
+    uint32_t available = hashed_get32(h, j3_free_count(h));
+    while (at && !h->error) {
+        if (!j3_valid(h, at)) {
+            h->error = HASHED_CORRUPT;
+            break;
+        }
+        unsigned char frame[20] = {0};
+        uint64_t after = j3_get(h, at);
+        j3_set_offset(h, frame, head);
+        put32(frame + j3_at(h, J3_KIND), J3_FREE);
+        hashed_put(h, at, frame, j3_at(h, J3_USED));
+        ++available;
+        head = at;
+        at = after;
+    }
+    hashed_put32(h, j3_free_count(h), available);
+    j3_put(h, j3_free_head(h), head);
+    hashed_unlock(h, j3_free_count(h));
+    hashed_unlock(h, j3_free_head(h));
+}
+
+/* HASH3WriteGroup. The overflow frames are written whole from the frame
+   buffer, and the base frame as far as it is used. */
+static void j3_write_group(struct hashed_file *h, struct j3_group *g)
+{
+    size_t base_header = j3_at(h, J3_BASE_HEADER), overflow_header = j3_at(h, J3_STAMP);
+    size_t payload = h->frame_size - base_header, rest = h->frame_size - overflow_header;
+    size_t length = g->data.length;
+    size_t needed = length <= payload ? 1 : 1 + (length - payload + rest - 1) / rest;
+    size_t have = 1 + g->count;
+    unsigned char *w = h->work;
+    uint64_t first = 0;
+    ++g->seq;
+    if (needed == 1) {
+        if (have > 1) j3_release(h, g->frames[0]);
+    } else {
+        if (needed < have) {
+            j3_release(h, g->frames[needed - 1]);
+        } else if (needed > have) {
+            j3_reserve_frames(g, needed - 1);
+            j3_allocate(h, needed - have, g->frames + g->count);
+        }
+        g->count = needed - 1;
+        for (size_t i = 0; i < g->count && !h->error; ++i) {
+            size_t start = payload + i * rest, chunk = length - start < rest ? length - start : rest;
+            j3_set_offset(h, w, i + 1 < g->count ? g->frames[i + 1] : 0);
+            j3_set_offset(h, w + h->pointer, i ? g->frames[i - 1] : g->base);
+            put32(w + j3_at(h, J3_KIND), J3_OVERFLOW);
+            put32(w + j3_at(h, J3_USED), (uint32_t)(chunk + overflow_header));
+            put32(w + j3_at(h, J3_SEQ), g->seq);
+            memcpy(w + overflow_header, g->data.data + start, chunk);
+            hashed_put(h, g->frames[i], w, h->frame_size);
+        }
+        first = g->frames[0];
+    }
+    size_t used = length < payload ? length + base_header : h->frame_size;
+    /* JP: the high half tells a reader how many frames of memory the group
+       needs. It is 0 for a group shorter than a frame. */
+    size_t hint = h->pointer == 8 ? length / h->frame_size : 0;
+    j3_set_offset(h, w, first);
+    j3_set_offset(h, w + h->pointer, 0);
+    put32(w + j3_at(h, J3_KIND), J3_BASE);
+    put32(w + j3_at(h, J3_USED), (uint32_t)(used | (hint ? (hint + 1) << 16 : 0)));
+    put32(w + j3_at(h, J3_SEQ), g->seq);
+    put32(w + j3_at(h, J3_STAMP), (uint32_t)hashed_time());
+    put32(w + j3_at(h, J3_OUTSIDE), g->outside);
+    if (used > base_header) memcpy(w + base_header, g->data.data, used - base_header);
+    hashed_put(h, g->base, w, used);
+}
+
+/* JediWriteRecordHASH3. The body frames are written before the group is
+   read and locked, and the old body is released after the group's lock.
+   A rewritten record moves to the end of its group. */
+static void j3_write(struct hashed_file *h, const char *key, size_t key_length, const char *body,
+                     size_t length)
+{
+    if (key_length > 0xffff || length > UINT32_MAX) {
+        h->error = 22;
+        return;
+    }
+    uint64_t pointer = 0, old = 0;
+    if (length && length >= h->secondary) {
+        size_t header = j3_at(h, J3_USED), payload = h->frame_size - header;
+        size_t count = (length + payload - 1) / payload;
+        uint64_t *frames = hashed_memory(count * sizeof *frames);
+        j3_allocate(h, count, frames);
+        for (size_t i = 0; i < count && !h->error; ++i) {
+            size_t start = i * payload, chunk = length - start < payload ? length - start : payload;
+            j3_set_offset(h, h->work, i + 1 < count ? frames[i + 1] : 0);
+            j3_set_offset(h, h->work + h->pointer, i ? frames[i - 1] : 0);
+            put32(h->work + j3_at(h, J3_KIND), J3_BODY);
+            memcpy(h->work + header, body + start, chunk);
+            hashed_put(h, frames[i], h->work, h->frame_size);
+        }
+        pointer = frames[0];
+        free(frames);
+    }
+    struct j3_group g;
+    struct hashed_record r;
+    j3_find_group(h, key, key_length, F_WRLCK, &g);
+    if (hashed_find(h, &g.data, key, key_length, &r)) {
+        old = r.pointer;
+        hashed_splice(&g.data, r.at, r.at + r.size, NULL, 0);
+    }
+    if (!h->error) {
+        unsigned char head[JR_RECORD_HEADER], offset[8];
+        put32(head, (uint32_t)key_length | (pointer ? JR_OUTSIDE : 0));
+        put32(head + 4, (uint32_t)length);
+        put32(head + 8, (uint32_t)hashed_time());
+        hashed_add(&g.data, head, sizeof head);
+        hashed_add(&g.data, key, key_length);
+        hashed_add(&g.data, "\377", 1);
+        if (pointer) {
+            j3_set_offset(h, offset, pointer);
+            hashed_add(&g.data, offset, h->pointer);
+            ++g.outside;
+        } else {
+            hashed_add(&g.data, body, length);
+            hashed_add(&g.data, "\377", 1);
+        }
+        if (old) --g.outside;
+        j3_write_group(h, &g);
+        j3_unlock_group(h, &g);
+        if (old) j3_release(h, old);
+    }
+    j3_free_group(h, &g);
+}
+
+/* JediDeleteRecordHASH3. Deleting a key that is not there writes nothing. */
+static void j3_delete(struct hashed_file *h, const char *key, size_t key_length)
+{
+    struct j3_group g;
+    struct hashed_record r;
+    j3_find_group(h, key, key_length, F_WRLCK, &g);
+    if (hashed_find(h, &g.data, key, key_length, &r)) {
+        hashed_splice(&g.data, r.at, r.at + r.size, NULL, 0);
+        if (r.outside) --g.outside;
+        j3_write_group(h, &g);
+        j3_unlock_group(h, &g);
+        if (r.pointer) j3_release(h, r.pointer);
+    }
+    j3_free_group(h, &g);
+}
+
+/* JediClearFileHASH3: every group that holds records is written empty, and
+   then the bodies out of the group of its records are released. */
+static void j3_clear(struct hashed_file *h)
+{
+    for (uint32_t number = 0; number < h->groups && !h->error; ++number) {
+        struct j3_group g;
+        struct hashed_bytes bodies = {0};
+        struct hashed_record r;
+        j3_read_group(h, number, F_WRLCK, &g);
+        if (g.data.length > JR_RECORD_HEADER) {
+            for (size_t at = 0; hashed_next(h, &g.data, &at, &r);)
+                if (r.pointer) hashed_add(&bodies, &r.pointer, sizeof r.pointer);
+            if (!h->error) {
+                g.outside = 0;
+                g.data.length = 0;
+                j3_write_group(h, &g);
+                j3_unlock_group(h, &g);
+                for (size_t at = 0; at < bodies.length; at += sizeof r.pointer) {
+                    memcpy(&r.pointer, bodies.data + at, sizeof r.pointer);
+                    j3_release(h, r.pointer);
+                }
+            }
+        }
+        free(bodies.data);
+        j3_free_group(h, &g);
+    }
+}
+
+/* By group, then by position in the group. */
+static void j3_keys(struct hashed_file *h, struct hashed_bytes *keys, size_t *count)
+{
+    for (uint32_t number = 0; number < h->groups && !h->error; ++number) {
+        struct j3_group g;
+        j3_read_group(h, number, F_RDLCK, &g);
+        hashed_add_keys(h, &g.data, keys, count);
+        j3_free_group(h, &g);
+    }
+}
+
+/* UD: a directory, with a file for each record (observed in the
+   tafc-106034 image on 2026-12-03). The file is named by the key, where a
+   slash is written `]2f`. In the file a line feed stands for a field mark,
+   and a record that is not empty ends with a line feed. `.jbase_header`,
+   which CREATE-FILE puts there, is no record for SELECT and CLEARFILE. A
+   directory in it reads as an empty record. */
+
+#define UD_HEADER ".jbase_header"
+
+/* The path of a record's file, to free, or NULL for a key without one. */
+static char *ud_path(const struct hashed_file *h, const char *key, size_t key_length)
+{
+    size_t length = strlen(h->path), slashes = 0;
+    key_length = strnlen(key, key_length);
+    for (size_t i = 0; i < key_length; ++i) slashes += key[i] == '/';
+    if (!key_length) return NULL;
+    char *path = hashed_memory(length + key_length + 2 * slashes + 2), *out = path + length;
+    memcpy(path, h->path, length);
+    *out++ = '/';
+    for (size_t i = 0; i < key_length; ++i) {
+        if (key[i] == '/') {
+            memcpy(out, "]2f", 3);
+            out += 3;
+        } else *out++ = key[i];
+    }
+    *out = '\0';
+    return path;
+}
+
+static int ud_read(struct hashed_file *h, const char *key, size_t key_length,
+                   struct hashed_bytes *body)
+{
+    char *path = ud_path(h, key, key_length);
+    int fd = path ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+    free(path);
+    if (fd < 0) return 0;
+    struct stat st;
+    if (fstat(fd, &st) == 0 && !S_ISDIR(st.st_mode)) {
+        for (;;) {
+            hashed_reserve(body, 65536);
+            ssize_t n = read(fd, body->data + body->length, 65536);
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0) h->error = errno;
+            if (n <= 0) break;
+            body->length += (size_t)n;
+        }
+    }
+    close(fd);
+    if (body->length && body->data[body->length - 1] == '\n') --body->length;
+    for (size_t i = 0; i < body->length; ++i)
+        if (body->data[i] == '\n') body->data[i] = 254;
+    return 1;
+}
+
+static void ud_write(struct hashed_file *h, const char *key, size_t key_length, const char *body,
+                     size_t length)
+{
+    char *path = ud_path(h, key, key_length);
+    int fd = -1;
+    /* A key that names no file: TAFC gives 2 for an empty one. */
+    if (!path) h->error = ENOENT;
+    else if ((fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666)) < 0)
+        h->error = errno ? errno : 32768;
+    free(path);
+    if (fd < 0) return;
+    struct hashed_bytes text = {0};
+    hashed_add(&text, body, length);
+    for (size_t i = 0; i < length; ++i)
+        if (text.data[i] == 254) text.data[i] = '\n';
+    if (length && text.data[length - 1] != '\n') hashed_add(&text, "\n", 1);
+    for (size_t done = 0; done < text.length;) {
+        ssize_t n = write(fd, text.data + done, text.length - done);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            h->error = errno ? errno : 32768;
+            break;
+        }
+        done += (size_t)n;
+    }
+    free(text.data);
+    if (close(fd) && !h->error) h->error = errno;
+}
+
+static void ud_delete(struct hashed_file *h, const char *key, size_t key_length)
+{
+    char *path = ud_path(h, key, key_length);
+    struct stat st;
+    if (path && lstat(path, &st) == 0) {
+        if (S_ISDIR(st.st_mode)) h->error = EISDIR;
+        else if (unlink(path) && errno != ENOENT) h->error = errno;
+    }
+    free(path);
+}
+
+/* The names in the directory that are records, each after a field mark. */
+static void ud_names(struct hashed_file *h, struct hashed_bytes *names, size_t *count)
+{
+    DIR *directory = opendir(h->path);
+    if (!directory) {
+        h->error = errno;
+        return;
+    }
+    for (struct dirent *entry; (entry = readdir(directory)) != NULL;) {
+        const char *name = entry->d_name;
+        if (!strcmp(name, ".") || !strcmp(name, "..") || !strcmp(name, UD_HEADER)) continue;
+        hashed_add(names, "\376", 1);
+        hashed_add(names, name, strlen(name));
+        ++*count;
+    }
+    closedir(directory);
+}
+
+/* CLEARFILE removes the files and leaves the directories. */
+static void ud_clear(struct hashed_file *h)
+{
+    struct hashed_bytes names = {0};
+    size_t count = 0;
+    ud_names(h, &names, &count);
+    hashed_add(&names, "\376", 1);
+    for (size_t at = 1; at < names.length && !h->error;) {
+        size_t end = at;
+        while (names.data[end] != 254) ++end;
+        char *path = hashed_memory(strlen(h->path) + (end - at) + 2);
+        sprintf(path, "%s/%.*s", h->path, (int)(end - at), (const char *)names.data + at);
+        struct stat st;
+        if (lstat(path, &st) == 0 && !S_ISDIR(st.st_mode) && unlink(path) && errno != ENOENT)
+            h->error = errno;
+        free(path);
+        at = end + 1;
+    }
+    free(names.data);
+}
+
+/* The keys in the order the directory gives its names. */
+static void ud_keys(struct hashed_file *h, struct hashed_bytes *keys, size_t *count)
+{
+    ud_names(h, keys, count);
+    size_t out = 0;
+    for (size_t at = 0; at < keys->length; ++at) {
+        if (at + 3 <= keys->length && !memcmp(keys->data + at, "]2f", 3)) {
+            keys->data[out++] = '/';
+            at += 2;
+        } else keys->data[out++] = keys->data[at];
+    }
+    keys->length = out;
+}
+
+/* The driver table: what a file statement does for each type. */
+
+static struct hashed_file *hashed_open(const char *path)
+{
+    int writable = 1;
+    int fd = open(path, O_RDWR | O_CLOEXEC);
+    if (fd < 0) {
+        writable = 0;
+        fd = open(path, O_RDONLY | O_CLOEXEC);
+    }
+    if (fd < 0) return NULL;
+    struct stat st;
+    unsigned char head[HASHED_PAGE] = {0};
+    struct hashed_file *h = NULL;
+    if (fstat(fd, &st) == 0 && S_ISDIR(st.st_mode)) {
+        /* Any directory is a UD file. */
+        h = hashed_memory(sizeof *h + strlen(path) + 1);
+        strcpy(h->path, path);
+        h->fd = fd;
+        h->type = 'U';
+        h->writable = access(path, W_OK) == 0;
+        return h;
+    }
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && pread(fd, head, sizeof head, 0) >= J4_HEADER) {
+        h = hashed_memory(sizeof *h + strlen(path) + 1);
+        strcpy(h->path, path);
+        h->fd = fd;
+        h->writable = writable;
+        h->frame_size = get32(head + 0x08);
+        h->secondary = get32(head + 0x0c);
+        int usable = 0;
+        if (!memcmp(head, "JBC__HS4", 8)) {
+            h->type = '4';
+            h->groups = get32(head + 0x10);
+            h->hash_method = get32(head + 0x20);
+            h->group_offset = get64(head + 0x28);
+            usable = h->groups && h->frame_size > J4_FRAME_HEADER && h->frame_size <= 1 << 24;
+        } else if (!memcmp(head, "JBC__HSR", 8)) {
+            h->type = 'R';
+            h->revision = get32(head + 0x14);
+            h->hash_method = get32(head + 0x1c);
+            h->internal[0] = get32(head + 0x10) & 0xffff;
+            h->internal[1] = get32(head + 0x40) & 0xffff;
+            h->internal[2] = get32(head + 0xc4) & 0xffff;
+            h->internals = !h->internal[0] ? 0 : !h->internal[1] ? 1 : !h->internal[2] ? 2 : 3;
+            while (h->externals < 32 && get16(head + 0x84 + 2 * h->externals)) {
+                h->external[h->externals] = get16(head + 0x84 + 2 * h->externals);
+                ++h->externals;
+            }
+            h->min_split = get32(head + 0xc8) & 0xffff;
+            h->deallocate = get32(head + 0xcc);
+            /* Several of TAFC's routines take the frame size as 4096. */
+            usable = h->internals && h->externals && h->revision <= 2
+                     && h->frame_size == HASHED_PAGE && st.st_size >= HASHED_PAGE;
+            if (usable) h->work = hashed_memory(h->frame_size);
+        } else if (!memcmp(head, "JBC__HS3", 8) || !memcmp(head, "JBC__HSP", 8)) {
+            h->type = head[7] == '3' ? '3' : 'P';
+            h->pointer = h->type == '3' ? 4 : 8;
+            h->groups = get32(head + 0x10);
+            h->hash_method = get32(head + 0x1c);
+            h->group_offset = j3_offset(h, head + 0x24);
+            /* In JP the count of used bytes of a frame has 16 bits. */
+            usable = h->groups && h->frame_size > j3_at(h, J3_BASE_HEADER)
+                     && h->frame_size <= (h->type == 'P' ? 0x8000 : 1 << 26)
+                     && h->group_offset && h->group_offset % h->frame_size == 0;
+            if (usable) h->work = hashed_memory(h->frame_size);
+        }
+        if (!usable) {
+            free(h);
+            h = NULL;
+        }
+    }
+    if (!h) close(fd);
+    return h;
+}
+
+static void hashed_close(struct hashed_file *h)
+{
+    close(h->fd);
+    free(h->work);
+    free(h->found);
+    free(h);
+}
+
+static const char *hashed_type(const struct hashed_file *h)
+{
+    return h->type == '4' ? "J4" : h->type == 'R' ? "JR" : h->type == '3' ? "J3"
+           : h->type == 'P' ? "JP" : "UD";
+}
+
+static const char *hashed_value(struct hashed_bytes *bytes)
+{
+    char *out = allocate(bytes->length);
+    if (bytes->length) memcpy(out, bytes->data, bytes->length);
+    finish_bytes(out, bytes->length);
+    free(bytes->data);
+    return out;
+}
+
+/* The record of a key, or NULL when the file has none or cannot be read:
+   h->error then tells which. */
+static const char *hashed_read(struct hashed_file *h, const char *key)
+{
+    struct hashed_bytes body = {0};
+    size_t key_length = jbc_size(key);
+    h->error = 0;
+    int found = h->type == '4' ? j4_read(h, key, key_length, &body)
+                : h->type == 'R' ? jr_read(h, key, key_length, &body)
+                : h->type == 'U' ? ud_read(h, key, key_length, &body)
+                : j3_read(h, key, key_length, &body);
+    if (found && !h->error) return hashed_value(&body);
+    free(body.data);
+    return NULL;
+}
+
+static int hashed_write(struct hashed_file *h, const char *key, const char *value)
+{
+    size_t key_length = jbc_size(key), length = jbc_size(value);
+    h->error = h->writable ? 0 : 24576;
+    if (key_length > 0x0fffffff || length > UINT32_MAX) h->error = 32768;
+    if (h->error) return h->error;
+    if (h->type == '4') j4_write(h, key, key_length, value, length);
+    else if (h->type == 'R') jr_write(h, key, key_length, value, length);
+    else if (h->type == 'U') ud_write(h, key, key_length, value, length);
+    else j3_write(h, key, key_length, value, length);
+    return h->error;
+}
+
+static int hashed_delete(struct hashed_file *h, const char *key)
+{
+    size_t key_length = jbc_size(key);
+    h->error = h->writable ? 0 : 24576;
+    if (h->error) return h->error;
+    if (h->type == '4') j4_delete(h, key, key_length);
+    else if (h->type == 'R') jr_delete(h, key, key_length);
+    else if (h->type == 'U') ud_delete(h, key, key_length);
+    else j3_delete(h, key, key_length);
+    return h->error;
+}
+
+/* The name a dictionary's own record has: `name` for the file `name]D`,
+   or NULL for a file that is no dictionary. */
+static const char *hashed_dictionary_name(const struct hashed_file *h)
+{
+    const char *base = strrchr(h->path, '/');
+    base = base ? base + 1 : h->path;
+    size_t length = strlen(base);
+    if (length < 3 || strcmp(base + length - 2, "]D")) return NULL;
+    char *name = allocate(length - 2);
+    memcpy(name, base, length - 2);
+    return finish_bytes(name, length - 2);
+}
+
+/* A dictionary made without its data section holds the record `name` =
+   "Q", which makes the name open the dictionary. Clearing the dictionary
+   puts that record back (TAFC PB201214, observed 2026-12-03 for CLEARFILE
+   and for CLEAR-FILE: the group is written twice). */
+static int hashed_clear(struct hashed_file *h)
+{
+    h->error = h->writable ? 0 : 24576;
+    if (h->error) return h->error;
+    const char *name = hashed_dictionary_name(h), *own = name ? hashed_read(h, name) : NULL;
+    int pointer = own && !strcmp(own, "Q");
+    h->error = 0;
+    if (h->type == '4') j4_clear(h);
+    else if (h->type == 'R') jr_clear(h);
+    else if (h->type == 'U') ud_clear(h);
+    else j3_clear(h);
+    if (!h->error && pointer) hashed_write(h, name, "Q");
+    return h->error;
+}
+
+/* The keys in the order of TAFC's SELECT, with a field mark between them;
+   NULL when the file cannot be read. */
+static const char *hashed_keys(struct hashed_file *h, size_t *count)
+{
+    struct hashed_bytes keys = {0};
+    *count = 0;
+    h->error = 0;
+    if (h->type == '4') {
+        j4_keys(h, &keys, count);
+    } else if (h->type == 'R') {
+        struct jr_key_scan scan = {&keys, count};
+        jr_scan_slots(h, 0, 0, jr_visit_keys, &scan);
+    } else if (h->type == 'U') {
+        ud_keys(h, &keys, count);
+    } else {
+        j3_keys(h, &keys, count);
+    }
+    if (h->error) {
+        free(keys.data);
+        return NULL;
+    }
+    /* Each key came after a field mark. */
+    if (keys.length) memmove(keys.data, keys.data + 1, --keys.length);
+    return hashed_value(&keys);
+}
+
+#ifdef JBC_EXECUTE
+/* CREATE-FILE, as TAFC PB201214 runs it (observed in the tafc-106034
+   image on 2026-12-03; J4-JR-REIMPLEMENTATION.md lists what was seen):
+
+       CREATE-FILE [DICT|DATA] name [dict-size] [data-size] [NAME=value ...]
+
+   A size is modulo[,separation[,secondary]]. A J4, J3 or JP file needs
+   one, and a JR or UD file ignores it. DICT or DATA makes one section,
+   with the first size. The qualifiers are TYPE (J4, the default, JR, J3,
+   JP or UD), HASHMETHOD and, for JR, INTMODS, EXTMODS, SECSIZE and
+   DEALLOCATE; others are ignored. The dictionary is the file `name]D`.
+   Making it writes the record `name` = "Q" into it, and making the data
+   section deletes that record: both leave their marks in the file, as in
+   TAFC's. */
+
+/* A file is opened once in a process, because closing a descriptor of a
+   file gives up all the locks the process has on it. */
+static struct hashed_file *disk_file_at(const char *path);
+
+static int create_bytes(int fd, const unsigned char *data, size_t size)
+{
+    while (size) {
+        ssize_t n = write(fd, data, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return 0;
+        data += n;
+        size -= (size_t)n;
+    }
+    return 1;
+}
+
+/* The length from which a record body is kept out of its group: so many
+   frames, and at least 32 bytes. TAFC multiplies in 32 bits with a sign,
+   so a product that comes out negative also gives 32 (observed
+   2026-12-03: 1,1,1048575 for J4 and JP, 1,1,4194303 for J3). */
+static uint32_t create_threshold(uint32_t frame_size, uint32_t secondary)
+{
+    uint32_t threshold = frame_size * secondary;
+    return threshold < 0x20 || threshold > 0x7fffffff ? 0x20 : threshold;
+}
+
+/* JediCreateFileHASH4: a header frame and a frame for each group. */
+static int j4_create(const char *path, uint32_t modulo, uint32_t separation, uint32_t secondary,
+                     uint32_t method, uint64_t stamp)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0) return 0;
+    uint32_t frame_size = separation * HASHED_PAGE, groups = modulo | 1;
+    unsigned char *frame = hashed_memory(frame_size);
+    memcpy(frame, "JBC__HS4", 8);
+    put32(frame + 0x08, frame_size);
+    put32(frame + 0x0c, create_threshold(frame_size, secondary));
+    put32(frame + 0x10, groups);
+    put32(frame + 0x14, 1);
+    put64(frame + 0x18, stamp);
+    put32(frame + 0x20, method);
+    put64(frame + 0x28, frame_size);
+    int made = create_bytes(fd, frame, frame_size);
+    memset(frame, 0, J4_HEADER);
+    put32(frame + 0x20, 1); /* the sequence number */
+    put64(frame + 0x24, stamp);
+    for (uint64_t number = 1; made && number <= groups; ++number) {
+        put64(frame + 0x18, number * frame_size);
+        made = create_bytes(fd, frame, frame_size);
+    }
+    free(frame);
+    if (close(fd)) made = 0;
+    if (!made) unlink(path);
+    return made;
+}
+
+/* JediCreateFileHASHR without preallocation: a header and nothing else. */
+static int jr_create(const char *path, const uint32_t *internal, const uint32_t *external,
+                     int externals, uint32_t threshold, uint32_t method, uint32_t deallocate,
+                     uint64_t stamp)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0) return 0;
+    unsigned char head[HASHED_PAGE] = {0};
+    memcpy(head, "JBC__HSR", 8);
+    put32(head + 0x08, HASHED_PAGE);
+    put32(head + 0x0c, threshold < 0x20 ? 0x20 : threshold);
+    put32(head + 0x10, internal[0]);
+    put32(head + 0x14, 2);
+    put32(head + 0x18, (uint32_t)stamp);
+    put32(head + 0x1c, method);
+    put32(head + 0x20, 0x240);
+    put64(head + 0x24, HASHED_PAGE);
+    put64(head + JR_END_OF_FILE, HASHED_PAGE);
+    put32(head + 0x40, internal[1]);
+    for (int n = 0; n < externals; ++n) put16(head + 0x84 + 2 * n, external[n]);
+    put32(head + 0xc4, internal[2]);
+    put32(head + 0xcc, deallocate);
+    int made = create_bytes(fd, head, sizeof head);
+    if (close(fd)) made = 0;
+    if (!made) unlink(path);
+    return made;
+}
+
+/* JediCreateHASH3: a header frame and a base frame for each group. A
+   separation is 1024 bytes in J3 and 4096 in JP. */
+static int j3_create(const char *path, int jp, uint32_t modulo, uint32_t separation,
+                     uint32_t secondary, uint32_t method, uint64_t stamp)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0) return 0;
+    uint32_t frame_size = separation * (jp ? 4096 : 1024), groups = modulo | 1;
+    uint64_t end = (uint64_t)frame_size * ((uint64_t)groups + 1);
+    size_t pointer = jp ? 8 : 4;
+    unsigned char *frame = hashed_memory(frame_size);
+    memcpy(frame, jp ? "JBC__HSP" : "JBC__HS3", 8);
+    put32(frame + 0x08, frame_size);
+    put32(frame + 0x0c, create_threshold(frame_size, secondary));
+    put32(frame + 0x10, groups);
+    put32(frame + 0x14, jp ? 3 : 1);
+    put32(frame + 0x18, (uint32_t)stamp);
+    put32(frame + 0x1c, method);
+    put32(frame + 0x20, jp ? 0x40 : 0x20);
+    /* The offset of the first group, and the end of the file. */
+    if (jp) {
+        put64(frame + 0x24, frame_size);
+        put64(frame + 0x38, end);
+    } else {
+        put32(frame + 0x24, frame_size);
+        put32(frame + 0x30, (uint32_t)end);
+    }
+    int made = create_bytes(fd, frame, frame_size);
+    memset(frame, 0, 0x40);
+    put32(frame + 2 * pointer + J3_KIND, J3_BASE);
+    put32(frame + 2 * pointer + J3_USED, (uint32_t)(2 * pointer + J3_BASE_HEADER));
+    put32(frame + 2 * pointer + J3_STAMP, (uint32_t)stamp);
+    for (uint32_t number = 0; made && number < groups; ++number)
+        made = create_bytes(fd, frame, frame_size);
+    free(frame);
+    if (close(fd)) made = 0;
+    if (!made) unlink(path);
+    return made;
+}
+
+/* A UD file: a directory, and in it the file `.jbase_header` of four
+   zero bytes that everybody may write. */
+static int ud_create(const char *path)
+{
+    if (mkdir(path, 0777)) return 0;
+    const char *header = jbc_concat(path, "/" UD_HEADER);
+    int fd = open(header, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0) return 0;
+    int made = create_bytes(fd, (const unsigned char *)"\0\0\0", 4);
+    if (fchmod(fd, 0666)) made = 0;
+    if (close(fd)) made = 0;
+    return made;
+}
+
+/* A list of numbers between commas, at most `limit` of them. Returns how
+   many, or -1 for anything else. */
+static int create_numbers(const char *text, uint32_t *out, int limit)
+{
+    int count = 0;
+    while (*text) {
+        if (count == limit || *text < '0' || *text > '9') return -1;
+        uint64_t n = 0;
+        while (*text >= '0' && *text <= '9') {
+            n = n * 10 + (uint64_t)(*text++ - '0');
+            if (n > UINT32_MAX) return -1;
+        }
+        out[count++] = (uint32_t)n;
+        if (*text == ',' && text[1]) ++text;
+        else if (*text) return -1;
+    }
+    return count;
+}
+
+struct create_options {
+    char type; /* as in struct hashed_file */
+    uint32_t method, internal[3], external[32], threshold, deallocate;
+    int externals;
+    uint64_t stamp;
+};
+
+static void create_text(struct hashed_bytes *out, const char *a, const char *b, const char *c)
+{
+    hashed_add(out, a, strlen(a));
+    hashed_add(out, b, strlen(b));
+    hashed_add(out, c, strlen(c));
+}
+
+/* What CREATE-FILE prints and what RETURNING gets for it. */
+static void create_report(struct hashed_bytes out[2], const char *line, const char *code)
+{
+    create_text(&out[0], line, "\n", "");
+    create_text(&out[1], out[1].length ? "\376" : "", code, "");
+}
+
+static void create_parents(const char *path)
+{
+    char *copy = hashed_memory(strlen(path) + 1);
+    strcpy(copy, path);
+    for (char *slash = strchr(copy + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
+        *slash = '\0';
+        mkdir(copy, 0777);
+        *slash = '/';
+    }
+    free(copy);
+}
+
+/* One section. Returns the exit status: 0, 1 when the file is there or
+   cannot be made, 22 for a size that will not do. */
+static int create_section(const struct create_options *o, const char *name, int dictionary,
+                          const char *size, struct hashed_bytes out[2])
+{
+    const char *path = dictionary ? jbc_concat(name, "]D") : name;
+    const char *base = strrchr(name, '/');
+    base = base ? base + 1 : name;
+    uint32_t n[3] = {0, 1, 2};
+    int sizes = size ? create_numbers(size, n, 3) : 0;
+    /* The record that marks a dictionary without its data section goes
+       before the data section's size is looked at, so it also goes when
+       the size will not do. */
+    if (!dictionary && access(path, F_OK)) {
+        struct hashed_file *d = disk_file_at(jbc_concat(name, "]D"));
+        if (d) hashed_delete(d, base);
+    }
+    /* TAFC takes a separation of 8 for JP and not 9, and 65536 for J3 and
+       not 2097152 (observed 2026-12-03). jbcc stops J3 at 65536. */
+    uint32_t separations = o->type == '4' ? 4096 : o->type == 'P' ? 8 : 65536;
+    if (o->type != 'R' && o->type != 'U'
+        && (sizes < 1 || !n[0] || !n[1] || n[1] > separations || n[0] > 0x7fffffff)) {
+        create_report(out, "[ 416 ] Illegal or missing modulo or separation",
+                      "416\375\375JEDI_FILEOP_MOD_SEP");
+        return 22;
+    }
+    create_parents(path);
+    int made = o->type == 'R' ? jr_create(path, o->internal, o->external, o->externals,
+                                          o->threshold, o->method, o->deallocate, o->stamp)
+               : o->type == 'U' ? ud_create(path)
+               : o->type == '4' ? j4_create(path, n[0], n[1], n[2], o->method, o->stamp)
+               : j3_create(path, o->type == 'P', n[0], n[1], n[2], o->method, o->stamp);
+    if (!made && errno == EEXIST) {
+        const char *shown = dictionary ? jbc_concat("DICT ", name) : name;
+        create_report(out, jbc_concat(dictionary ? "[ 413 ] File name " : "[ 409 ] File name ",
+                                      jbc_concat(shown, " already exists")),
+                      jbc_concat(dictionary ? "413\375" : "409\375",
+                                 jbc_concat(shown, dictionary ? "\375JEDI_FILEOP_FILE_EXISTS_MD"
+                                                              : "\375JEDI_FILEOP_FILE_EXISTS_DATA")));
+        return 1;
+    }
+    if (!made) {
+        fprintf(stderr, "CREATE-FILE: cannot create %s: %s\n", path, strerror(errno));
+        return 1;
+    }
+    const char *type = o->type == 'R' ? "JR" : o->type == 'U' ? "UD" : o->type == '3' ? "J3"
+                       : o->type == 'P' ? "JP" : "J4";
+    create_report(out, jbc_concat(jbc_concat("[ 417 ] File ", path),
+                                  jbc_concat(" created , type = ", type)),
+                  jbc_concat(jbc_concat("417\375", path),
+                             jbc_concat(jbc_concat("\375", type), "\375\375JEDI_FILEOP_CREATE_OK")));
+    struct hashed_file *d = dictionary ? disk_file_at(path) : NULL;
+    if (d) hashed_write(d, base, "Q");
+    return 0;
+}
+
+/* Run a CREATE-FILE command. Returns its exit status, or -1 when the
+   command is another one. out[0] gets what it prints and out[1] the
+   RETURNING value. */
+static int hashed_create_file(const char *command, struct hashed_bytes out[2])
+{
+    char *text = hashed_memory(strlen(command) + 1), *words[64];
+    strcpy(text, command);
+    int count = 0;
+    for (char *word = strtok(text, " \t"); word && count < 64; word = strtok(NULL, " \t"))
+        words[count++] = word;
+    if (!count || (strcmp(words[0], "CREATE-FILE") && strcmp(words[0], "create-file"))) {
+        free(text);
+        return -1;
+    }
+    struct create_options o = {0};
+    o.type = '4';
+    o.method = 5;
+    o.internal[0] = 3, o.internal[1] = 7, o.internal[2] = 19;
+    o.external[0] = 31;
+    o.externals = 1;
+    o.threshold = HASHED_PAGE / 2;
+    o.stamp = hashed_time();
+    const char *name = NULL, *sizes[2] = {NULL, NULL}, *failure = NULL;
+    int section = 0, given = 0, first = 1; /* section: 'D' for DICT, 'A' for DATA */
+    if (count > 1 && (!strcmp(words[1], "DICT") || !strcmp(words[1], "DATA"))) {
+        section = words[1][1] == 'I' ? 'D' : 'A';
+        first = 2;
+    }
+    for (int i = first; i < count && !failure; ++i) {
+        char *word = words[i], *value = strchr(word, '=');
+        uint32_t n[32] = {0};
+        if (!name) {
+            name = word;
+        } else if (!value) {
+            if (given == 2) failure = "FORMAT";
+            else sizes[given++] = word;
+        } else {
+            *value++ = '\0';
+            if (!strcmp(word, "TYPE")) {
+                /* The type is taken in either case. */
+                for (char *c = value; *c; ++c)
+                    if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
+                if (!strcmp(value, "JR")) o.type = 'R';
+                else if (!strcmp(value, "J3")) o.type = '3';
+                else if (!strcmp(value, "JP")) o.type = 'P';
+                else if (!strcmp(value, "UD")) o.type = 'U';
+                else if (!strcmp(value, "J4")) o.type = '4';
+                else failure = "TYPE";
+            } else if (!strcmp(word, "HASHMETHOD")) {
+                if (create_numbers(value, n, 1) == 1) o.method = n[0];
+            } else if (!strcmp(word, "SECSIZE")) {
+                if (create_numbers(value, n, 1) == 1) o.threshold = n[0];
+            } else if (!strcmp(word, "DEALLOCATE")) {
+                o.deallocate = *value == 'D' ? 1 : *value == 'P' ? 3 : 0;
+            } else if (!strcmp(word, "INTMODS")) {
+                int mods = create_numbers(value, n, 3);
+                uint64_t slots = 0, width = 1;
+                for (int m = 0; m < mods; ++m) {
+                    /* TAFC: "Internal hash values must ascend." */
+                    if (!n[m] || n[m] > 0xffff || (m && n[m] <= n[m - 1])) mods = -1;
+                    else slots += width *= n[m];
+                }
+                /* The header's pointer table has 485 slots. */
+                if (mods < 1 || slots > 485) failure = "SIZE";
+                else for (int m = 0; m < 3; ++m) o.internal[m] = m < mods ? n[m] : 0;
+            } else if (!strcmp(word, "EXTMODS")) {
+                int mods = create_numbers(value, n, 32);
+                for (int m = 0; m < mods; ++m)
+                    if (!n[m] || n[m] > (HASHED_PAGE - JR_FRAME_HEADER) / 8) mods = -1;
+                if (mods < 1) failure = "SIZE";
+                else {
+                    memcpy(o.external, n, sizeof o.external);
+                    o.externals = mods;
+                }
+            }
+        }
+    }
+    int status = 0;
+    if (!name) {
+        create_report(out, "[ 200 ] No file name specified", "200\375JEDI_FILEOP_NO_FILE_NAME");
+        status = 1;
+    } else if (failure && !strcmp(failure, "FORMAT")) {
+        create_report(out, "** Error [ JEDI_FILEOP_FORMAT_ERROR ] **\n"
+                           "File operation command format error",
+                      "JEDI_FILEOP_FORMAT_ERR\375JEDI_FILEOP_FORMAT_ERR");
+        status = 1;
+    } else if (failure && !strcmp(failure, "TYPE")) {
+        create_report(out, "** Error [ JEDI_FILEOP_ILLEGAL_CMD ] **\n"
+                           "Illegal file operation command passed to jedi",
+                      "JEDI_FILEOP_ILLEGAL_CMD\375JEDI_FILEOP_ILLEGAL_CMD");
+        status = 1;
+    } else if (failure || (o.type == 'R' && !o.internal[0])) {
+        create_report(out, "[ 416 ] Illegal or missing modulo or separation",
+                      "416\375\375JEDI_FILEOP_MOD_SEP");
+        status = 22;
+    } else {
+        if (section != 'A') status = create_section(&o, name, 1, sizes[0], out);
+        if (!status && section != 'D')
+            status = create_section(&o, name, 0, sizes[section ? 0 : 1], out);
+    }
+    free(text);
+    return status;
+}
+#endif
+#else
+struct hashed_file;
+#endif
+
 /* Test files own their record bytes independently of expression temporaries.
    Each opened descriptor is the unique address of its file's name. */
 struct memory_record {
@@ -7288,6 +9721,7 @@ struct memory_file {
     struct memory_file *next;
     struct memory_record *records, *last_read;
     struct record_lock *locks;
+    struct hashed_file *disk; /* a J4 or JR file that holds the records */
     size_t serial;
     int file_locked;
     char list_token;
@@ -7297,6 +9731,7 @@ struct memory_file {
 
 static struct memory_file *files;
 jbc_variable jbc_default_file;
+static void unlock_file(struct memory_file *f);
 
 /* Record keys and values carry a buffer header outside the collected
    list, so jbc_size knows a length that holds byte 0 (NUL-BYTES.md). */
@@ -7352,6 +9787,31 @@ static void clear_records(struct memory_file *file)
     }
 }
 
+/* The lock of a record of a file on disk, which other processes see. A UD
+   file has none (TAFC PB201214, observed 2026-12-03: its READU takes no
+   lock that another process meets). Returns 0 when another process holds
+   the record, or the file with FILELOCK, and wait is 0. */
+static int lock_record(struct memory_file *f, const char *key, int shared, int wait)
+{
+#ifdef JBC_DISK_FILES
+    if (f->disk && f->disk->type != 'U')
+        return hashed_fcntl(f->disk, hashed_key_lock(key, strlen(key)), 1,
+                            shared ? F_RDLCK : F_WRLCK, wait)
+               || (errno != EAGAIN && errno != EACCES);
+#endif
+    (void)f, (void)key, (void)shared, (void)wait;
+    return 1;
+}
+
+static void unlock_record(struct memory_file *f, const char *key)
+{
+#ifdef JBC_DISK_FILES
+    if (f->disk && f->disk->type != 'U')
+        hashed_unlock(f->disk, hashed_key_lock(key, strlen(key)));
+#endif
+    (void)f, (void)key;
+}
+
 /* A lock is keyed independently of record existence. NULL selects every key. */
 static void release_locks(struct memory_file *f, const char *key, int include_foreign)
 {
@@ -7360,6 +9820,7 @@ static void release_locks(struct memory_file *f, const char *key, int include_fo
         struct record_lock *lock = *link;
         if ((include_foreign || !lock->foreign) && (!key || strcmp(lock->key, key) == 0)) {
             *link = lock->next;
+            if (!lock->foreign) unlock_record(f, lock->key);
             free(lock);
         } else {
             link = &lock->next;
@@ -7399,6 +9860,9 @@ static void free_files(void)
         files = file->next;
         clear_records(file);
         release_locks(file, NULL, 1);
+#ifdef JBC_DISK_FILES
+        if (file->disk) hashed_close(file->disk);
+#endif
         free(file);
     }
 }
@@ -7419,9 +9883,8 @@ static struct memory_file *find_memory_file(const char *section, const char *nam
     return NULL;
 }
 
-void jbc_create_memory_file(const char *section, const char *name)
+static struct memory_file *add_file(const char *section, const char *name)
 {
-    if (find_memory_file(section, name)) return;
     if (!files && atexit(free_files) != 0) fail("cannot register file cleanup");
     struct memory_file *f = calloc(1, sizeof *f + strlen(name) + 1);
     if (!f) fail("out of memory");
@@ -7429,6 +9892,256 @@ void jbc_create_memory_file(const char *section, const char *name)
     strcpy(f->name, name);
     f->next = files;
     files = f;
+    return f;
+}
+
+void jbc_create_memory_file(const char *section, const char *name)
+{
+    if (!find_memory_file(section, name)) add_file(section, name);
+}
+
+#ifdef JBC_DISK_FILES
+/* A J4 or JR file on disk, for a name that is no in-memory file. The data
+   section is the file of that name and the dictionary is `name]D`, as
+   CREATE-FILE makes them. A name without a slash is looked up in the
+   working directory and then in the directories of JEDIFILEPATH. The file
+   is registered under its absolute path, so every OPEN of it in the
+   process gives the same descriptor. */
+static struct memory_file *disk_path(const char *candidate)
+{
+    char directory[PATH_MAX];
+    const char *resolved = candidate;
+    if (*candidate != '/')
+        resolved = getcwd(directory, sizeof directory)
+                       ? jbc_concat(jbc_concat(directory, "/"), candidate) : NULL;
+    if (!resolved) return NULL;
+    struct stat named, opened;
+    int there = !stat(resolved, &named);
+    struct memory_file *f = find_memory_file("", resolved);
+    if (f && f->disk && (!there || fstat(f->disk->fd, &opened) || named.st_dev != opened.st_dev
+                         || named.st_ino != opened.st_ino)) {
+        /* Another file has the name now, or none. The descriptors of the
+           old one stay as they are. */
+        f->section = "]deleted";
+        f = NULL;
+    }
+    if (f && f->disk) return f;
+    if (!there) return NULL;
+    /* The file can be open under another spelling of its path. */
+    for (f = files; f; f = f->next)
+        if (f->disk && !*f->section && !fstat(f->disk->fd, &opened)
+            && named.st_dev == opened.st_dev && named.st_ino == opened.st_ino)
+            return f;
+    struct hashed_file *disk = hashed_open(resolved);
+    if (!disk) return NULL;
+    const char *found = strchr(candidate, '/') ? candidate : jbc_concat("./", candidate);
+    disk->found = strcpy(hashed_memory(strlen(found) + 1), found);
+    f = add_file("", resolved);
+    f->disk = disk;
+    return f;
+}
+
+#ifdef JBC_EXECUTE
+static struct hashed_file *disk_file_at(const char *path)
+{
+    struct memory_file *f = disk_path(path);
+    return f ? f->disk : NULL;
+}
+#endif
+
+static struct memory_file *disk_section(const char *section, const char *name)
+{
+    if (!*name || (*section && strcmp(section, "DICT"))) return NULL;
+    const char *path = *section ? jbc_concat(name, "]D") : name;
+    const char *directories = strchr(name, '/') ? NULL : getenv("JEDIFILEPATH");
+    for (const char *candidate = path; candidate;) {
+        struct memory_file *f = disk_path(candidate);
+        if (f) return f;
+        candidate = NULL;
+        while (directories && *directories && !candidate) {
+            const char *directory = take_field(&directories, ':');
+            if (*directory) candidate = jbc_concat(jbc_concat(directory, "/"), path);
+        }
+    }
+    return NULL;
+}
+
+/* A data section that is not there can be a Q pointer: the record `name`
+   of the dictionary `name]D`, whose first field is Q. With nothing more in
+   it the name opens the dictionary itself, which is how a dictionary made
+   without a data section opens. A file name in its third field is opened
+   instead; a second field, another account, is not followed. (TAFC
+   PB201214, observed 2026-12-03.) */
+static struct memory_file *disk_file(const char *section, const char *name)
+{
+    static int depth;
+    struct memory_file *f = disk_section(section, name);
+    if (f || *section || depth >= 8) return f;
+    struct memory_file *dictionary = disk_section("DICT", name);
+    const char *base = strrchr(name, '/');
+    const char *pointer = dictionary ? hashed_read(dictionary->disk, base ? base + 1 : name) : NULL;
+    if (!pointer || pointer[0] != 'Q' || (pointer[1] && (unsigned char)pointer[1] != 254))
+        return NULL;
+    take_field(&pointer, 254);
+    const char *account = take_field(&pointer, 254), *target = take_field(&pointer, 254);
+    if (*account) return NULL;
+    if (!*target) return dictionary;
+    ++depth;
+    f = disk_file("", target);
+    --depth;
+    return f;
+}
+#endif
+
+/* The file of a name: an in-memory file first, then one on disk. */
+static struct memory_file *named_file(const char *section, const char *name)
+{
+    struct memory_file *f = find_memory_file(section, name);
+#ifdef JBC_DISK_FILES
+    if (!f) f = disk_file(section, name);
+#endif
+    return f;
+}
+
+#if defined(JBC_DISK_FILES) && defined(JBC_EXECUTE)
+/* CLEAR-FILE and DELETE-FILE, as TAFC PB201214 runs them (observed in the
+   tafc-106034 image on 2026-12-03):
+
+       CLEAR-FILE [DICT|DATA] name
+       DELETE-FILE [DICT|DATA] name
+
+   Words after the name are ignored. CLEAR-FILE clears the data section, or
+   the dictionary after DICT, and ends with status 50 without a name and 51
+   for a name that does not open. DELETE-FILE takes away both sections, or
+   the one named; its status is always 0. Without DICT or DATA it wants the
+   dictionary to be there. Deleting the data section alone leaves the
+   record `name` = "Q" in the dictionary, as CREATE-FILE DICT does. */
+
+/* Remove a file, or a directory with all that is in it. */
+static void remove_tree(const char *path)
+{
+    struct stat st;
+    if (lstat(path, &st)) return;
+    if (!S_ISDIR(st.st_mode)) {
+        unlink(path);
+        return;
+    }
+    DIR *directory = opendir(path);
+    if (directory) {
+        for (struct dirent *entry; (entry = readdir(directory)) != NULL;) {
+            if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+            char *child = hashed_memory(strlen(path) + strlen(entry->d_name) + 2);
+            sprintf(child, "%s/%s", path, entry->d_name);
+            remove_tree(child);
+            free(child);
+        }
+        closedir(directory);
+    }
+    rmdir(path);
+}
+
+/* Delete a file on disk. No name opens it after that. A descriptor the
+   program still holds reads and writes the file that was deleted, as in
+   TAFC PB201214 (observed 2026-12-03); for a UD file, whose records went
+   with their directory, it stays as an empty file. */
+static void remove_disk_file(struct memory_file *f)
+{
+    remove_tree(f->name);
+    f->section = "]deleted";
+    if (f->disk->type != 'U') return;
+    hashed_close(f->disk);
+    f->disk = NULL;
+}
+
+/* Run a CLEAR-FILE or DELETE-FILE command. Returns its exit status, or -1
+   when the command is another one. out[0] gets what it prints and out[1]
+   the RETURNING value. */
+static int file_command(const char *command, struct hashed_bytes out[2])
+{
+    char *text = hashed_memory(strlen(command) + 1), *words[4] = {NULL, NULL, NULL, NULL};
+    strcpy(text, command);
+    int count = 0, status = 0;
+    for (char *word = strtok(text, " \t"); word && count < 4; word = strtok(NULL, " \t"))
+        words[count++] = word;
+    int clear = count && (!strcmp(words[0], "CLEAR-FILE") || !strcmp(words[0], "clear-file"));
+    if (!clear && (!count || (strcmp(words[0], "DELETE-FILE") && strcmp(words[0], "delete-file")))) {
+        free(text);
+        return -1;
+    }
+    const char *word = count > 1 ? words[1] : "";
+    int section = !strcmp(word, "DICT") ? 'D' : !strcmp(word, "DATA") ? 'A' : 0;
+    const char *name = words[section ? 2 : 1];
+    if (name) name = jbc_concat(name, "");
+    free(text);
+    const char *base = name ? strrchr(name, '/') : NULL;
+    base = base ? base + 1 : name;
+    if (clear && !name) {
+        create_report(out, " ** Error [ 200 ] ** \nWhat is the file name ??", "200\375200");
+        status = 50;
+    } else if (clear) {
+        struct memory_file *f = named_file(section == 'D' ? "DICT" : "", name);
+        if (!f) {
+            const char *shown = jbc_concat(section == 'D' ? "DICT " : section ? "DATA " : "", name);
+            create_report(out, jbc_concat(" ** Error [ 201 ] ** \nUnable to open file ", shown),
+                          jbc_concat("201\375", jbc_concat(shown, "\375201")));
+            status = 51;
+        } else if (f->disk) {
+            hashed_clear(f->disk);
+        } else {
+            clear_records(f);
+        }
+    } else if (!name) {
+        create_report(out, "[ 200 ] No file name specified", "200\375JEDI_FILEOP_NO_FILE_NAME");
+    } else {
+        struct memory_file *dictionary = disk_section("DICT", name);
+        struct memory_file *data = section == 'D' ? NULL : disk_section("", name);
+        const char *pointer = !data && dictionary ? hashed_read(dictionary->disk, base) : NULL;
+        if (section == 'A' && !data && pointer && pointer[0] == 'Q'
+            && (!pointer[1] || (unsigned char)pointer[1] == 254)) {
+            create_report(out, jbc_concat(jbc_concat("[ 410 ] File operation is illegal, file ", name),
+                                          " is a Q pointer"),
+                          jbc_concat("410\375", jbc_concat(name, "\375JEDI_FILEOP_QPOINTER")));
+        } else if (section == 'A' ? !data : !dictionary) {
+            create_report(out, jbc_concat(jbc_concat("[ 201 ] ", name), " is not a file name"),
+                          jbc_concat("201\375", jbc_concat(name, "\375JEDI_FILEOP_NO_SUCH_FILE")));
+        } else {
+            if (data) remove_disk_file(data);
+            if (section == 'A' && dictionary) hashed_write(dictionary->disk, base, "Q");
+            if (section != 'A') remove_disk_file(dictionary);
+        }
+    }
+    return status;
+}
+#endif
+
+/* What a statement gets when the file's driver failed, as TAFC PB201214
+   gives it (observed 2026-12-03): 32768 in SETTING and the driver's status
+   in STATUS(), which is 2007 for a damaged group and 22 for a file that
+   ends too early or a key that is too long. A file that cannot be written
+   gives 24576 and 13. */
+static int disk_failed(int status, jbc_variable *setting)
+{
+    int shown = status == 24576 ? 24576 : 32768;
+    if (setting) assign_value(setting, size_value((size_t)shown));
+    file_result(status == 24576 ? EACCES : status);
+    return shown;
+}
+
+/* The value of a record, or NULL. It stays valid until the file's next
+   write. *failed is the driver's status when it could not read the file. */
+static const char *stored_value(struct memory_file *f, const char *key, int *failed)
+{
+    *failed = 0;
+#ifdef JBC_DISK_FILES
+    if (f->disk) {
+        const char *value = hashed_read(f->disk, key);
+        *failed = f->disk->error;
+        return value;
+    }
+#endif
+    struct memory_record *r = f->records;
+    while (r && !same_bytes(r->key, key)) r = r->next;
+    return r ? r->value : NULL;
 }
 
 void jbc_seed_memory_lock(const char *name, const char *key)
@@ -7466,7 +10179,7 @@ void jbc_close_local_files(const void *scope)
         struct opened_file *p = *link;
         if (p->scope == scope) {
             release_locks(p->file, NULL, 0);
-            p->file->file_locked = 0;
+            unlock_file(p->file);
             *link = p->next;
             free(p);
         } else link = &p->next;
@@ -7484,7 +10197,7 @@ int jbc_open_file(const char *section, const char *name, jbc_variable *out, cons
     /* A unit test's files are its records (UTF.setRecord). */
     struct memory_file *f = *section ? find_memory_file(section, name) : utf_memory_file(name);
 #else
-    struct memory_file *f = find_memory_file(section, name);
+    struct memory_file *f = named_file(section, name);
 #endif
     if (f && scope) remember_open(scope, out, f);
     if (f) count_userstat(&record_open_count);
@@ -7526,7 +10239,7 @@ int jbc_close_file(jbc_variable *slot)
         link = &p->next;
     }
     release_locks(f, NULL, 0);
-    f->file_locked = 0;
+    unlock_file(f);
     assign_value(slot, NULL);
     return file_succeeded(0);
 }
@@ -7612,6 +10325,24 @@ int jbc_select(const char *source, jbc_variable *list, jbc_variable *setting)
     struct memory_file *f = file_for(use_default ? jbc_default_file.value : source);
     int success = f || !use_default;
     list = list_slot(list);
+#ifdef JBC_DISK_FILES
+    if (f && f->disk) {
+        /* The keys as the file holds them now, in the order of TAFC's
+           SELECT. READLIST still finds no list to read (array_list 2). */
+        size_t count;
+        const char *keys = hashed_keys(f->disk, &count);
+        if (!keys) {
+            assign_value(list, "");
+            note_selection(list, 0);
+            return !disk_failed(f->disk->error, setting);
+        }
+        set_array_list(list, keys, count != 0);
+        list->array_list = 2;
+        note_selection(list, 0);
+        if (setting) assign_value(setting, "0");
+        return 1;
+    }
+#endif
     if (!f && !use_default) set_array_list(list, source, *source != '\0');
     else assign_value(list, f ? &f->list_token : "");
     /* SELECT of a file leaves @SELECTED 0; TAFC counts its keys lazily. */
@@ -7628,6 +10359,21 @@ int jbc_sselect(const char *source, jbc_variable *list, jbc_variable *setting)
     /* SSELECT of a dynamic array sorts it into the list (TAFC PB201214,
        tests/tafc/data-stack.b). */
     if (!f && source) return jbc_select(jbc_sort(source), list, setting);
+#ifdef JBC_DISK_FILES
+    if (f && f->disk) {
+        size_t count;
+        const char *keys = hashed_keys(f->disk, &count);
+        if (!keys) {
+            assign_value(list_slot(list), "");
+            return !disk_failed(f->disk->error, setting);
+        }
+        list = list_slot(list);
+        set_array_list(list, jbc_sort(keys), count != 0);
+        note_selection(list, count);
+        if (setting) assign_value(setting, "0");
+        return 1;
+    }
+#endif
     const char *value = "";
     size_t count = 0, length = 0;
     for (struct memory_record *r = f ? f->records : NULL; r; r = r->next) {
@@ -7903,7 +10649,7 @@ int jbc_writelist(const char *source, const char *name, jbc_variable *setting)
 static int readlist_numbered(jbc_variable *active, jbc_variable *out)
 {
     size_t left = 0;
-    if (!active->array_list) return 0;
+    if (active->array_list != 1) return 0;
     list_snapshot(active->value, active->remove_offset, &left);
     if (!left) return 0;
     size_t taken = active->remove_offset;
@@ -7988,18 +10734,57 @@ int jbc_clear_file(const char *handle, jbc_variable *setting)
         file_result(32768);
         return JBC_LOCKED;
     }
+#ifdef JBC_DISK_FILES
+    if (file->disk && hashed_clear(file->disk)) return disk_failed(file->disk->error, setting);
+#endif
     clear_records(file);
     release_locks(file, NULL, 0);
     count_userstat(&record_clear_count);
     return file_result(0);
 }
 
+/* FILELOCK of a file on disk locks one range of it, which holds the bytes
+   of all record locks, groups and frames (TAFC PB201214, observed
+   2026-12-03). So it waits for, or with LOCKED gives way to, a process
+   that holds a record or is at work in the file, and holds all of them
+   up until FILEUNLOCK. */
+static int lock_file(struct memory_file *f, int wait)
+{
+#ifdef JBC_DISK_FILES
+    if (f->disk && f->disk->type != 'U' && !f->file_locked
+        && !hashed_fcntl(f->disk, HASHED_FILE_LOCK, HASHED_FILE_LOCK_SIZE, F_WRLCK, 0)
+        && (errno == EAGAIN || errno == EACCES))
+        return wait && !fflush(stdout)
+               && hashed_fcntl(f->disk, HASHED_FILE_LOCK, HASHED_FILE_LOCK_SIZE, F_WRLCK, 1);
+#endif
+    (void)f, (void)wait;
+    return 1;
+}
+
+/* Unlocking the range gives up the record locks in it, which are taken
+   again. */
+static void unlock_file(struct memory_file *f)
+{
+#ifdef JBC_DISK_FILES
+    if (f->disk && f->disk->type != 'U' && f->file_locked) {
+        hashed_fcntl(f->disk, HASHED_FILE_LOCK, HASHED_FILE_LOCK_SIZE, F_UNLCK, 0);
+        for (struct record_lock *lock = f->locks; lock; lock = lock->next)
+            if (!lock->foreign) lock_record(f, lock->key, lock->shared, 0);
+    }
+#endif
+    f->file_locked = 0;
+}
+
+int jbc_lock_waits;
+
 int jbc_filelock(const char *handle, jbc_variable *setting)
 {
+    int wait = jbc_lock_waits;
+    jbc_lock_waits = 0;
     struct memory_file *file = file_for(handle);
     if (!file) return not_a_file(setting);
     if (setting) assign_value(setting, "0");
-    if (has_foreign_record_lock(file)) {
+    if (has_foreign_record_lock(file) || !lock_file(file, wait)) {
         if (setting) assign_value(setting, "32768");
         file_result(32768);
         return JBC_LOCKED;
@@ -8012,7 +10797,7 @@ int jbc_fileunlock(const char *handle)
 {
     struct memory_file *file = file_for(handle);
     if (!file) return !not_a_file(NULL);
-    file->file_locked = 0;
+    unlock_file(file);
     return file_succeeded(0);
 }
 
@@ -8036,6 +10821,9 @@ int jbc_delete_record(const char *handle, const char *key, jbc_variable *setting
         return JBC_LOCKED;
     }
     release_locks(f, key, 0);
+#ifdef JBC_DISK_FILES
+    if (f->disk && hashed_delete(f->disk, key)) return disk_failed(f->disk->error, setting);
+#endif
     struct memory_record **link = record_link(f, key);
     if (*link) {
         struct memory_record *record = *link;
@@ -8061,7 +10849,7 @@ const char *jbc_trans(const char *filename, const char *keys, const char *field,
         section = "DICT";
         name = filename + 5;
     }
-    struct memory_file *f = find_memory_file(section, name);
+    struct memory_file *f = named_file(section, name);
     if (!f) numeric_error(file, line, column, jbc_concat("TRANS cannot open file ", filename));
     struct decimal n;
     if (!parse_decimal(field, &n) || n.places)
@@ -8072,14 +10860,15 @@ const char *jbc_trans(const char *filename, const char *keys, const char *field,
     char *items = split_array_items(keys, NULL);
     for (const char *key = items;;) {
         const char *end = key + strlen(key);
-        struct memory_record *r = *record_link(f, key);
+        int failed;
+        const char *r = stored_value(f, key, &failed);
         const char *value = "";
         if (r && position == 0) {
             value = key;
         } else if (r) {
             char index[24];
             snprintf(index, sizeof index, "%" PRId64, position);
-            value = position < 0 ? r->value : jbc_array(r->value, (const char *[]){index}, 1, NULL);
+            value = position < 0 ? r : jbc_array(r, (const char *[]){index}, 1, NULL);
             char *lowered = strcpy(allocate(strlen(value)), value);
             for (char *c = lowered; *c; ++c)
                 if ((unsigned char)*c >= 252 && (unsigned char)*c <= 254) --*c;
@@ -8107,8 +10896,10 @@ int jbc_read_record(const char *handle, const char *key, jbc_variable *out, jbc_
         assign_value(out, "");
         return not_a_file(setting);
     }
-    struct memory_record *r = *record_link(f, key);
-    assign_value(out, r ? copy_value(r->value) : "");
+    int failed;
+    const char *r = stored_value(f, key, &failed);
+    assign_value(out, !r ? "" : f->disk ? r : copy_value(r));
+    if (failed) return disk_failed(failed, setting);
     if (setting) assign_value(setting, r ? "" : "128");
     if (r) count_userstat(&record_read_count);
     return r ? file_result(0) : record_missing();
@@ -8117,11 +10908,23 @@ int jbc_read_record(const char *handle, const char *key, jbc_variable *out, jbc_
 const char *jbc_recordlocked(const char *handle, const char *key)
 {
     struct memory_file *f = file_for(handle);
-    if (f && f->file_locked) return "2";
+    /* 3 for this process's FILELOCK, whatever the key (TAFC PB201214,
+       observed 2026-12-03). */
+    if (f && f->file_locked) return "3";
     struct record_lock *lock = f ? find_lock(f, key) : NULL;
     /* 1 for this process's READL lock and 2 for its READU lock, as the
        guide's table and TAFC PB201214 give them (tests/tafc/shared-locks.b). */
-    return !lock ? "0" : lock->foreign ? "-2" : lock->shared ? "1" : "2";
+    if (lock) return lock->foreign ? "-2" : lock->shared ? "1" : "2";
+#ifdef JBC_DISK_FILES
+    /* Another process: -3 for its FILELOCK, -2 for its READU lock and -1
+       for its READL lock (observed 2026-12-03). */
+    if (f && f->disk && f->disk->type != 'U') {
+        if (hashed_holder(f->disk, HASHED_FILE_LOCK) != F_UNLCK) return "-3";
+        int held = hashed_holder(f->disk, hashed_key_lock(key, strlen(key)));
+        if (held != F_UNLCK) return held == F_WRLCK ? "-2" : "-1";
+    }
+#endif
+    return "0";
 }
 
 int jbc_release_lock(const char *handle, const char *key)
@@ -8148,6 +10951,19 @@ static int lock_for_update(struct memory_file *f, const char *key, jbc_variable 
         if (blocked_record_locks < SIZE_MAX) ++blocked_record_locks;
         if (setting) assign_value(setting, "-2");
         return JBC_LOCKED;
+    }
+    /* Another process can hold the record of a file on disk. A statement
+       with LOCKED takes that arm, and one without waits (TAFC PB201214,
+       observed 2026-12-03). A lock this process has needs no asking,
+       unless READU follows READL. */
+    if ((!lock || (lock->shared && !shared)) && !lock_record(f, key, shared, 0)) {
+        if (blocked_record_locks < SIZE_MAX) ++blocked_record_locks;
+        if (!jbc_lock_waits) {
+            if (setting) assign_value(setting, "-2");
+            return JBC_LOCKED;
+        }
+        fflush(stdout);
+        lock_record(f, key, shared, 1);
     }
     if (!lock) {
         add_lock(f, key, 0);
@@ -8202,14 +11018,16 @@ int jbc_matread(const char *handle, const char *key, jbc_variable *dest, int ran
         int status = lock_for_update(f, key, setting, 0);
         if (status) return file_result(status);
     }
-    struct memory_record *record = f ? *record_link(f, key) : NULL;
+    int failed;
+    const char *record = stored_value(f, key, &failed);
+    if (failed) return disk_failed(failed, setting);
     if (!record) {
         if (setting) assign_value(setting, "128");
         return record_missing();
     }
 
     size_t total = matrix_elements(rank, bounds);
-    const char *field = *record->value ? record->value : NULL;
+    const char *field = *record ? record : NULL;
     jbc_matrix_fill(dest, storage_count, "");
     /* Fields past the last element go into element 0 under prime and into
        the last element under jbase, as MATPARSE leaves them (TAFC PB201214,
@@ -8219,7 +11037,7 @@ int jbc_matread(const char *handle, const char *key, jbc_variable *dest, int ran
         assign_value(&dest[matrix_element_offset(i, rank, bounds)], value);
     }
     if (field && jbc_emulation_prime) assign_value(&dest[0], strcpy(allocate(strlen(field)), field));
-    size_t fields = *record->value ? 1 + occurrences(record->value, "\376") : 0;
+    size_t fields = *record ? 1 + occurrences(record, "\376") : 0;
     last_matrix_load = fields <= total ? fields : 0;
     if (setting) assign_value(setting, size_value(fields));
     count_userstat(&record_read_count);
@@ -8242,7 +11060,12 @@ int jbc_read_field(const char *handle, const char *key, const char *field, jbc_v
         int status = lock_for_update(f, key, setting, update == 2); /* 2: READVL */
         if (status) return file_result(status);
     }
-    struct memory_record *record = f ? *record_link(f, key) : NULL;
+    int failed;
+    const char *record = stored_value(f, key, &failed);
+    if (failed) {
+        assign_value(out, "");
+        return disk_failed(failed, setting);
+    }
     const char *value = "";
     if (record && n.sign == 0) value = key;
     if (record && n.sign > 0 && !n.places) {
@@ -8250,7 +11073,7 @@ int jbc_read_field(const char *handle, const char *key, const char *field, jbc_v
         intmax_t index = strtoimax(field, NULL, 10);
         if (!errno && index <= INT64_MAX) {
             int64_t position = (int64_t)index;
-            value = array_part(record->value, jbc_size(record->value), &position, 1, 0, NULL, 0);
+            value = array_part(record, jbc_size(record), &position, 1, 0, NULL, 0);
         }
     }
     assign_value(out, value);
@@ -8272,6 +11095,22 @@ static int write_record_status(const char *handle, const char *key, const char *
     if (!f) return -1;
     struct record_lock *lock = find_lock(f, key);
     if (lock && lock->foreign) return 32768;
+#ifdef JBC_DISK_FILES
+    if (f->disk) {
+        if (field) {
+            int failed;
+            const char *current = stored_value(f, key, &failed);
+            if (failed) return failed;
+            if (!current) current = "";
+            value = array_part(current, jbc_size(current), &field, 1, 0, value, 0);
+        }
+        int status = hashed_write(f->disk, key, value);
+        if (status) return status;
+        if (lock && !keep_lock) release_locks(f, key, 0);
+        count_userstat(&record_write_count);
+        return 0;
+    }
+#endif
     struct memory_record **link = record_link(f, key);
     struct memory_record *r = *link;
     if (field) {
@@ -8299,8 +11138,9 @@ int jbc_write_record(const char *handle, const char *key, const char *value,
 {
     int status = write_record_status(handle, key, value, 0, keep_lock);
     if (status == -1) return !not_a_file(setting);
-    if (setting) assign_value(setting, status ? size_value((size_t)status) : "");
-    return file_succeeded(status);
+    if (status) return !disk_failed(status, setting);
+    if (setting) assign_value(setting, "");
+    return file_succeeded(0);
 }
 
 int jbc_write_field(const char *handle, const char *key, const char *field, const char *value,
@@ -8313,8 +11153,9 @@ int jbc_write_field(const char *handle, const char *key, const char *field, cons
     int64_t position = integer(field, file, line, column);
     int status = write_record_status(handle, key, value, position, keep_lock);
     if (status == -1) return !not_a_file(setting);
-    if (setting) assign_value(setting, status ? size_value((size_t)status) : "");
-    return file_succeeded(status);
+    if (status) return !disk_failed(status, setting);
+    if (setting) assign_value(setting, "");
+    return file_succeeded(0);
 }
 
 int jbc_matwrite(const char *handle, const char *key, const jbc_variable *src, int rank,
@@ -9089,6 +11930,31 @@ void jbc_execute(const char *command, jbc_variable *capture, jbc_variable *retur
         numeric_error(file, line, column, "field-mark-separated EXECUTE commands are unsupported");
     if (fflush(stdout) == EOF || fflush(stderr) == EOF)
         numeric_error(file, line, column, "cannot flush output before EXECUTE");
+#ifdef JBC_DISK_FILES
+    /* CREATE-FILE, CLEAR-FILE and DELETE-FILE are jbcc's own: no jBASE is
+       there to run them. */
+    struct hashed_bytes created[2] = {{0}, {0}};
+    int created_status = hashed_create_file(command, created);
+    if (created_status < 0) created_status = file_command(command, created);
+    if (created_status >= 0) {
+        if (!capture) {
+            fwrite(created[0].data, 1, created[0].length, stdout);
+            fflush(stdout);
+        } else {
+            /* Each LF a field mark, without the last one. */
+            for (size_t i = 0; i < created[0].length; ++i)
+                if (created[0].data[i] == '\n') created[0].data[i] = 254;
+            if (created[0].length) --created[0].length;
+        }
+        const char *printed = hashed_value(&created[0]), *codes = hashed_value(&created[1]);
+        if (capture) assign_value(capture, printed);
+        if (returning) assign_value(returning, codes);
+        if (return_list && return_list != &select_lists[0]) assign_value(return_list, "");
+        last_command_code = created_status;
+        count_userstat(&command_count);
+        return;
+    }
+#endif
     const char *passdata_path = passdata ? exchange_file(passdata, file, line, column) : NULL;
     const char *rtndata_path = rtndata ? exchange_file("", file, line, column) : NULL;
     const char *passlist_path =
@@ -11095,7 +13961,7 @@ int jbc_closeseq(jbc_variable *slot)
 /* STATUS attributes use their one-based jBC positions. */
 enum { STATUS_ATTRIBUTES = 31 };
 
-#ifdef JBC_SEQUENTIAL
+#if defined(JBC_SEQUENTIAL) || defined(JBC_DISK_FILES)
 static int status_timestamp(jbc_variable *attrs, time_t stamp)
 {
     struct tm t;
@@ -11105,6 +13971,62 @@ static int status_timestamp(jbc_variable *attrs, time_t stamp)
     attrs[1].value = internal_date(t.tm_year + 1900, t.tm_yday + 1);
     return 0;
 }
+#endif
+
+#ifdef JBC_DISK_FILES
+/* STATUS of a file on disk, as TAFC PB201214 gives it (observed
+   2026-12-03): 30 attributes and an empty one after them. 5 to 18 come
+   from the file system, with the whole mode in octal; 20 and 27 are the
+   path the file was found by, `./name` in the working directory; 21 is the
+   type; 22 the modulo, or the internal and the external modulos of a JR
+   file; 23 the frame size in units of 4096; 30 the owner's name. The
+   others are 0. FILEINFO gives the same without the empty last one. */
+static const char *disk_status(struct hashed_file *h, int empty_last)
+{
+    enum { COUNT = 31 };
+    jbc_variable attrs[COUNT + 1] = {{0}};
+    struct stat st;
+    if (fstat(h->fd, &st)) return NULL;
+    for (int i = 1; i < COUNT; ++i) attrs[i].value = "0";
+    attrs[COUNT].value = "";
+    char *mode = allocate(12);
+    snprintf(mode, 12, "%o", (unsigned)st.st_mode);
+    attrs[5].value = mode;
+    attrs[6].value = size_value((uintmax_t)st.st_size);
+    attrs[7].value = size_value(st.st_nlink);
+    attrs[8].value = size_value(st.st_uid);
+    attrs[9].value = size_value(st.st_gid);
+    attrs[10].value = size_value(st.st_ino);
+    attrs[11].value = size_value((uintmax_t)st.st_dev);
+    if (status_timestamp(attrs + 13, st.st_atime) || status_timestamp(attrs + 15, st.st_mtime)
+        || status_timestamp(attrs + 17, st.st_ctime))
+        return NULL;
+    attrs[20].value = attrs[27].value = h->found ? jbc_concat(h->found, "") : h->path;
+    attrs[21].value = hashed_type(h);
+    if (h->type == 'R') {
+        const char *modulos = "";
+        for (int i = 0; i < h->internals; ++i)
+            modulos = jbc_concat(jbc_concat(modulos, i ? "," : ""), size_value(h->internal[i]));
+        for (int i = 0; i < h->externals; ++i)
+            modulos = jbc_concat(jbc_concat(modulos, i ? "," : " "), size_value(h->external[i]));
+        /* FILEINFO gives the first internal modulo alone (observed
+           2026-12-03, tests/hashed/status.b). */
+        attrs[22].value = empty_last ? modulos : size_value(h->internal[0]);
+        attrs[23].value = "1";
+    } else if (h->type != 'U') {
+        attrs[22].value = size_value(h->groups);
+        attrs[23].value = size_value(h->frame_size / HASHED_PAGE);
+    }
+    struct passwd *owner = getpwuid(st.st_uid);
+    if (owner) attrs[30].value = jbc_concat(owner->pw_name, "");
+    const char *out = "";
+    for (int i = 1; i <= COUNT - !empty_last; ++i)
+        out = jbc_concat(jbc_concat(out, i > 1 ? "\376" : ""), attrs[i].value);
+    return out;
+}
+#endif
+
+#ifdef JBC_SEQUENTIAL
 
 static const char *sequential_path(const char *path)
 {
@@ -11167,6 +14089,12 @@ static int status_fields(const char *handle, jbc_variable *attrs)
         attrs[6].value = size_value(bytes);
         attrs[20].value = file->name;
         attrs[21].value = "MEMORY";
+#ifdef JBC_DISK_FILES
+        if (file->disk) {
+            attrs[6].value = size_value(hashed_size(file->disk));
+            attrs[21].value = hashed_type(file->disk);
+        }
+#endif
         status = 0;
     }
 #ifdef JBC_SEQUENTIAL
@@ -11204,6 +14132,15 @@ int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting
     const int bounds[] = {STATUS_ATTRIBUTES};
     const char *value = status ? "" : matbuild(attrs, 1, bounds, NULL, NULL, "\376", "STATUS", 0,
                                                    source, line, column);
+#ifdef JBC_DISK_FILES
+    /* SETTING stays as it was. */
+    struct memory_file *file = file_for(handle);
+    if (file && file->disk) {
+        value = disk_status(file->disk, 1);
+        assign_value(out, value ? value : "");
+        return file_succeeded(value ? 0 : 32768);
+    }
+#endif
     assign_value(out, value);
     if (setting) assign_value(setting, size_value((size_t)status));
     return file_succeeded(status);
@@ -12990,6 +15927,13 @@ const char *jbc_fileinfo(const char *handle, const char *key, const char *source
     if (!jbc_compare(key, "0", -1)) return open_file_info(handle, NULL) ? "0" : "1";
     /* Any other key gives the STATUS statement's fields, without the empty
        last one, as in TAFC PB201214 (tests/tafc/status-fields.b). */
+#ifdef JBC_DISK_FILES
+    struct memory_file *file = file_for(handle);
+    if (file && file->disk) {
+        const char *value = disk_status(file->disk, 0);
+        return value ? value : "";
+    }
+#endif
     jbc_variable attrs[STATUS_ATTRIBUTES + 1] = {{0}};
     if (status_fields(handle, attrs)) {
 #ifndef JBC_UTF
