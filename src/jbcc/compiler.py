@@ -1936,6 +1936,7 @@ class Compiler:
         self.terminal = False
         self.uses_sequential = False
         self.uses_saved_lists = False
+        self.uses_hashed_files = False
         self.uses_report = False
         self.uses_hush = False
         self.uses_sleep = False
@@ -2704,6 +2705,8 @@ class Compiler:
                     (str(int(word == 'DECRYPT')), self.location(target))
                 )
                 word = 'CRYPT'
+            if word in ('TRANS', 'XLATE'):
+                self.uses_hashed_files = True
             if word == 'XLATE':
                 word = 'TRANS'
             if word == 'LOWCASE':
@@ -4445,6 +4448,7 @@ class Compiler:
 
     def open_statement(self):
         opening = self.current
+        self.uses_hashed_files = True
         self.advance()
         section = '""'
         name = self.expression()
@@ -7828,6 +7832,8 @@ def runtime_features(units):
         flags.append("#define JBC_SEQUENTIAL 1")
     if any(unit.uses_saved_lists for unit in units):
         flags.append("#define JBC_SAVED_LISTS 1")
+    if any(unit.uses_hashed_files for unit in units):
+        flags.append("#define JBC_HASHED_FILES 1")
     if any(unit.uses_report for unit in units):
         flags.append("#define JBC_REPORT 1")
     if any(unit.terminal for unit in units):

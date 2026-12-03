@@ -28,12 +28,17 @@ match, so comments count too):
 
 ## Database files
 
-jbcc keeps records only in in-memory files, named at translation time with
-`--memory-file` and `--memory-dict`. They start empty in every run.
+jbcc reads and writes J4 and JR files that exist (README.md, "jBASE hashed
+files"). It also keeps records in in-memory files, named at translation
+time with `--memory-file` and `--memory-dict`, which start empty in every
+run.
 
 | Feature | What is missing | Message |
 |---|---|---|
-| Persistent jBASE files (J4, JR) | Files that outlive the process, shared between programs | `OPEN` of an unnamed file takes ELSE |
+| `CREATE-FILE`, `DELETE-FILE` | Making and removing hashed files | jBASE commands: `EXECUTE` finds no such program |
+| J3, JP and UD (directory) files | Drivers for these types | `OPEN` takes ELSE |
+| Locks between processes | Record and file locks that other processes see | none: locks hold inside the process only |
+| Encrypted files, the JR secure-update log | | not detected |
 | `INDICES(file, ...)` | Secondary indexes | `INDICES requires a secondary-index backend` |
 | `ITYPE(descriptor)` | Compiled dictionary I-types | `ITYPE requires a compiled dictionary backend` |
 | `MATREAD ... LOCKED` | Lock clauses on MATREAD | at translation: `MATREAD LOCKED requires a locking file backend` |

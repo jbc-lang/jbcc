@@ -221,7 +221,7 @@ The second concatenates 3 and prints `23`. Each output ends in a newline.
 only provisionally.
 
 [MISSING-BACKENDS.md](MISSING-BACKENDS.md) lists the features that parse and
-translate but need a service jbcc does not have, such as persistent files,
+translate but need a service jbcc does not have, such as file creation,
 XML, ciphers or a JVM, with how often T24 uses each.
 
 [RELEASING.md](RELEASING.md) lists the steps of a release, from the
@@ -2756,6 +2756,50 @@ index. The file operand is a variable or a matrix element, as in the
 reference grammar. Executing either form reports a source-located error
 because jbcc's file backend has no secondary-index metadata.
 [jBASE file index metadata](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/JRCS_INTERFACE.htm).
+
+## jBASE hashed files
+
+`OPEN` opens a jBASE hashed file of type J4 or JR on disk, and the record
+statements read and write it in TAFC PB201214's format: READ, READU,
+READL, READV, MATREAD, WRITE, WRITEU, WRITEV, MATWRITE, DELETE, CLEARFILE,
+SELECT, SSELECT, TRANS and XLATE. A file is interchangeable between jbcc
+and TAFC when the two do not have it open at the same time. The guide
+describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
+[JR](https://jbc-lang.org/pages/jr_file_format.html)).
+
+- `OPEN name` opens the file `name` and `OPEN 'DICT', name` the file
+  `name]D`, as `CREATE-FILE` makes them. A name without a slash is looked
+  up in the working directory and then in the directories of
+  `JEDIFILEPATH`, separated by colons. A file named with `--memory-file`
+  or `--memory-dict` stays in memory and comes first.
+- Anything else takes ELSE, as a missing file does: a directory, a J3 or
+  JP file, a JR file with a frame size other than 4096.
+- jbcc does not create files: `CREATE-FILE` is a jBASE command
+  (MISSING-BACKENDS.md). Make them with TAFC.
+- Every statement reads its group from the file and writes it back, so
+  nothing is held between statements. Locks are kept inside the process
+  only: READU and FILELOCK do not stop another process, jbcc or TAFC.
+- SELECT takes the keys the file holds at that moment, in the order of
+  TAFC's SELECT. SSELECT sorts them.
+- A file that cannot be written (its permissions) gives WRITE, DELETE and
+  CLEARFILE status 24576. A damaged group gives every statement status
+  2007, TAFC's code for it. Both go to ON ERROR or ELSE, with the status
+  in SETTING and `STATUS()`.
+- `STATUS info FROM F` gives the file size in attribute 6, the absolute
+  path in 20 and `J4` or `JR` in 21 (a project decision, not compared with
+  TAFC).
+- The environment variable `JBCC_FILE_TIME`, seconds since 1970, replaces
+  the clock in the times a write records, which makes files reproducible.
+- Not implemented: encrypted files, secondary indexes, the JR
+  secure-update log and JR preallocation (`MINSPLIT`). Unit tests
+  (`.tut`) and the playground keep to in-memory files.
+
+`tests/test_hashed_files.py` replays 59 scenarios: jbcc must print the
+listing TAFC printed and leave the same bytes as the jfiles models, which
+are TAFC's bytes. `just tafc-files` runs the same scenarios against TAFC
+itself in Docker: TAFC and jbcc apply the operations each alone and in
+turn on one file, and the files must come out the same bytes
+(`tools/tafc_files/crosscheck.py`; all 59 the same on 2026-12-03).
 
 ## In-memory file tests
 

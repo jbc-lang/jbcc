@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### jBASE hashed files
+
+- `OPEN` opens J4 and JR files on disk, and the record statements read and
+  write them in TAFC PB201214's format, so jbcc and TAFC can use the same
+  files, one at a time. A name is looked up in the working directory and
+  in `JEDIFILEPATH`; `OPEN 'DICT', name` opens `name]D`. An `OPEN` of such
+  a file took ELSE before. README.md, "jBASE hashed files", lists what is
+  left out: file creation, locks between processes, encrypted files
+  (`tests/test_hashed_files.py`, `just tafc-files`).
+
 ### Behaviour changes
 
 - An `ELSE` after a WRITE, CLOSESEQ, OSCLOSE, RECORDLOCKU or an IN without

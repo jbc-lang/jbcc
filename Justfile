@@ -165,6 +165,10 @@ tafc-fuzz *args:
 tafc-probe +args:
     python3 tools/tafc_crosscheck/crosscheck.py probe "$@"
 
+# Apply the scenarios of tests/hashed to J4 and JR files with TAFC and jbcc, alone and in turn; compare the files (Linux with Docker: hpz).
+tafc-files *args:
+    python3 tools/tafc_files/crosscheck.py "$@"
+
 # Compile each unit test source alone with TAFC and jbcc; compare accept or reject (UT-TAFC-COMPILE-CHECK.md).
 tafc-compile *args:
     python3 tools/tafc_crosscheck/crosscheck.py compile "$@"

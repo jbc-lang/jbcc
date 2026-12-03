@@ -42,6 +42,7 @@ FEATURES = (
     "SLEEP",
     "SEQUENTIAL",
     "SAVED_LISTS",
+    "HASHED_FILES",
     "REPORT",
     "TERMINAL",
     "SESSION",
