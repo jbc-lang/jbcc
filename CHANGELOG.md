@@ -4,13 +4,19 @@
 
 ### jBASE hashed files
 
-- `OPEN` opens J4 and JR files on disk, and the record statements read and
-  write them in TAFC PB201214's format, so jbcc and TAFC can use the same
-  files, one at a time. A name is looked up in the working directory and
-  in `JEDIFILEPATH`; `OPEN 'DICT', name` opens `name]D`. An `OPEN` of such
-  a file took ELSE before.
-- `EXECUTE "CREATE-FILE ..."` makes J4 and JR files, with TAFC's output
-  and bytes. The runtime runs it; before, the shell found no such command.
+- `OPEN` opens J4, JR, J3 and JP files on disk, and the record statements
+  read and write them in TAFC PB201214's format, so jbcc and TAFC can use
+  the same files, one at a time. A name is looked up in the working
+  directory and in `JEDIFILEPATH`; `OPEN 'DICT', name` opens `name]D`. An
+  `OPEN` of such a file took ELSE before.
+- `OPEN` of a directory gives a UD file: a file for each record, with line
+  feeds for field marks. It took ELSE before.
+- `EXECUTE "CREATE-FILE ..."` makes J4, JR, J3, JP and UD files, with
+  TAFC's output and bytes, and `CLEAR-FILE` and `DELETE-FILE` empty and
+  remove them. The runtime runs the three commands; before, the shell
+  found no such command.
+- A name without a data section opens through the Q pointer in its
+  dictionary, so a dictionary made alone opens by its name.
 - J4-JR-REIMPLEMENTATION.md lists the design decisions and what is left
   out: locks between processes, encrypted files, secondary indexes
   (`tests/test_hashed_files.py`, `just tafc-files`).

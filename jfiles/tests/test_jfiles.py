@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import jfiles
-from jfiles import cli
+from jfiles import cli, j3, j4, jp, jr
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 FILES = sorted(path for path in FIXTURES.glob('*/*') if not path.suffix)
@@ -39,6 +39,33 @@ def test_records_match_tafc(path):
         assert len(file.read(key)) == length
     assert file.read(b'no such key') is None
     file.close()
+
+
+@pytest.mark.parametrize('model', [j3, j4, jp, jr], ids=lambda m: m.__name__)
+def test_written_file_reads_back(tmp_path, model):
+    """The write side of each model: a file it makes and fills is read
+    back through the package's reader. (That its bytes are TAFC's is
+    checked where the models are developed.)"""
+    path = tmp_path / 'made'
+    model.create_from(str(path), '-' if model is jr else '3', 1800000000)
+    file = model.open(str(path), writable=True, clock=lambda: 1800000000)
+    records = {
+        b'key %d' % n: bytes([65 + n % 26]) * (n * 97) for n in range(60)
+    }
+    for key, body in records.items():
+        file.write(key, b'old')
+        file.write(key, body)
+    for n in range(0, 60, 3):
+        file.delete(b'key %d' % n)
+        del records[b'key %d' % n]
+    file.close()
+    file = jfiles.open(path)
+    assert dict(file.records()) == records
+    file.close()
+    file = model.open(str(path), writable=True)
+    file.clear()
+    file.close()
+    assert jfiles.open(path).keys() == []
 
 
 @pytest.mark.parametrize('path', FILES, ids=name)

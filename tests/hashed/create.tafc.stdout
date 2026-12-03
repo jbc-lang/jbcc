@@ -67,3 +67,220 @@ CREATE-FILE Q TYPE=JR INTMODS=5
 CREATE-FILE R TYPE=JR SECSIZE=8
   C=[ 417 ] File R]D created , type = JR^[ 417 ] File R created , type = JR
   R=417]R]D]JR]]JEDI_FILEOP_CREATE_OK^417]R]JR]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE S TYPE=J3
+  C=[ 416 ] Illegal or missing modulo or separation
+  R=416]]JEDI_FILEOP_MOD_SEP
+CREATE-FILE S TYPE=J3 1 3
+  C=[ 417 ] File S]D created , type = J3^[ 417 ] File S created , type = J3
+  R=417]S]D]J3]]JEDI_FILEOP_CREATE_OK^417]S]J3]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE T TYPE=JP 1 3
+  C=[ 417 ] File T]D created , type = JP^[ 417 ] File T created , type = JP
+  R=417]T]D]JP]]JEDI_FILEOP_CREATE_OK^417]T]JP]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE T2 TYPE=JP 1,16 1,17
+  C=[ 416 ] Illegal or missing modulo or separation
+  R=416]]JEDI_FILEOP_MOD_SEP
+CREATE-FILE U TYPE=J3 1,100 1,2,5
+  C=[ 417 ] File U]D created , type = J3^[ 417 ] File U created , type = J3
+  R=417]U]D]J3]]JEDI_FILEOP_CREATE_OK^417]U]J3]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE V TYPE=J3 HASHMETHOD=2 3 4,2,0
+  C=[ 417 ] File V]D created , type = J3^[ 417 ] File V created , type = J3
+  R=417]V]D]J3]]JEDI_FILEOP_CREATE_OK^417]V]J3]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE W TYPE=UD 1 3
+  C=[ 417 ] File W]D created , type = UD^[ 417 ] File W created , type = UD
+  R=417]W]D]UD]]JEDI_FILEOP_CREATE_OK^417]W]UD]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DICT X TYPE=UD
+  C=[ 417 ] File X]D created , type = UD
+  R=417]X]D]UD]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DICT Y TYPE=J3 1
+  C=[ 417 ] File Y]D created , type = J3
+  R=417]Y]D]J3]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DATA Y TYPE=JP 2
+  C=[ 417 ] File Y created , type = JP
+  R=417]Y]JP]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE sub/Z TYPE=UD
+  C=[ 417 ] File sub/Z]D created , type = UD^[ 417 ] File sub/Z created , type = UD
+  R=417]sub/Z]D]UD]]JEDI_FILEOP_CREATE_OK^417]sub/Z]UD]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE W TYPE=UD
+  C=[ 413 ] File name DICT W already exists
+  R=413]DICT W]JEDI_FILEOP_FILE_EXISTS_MD
+CREATE-FILE DATA W TYPE=UD
+  C=[ 409 ] File name W already exists
+  R=409]W]JEDI_FILEOP_FILE_EXISTS_DATA
+CREATE-FILE AA TYPE=JP
+  C=[ 416 ] Illegal or missing modulo or separation
+  R=416]]JEDI_FILEOP_MOD_SEP
+CREATE-FILE AB TYPE=JP 1,8,100000 1,2,100000
+  C=[ 417 ] File AB]D created , type = JP^[ 417 ] File AB created , type = JP
+  R=417]AB]D]JP]]JEDI_FILEOP_CREATE_OK^417]AB]JP]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE AI TYPE=JP 1,9 1
+  C=[ 416 ] Illegal or missing modulo or separation
+  R=416]]JEDI_FILEOP_MOD_SEP
+CREATE-FILE AJ 1,1,1048575 1,1,3000000
+  C=[ 417 ] File AJ]D created , type = J4^[ 417 ] File AJ created , type = J4
+  R=417]AJ]D]J4]]JEDI_FILEOP_CREATE_OK^417]AJ]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE AK TYPE=J3 1,1,4194303 1,3,3000000
+  C=[ 417 ] File AK]D created , type = J3^[ 417 ] File AK created , type = J3
+  R=417]AK]D]J3]]JEDI_FILEOP_CREATE_OK^417]AK]J3]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE AC TYPE=J3 0 1
+  C=[ 416 ] Illegal or missing modulo or separation
+  R=416]]JEDI_FILEOP_MOD_SEP
+CREATE-FILE AD TYPE=j3 1 1
+  C=[ 417 ] File AD]D created , type = J3^[ 417 ] File AD created , type = J3
+  R=417]AD]D]J3]]JEDI_FILEOP_CREATE_OK^417]AD]J3]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE AE TYPE=J2 1 1
+  C=** Error [ JEDI_FILEOP_ILLEGAL_CMD ] **^Illegal file operation command passed to jedi
+  R=JEDI_FILEOP_ILLEGAL_CMD]JEDI_FILEOP_ILLEGAL_CMD
+CREATE-FILE DICT AF TYPE=UD
+  C=[ 417 ] File AF]D created , type = UD
+  R=417]AF]D]UD]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DATA AF 1
+  C=[ 417 ] File AF created , type = J4
+  R=417]AF]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DICT AG 1
+  C=[ 417 ] File AG]D created , type = J4
+  R=417]AG]D]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DATA AG TYPE=UD
+  C=[ 417 ] File AG created , type = UD
+  R=417]AG]UD]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE AH TYPE=jr
+  C=[ 417 ] File AH]D created , type = JR^[ 417 ] File AH created , type = JR
+  R=417]AH]D]JR]]JEDI_FILEOP_CREATE_OK^417]AH]JR]]JEDI_FILEOP_CREATE_OK
++A a1
++A a2
++DICT:A d1
++S s1
++DICT:S d1
++T t1
++DICT:T d1
++W w1
++W w/2
++DICT:W d1
++G g1
++DICT:G d1
++X x1
++AG g1
++NOPE n1
+  no file
+CLEAR-FILE
+  C= ** Error [ 200 ] ** ^What is the file name ??
+  R=200]200
+CLEAR-FILE DATA
+  C= ** Error [ 200 ] ** ^What is the file name ??
+  R=200]200
+CLEAR-FILE NOPE
+  C= ** Error [ 201 ] ** ^Unable to open file NOPE
+  R=201]NOPE]201
+CLEAR-FILE DICT NOPE
+  C= ** Error [ 201 ] ** ^Unable to open file DICT NOPE
+  R=201]DICT NOPE]201
+CLEAR-FILE DATA NOPE
+  C= ** Error [ 201 ] ** ^Unable to open file DATA NOPE
+  R=201]DATA NOPE]201
+CLEAR-FILE A extra
+  C=
+  R=
+CLEAR-FILE DICT S
+  C=
+  R=
+CLEAR-FILE DATA T
+  C=
+  R=
+CLEAR-FILE W
+  C=
+  R=
+CLEAR-FILE DICT W
+  C=
+  R=
+CLEAR-FILE G
+  C=
+  R=
+clear-file DICT G
+  C=
+  R=
+CLEAR-FILE X
+  C=
+  R=
+CLEAR-FILE DICT I
+  C=
+  R=
+CLEAR-FILE I
+  C=
+  R=
+CLEAR-FILE DICT O
+  C=
+  R=
++A a3
++DICT:S d2
++X x2
+DELETE-FILE
+  C=[ 200 ] No file name specified
+  R=200]JEDI_FILEOP_NO_FILE_NAME
+DELETE-FILE DICT
+  C=[ 200 ] No file name specified
+  R=200]JEDI_FILEOP_NO_FILE_NAME
+DELETE-FILE NOPE
+  C=[ 201 ] NOPE is not a file name
+  R=201]NOPE]JEDI_FILEOP_NO_SUCH_FILE
+DELETE-FILE DATA NOPE
+  C=[ 201 ] NOPE is not a file name
+  R=201]NOPE]JEDI_FILEOP_NO_SUCH_FILE
+DELETE-FILE DICT NOPE
+  C=[ 201 ] NOPE is not a file name
+  R=201]NOPE]JEDI_FILEOP_NO_SUCH_FILE
+DELETE-FILE DATA A
+  C=
+  R=
+DELETE-FILE DATA A
+  C=[ 410 ] File operation is illegal, file A is a Q pointer
+  R=410]A]JEDI_FILEOP_QPOINTER
++A a4
+DELETE-FILE A
+  C=
+  R=
+DELETE-FILE A
+  C=[ 201 ] A is not a file name
+  R=201]A]JEDI_FILEOP_NO_SUCH_FILE
+DELETE-FILE DICT S
+  C=
+  R=
+DELETE-FILE S
+  C=[ 201 ] S is not a file name
+  R=201]S]JEDI_FILEOP_NO_SUCH_FILE
+DELETE-FILE DATA S
+  C=
+  R=
+DELETE-FILE O
+  C=
+  R=
+DELETE-FILE DATA O
+  C=[ 201 ] O is not a file name
+  R=201]O]JEDI_FILEOP_NO_SUCH_FILE
+DELETE-FILE I
+  C=
+  R=
+DELETE-FILE DATA W
+  C=
+  R=
++W w3
+DELETE-FILE W extra
+  C=
+  R=
+delete-file T
+  C=
+  R=
+DELETE-FILE DATA AG
+  C=
+  R=
+DELETE-FILE DATA AG
+  C=[ 410 ] File operation is illegal, file AG is a Q pointer
+  R=410]AG]JEDI_FILEOP_QPOINTER
+DELETE-FILE sub/Z
+  C=
+  R=
+DELETE-FILE DATA H
+  C=
+  R=
+CREATE-FILE DATA A 1
+  C=[ 417 ] File A created , type = J4
+  R=417]A]J4]]JEDI_FILEOP_CREATE_OK
++A a5

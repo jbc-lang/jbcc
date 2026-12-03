@@ -1,11 +1,12 @@
-"""jbcc's J4 and JR files against the TAFC PB201214 runtime.
+"""jbcc's J4, JR, J3, JP and UD files against the TAFC PB201214 runtime.
 
 For every scenario in tests/hashed, TAFC and jbcc apply the same operations
 to files that TAFC's CREATE-FILE made: each alone, and in turn on one file.
 The files must come out the same bytes, and each runtime must list the
 other's file as the scenario's recorded listing. Then both run the
-CREATE-FILE commands of tests/hashed/create.commands, which must print the
-same and make the same files (container.sh).
+CREATE-FILE, CLEAR-FILE and DELETE-FILE commands of
+tests/hashed/create.commands, and tests/hashed/ud.b on a UD file: they
+must print the same and leave the same files (container.sh).
 
 Runs on Linux with Docker and the tafc-106034 image, so on hpz
 (../cloud-audit/hpz/jbcc.md): the jbcc program is linked statically and
@@ -38,7 +39,7 @@ def main():
     parser.add_argument(
         '--record',
         action='store_true',
-        help="save TAFC's CREATE-FILE output and file list in tests/hashed",
+        help="save TAFC's output and file lists in tests/hashed",
     )
     parser.add_argument('names', nargs='*', help='scenarios, all by default')
     args = parser.parse_args()
@@ -47,7 +48,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='jbcc-tafc-files-') as directory:
         work = Path(directory)
         os.chmod(work, 0o755)
-        for program in ('ops', 'create'):
+        for program in ('ops', 'create', 'ud'):
             subprocess.run(
                 [
                     ROOT / 'jbcc',
@@ -66,7 +67,7 @@ def main():
         (work / 'out').mkdir()
         os.chmod(work / 'out', 0o777)
         count = 0
-        for kind in ('j4', 'jr'):
+        for kind in ('j4', 'jr', 'j3', 'jp'):
             target = work / 'in' / kind.upper()
             target.mkdir(parents=True)
             for scenario in sorted((HASHED / kind).glob('*.ops')):
@@ -93,11 +94,13 @@ def main():
                 '/jf/container.sh',
             ]
         )
-        if args.record:
-            for name in ('create.tafc.stdout', 'create.tafc.files'):
-                shutil.copy(work / 'out' / name, HASHED / name)
-                (work / 'out' / name).unlink()
-        if run.returncode and len(list((work / 'out').iterdir())) > 2:
+        for program in ('create', 'ud'):
+            for kind in ('stdout', 'files'):
+                recorded = work / 'out' / ('%s.tafc.%s' % (program, kind))
+                if args.record and recorded.exists():
+                    shutil.copy(recorded, HASHED / recorded.name)
+                recorded.unlink(missing_ok=True)
+        if run.returncode and list((work / 'out').iterdir()):
             kept = Path(tempfile.mkdtemp(prefix='jbcc-tafc-files-failed-'))
             shutil.copytree(work / 'out', kept, dirs_exist_ok=True)
             print('The files that differ are in %s' % kept, file=sys.stderr)

@@ -12,7 +12,7 @@ set -uo pipefail
 build=$(mktemp -d)
 cd "$build" || exit 2
 /usr/bin/cc -shared -fPIC -o faketime.so /jf/faketime.c || exit 2
-cp /jf/ops.b /jf/create.b .
+cp /jf/ops.b .
 jbccom ops.b </dev/null >&2
 jcompile -o ops ops.c </dev/null >build.log 2>&1 || { cat build.log >&2; exit 2; }
 : >none.ops
@@ -20,9 +20,16 @@ jcompile -o ops ops.c </dev/null >build.log 2>&1 || { cat build.log >&2; exit 2;
 by_tafc() { LD_PRELOAD=$build/faketime.so "$build/ops" "$@"; }
 by_jbcc() { JBCC_FILE_TIME=1800000000 /jf/jbcc-ops "$@"; }
 
+# TAFC writes memory it never set into two scenarios' files when a process
+# starts with a record body of less than a frame that goes out of its
+# group (J3-JP-FORMAT.md in jbc-internals, "TAFC defects"). So its own
+# files differ from run to run, and J3's can come out damaged. For these
+# only jbcc's file is checked, by both listings.
+unstable=" J3-secondary-0 JP-secondary-0 "
+shopt -s nullglob
 failed=0
 total=0
-for type in J4 JR; do
+for type in J4 JR J3 JP; do
     hash_byte=31
     [[ $type == J4 ]] && hash_byte=35
     for scenario in /jf/in/"$type"/*.ops; do
@@ -54,10 +61,12 @@ for type in J4 JR; do
             turn=$((turn + 1))
         done
         problems=
-        for file in jbcc mixed turned; do
-            cmp -s tafc "$file" || problems+=" $file:bytes"
+        checked="tafc jbcc mixed turned"
+        [[ $unstable == *" $type-$name "* ]] && checked=jbcc
+        for file in $checked; do
+            cmp -s tafc "$file" || [[ $checked == jbcc ]] || problems+=" $file:bytes"
         done
-        for file in tafc jbcc mixed turned; do
+        for file in $checked; do
             by_tafc "$file" "$build/none.ops" | cmp -s - "/jf/in/$type/$name.list" || problems+=" $file:tafc-listing"
             by_jbcc "$file" "$build/none.ops" | cmp -s - "/jf/in/$type/$name.list" || problems+=" $file:jbcc-listing"
         done
@@ -73,27 +82,36 @@ for type in J4 JR; do
     done
 done
 
-# CREATE-FILE: TAFC and jbcc run the same commands in two folders, which
-# must then hold the same files, after the same output.
-jbccom create.b </dev/null >&2
-jcompile -o create create.c </dev/null >build.log 2>&1 || { cat build.log >&2; exit 2; }
-mkdir created-tafc created-jbcc
-(cd created-tafc && LD_PRELOAD=$build/faketime.so "$build/create" /jf/create.commands >../create.tafc.stdout 2>/dev/null)
-(cd created-jbcc && JBCC_FILE_TIME=1800000000 /jf/jbcc-create /jf/create.commands >../create.jbcc.stdout)
-(cd created-tafc && find . -type f | sort | while read -r file; do
-    echo "$(sha256sum <"$file" | cut -d' ' -f1) $(stat -c %s "$file") ${file#./}"
-done) >create.tafc.files
-cp create.tafc.stdout create.tafc.files /jf/out/
-total=$((total + 1))
-if cmp -s create.tafc.stdout create.jbcc.stdout && diff -r created-tafc created-jbcc >create.diff; then
-    echo "ok   CREATE-FILE ($(wc -l <create.tafc.files) files)"
-else
-    failed=$((failed + 1))
-    echo "FAIL CREATE-FILE"
-    diff create.tafc.stdout create.jbcc.stdout | head -20
-    head -20 create.diff
-    cp -r created-tafc created-jbcc /jf/out/
-fi
+# Two runs of one program, by TAFC and by jbcc, each in its own folder:
+# they must print the same and leave the same files. TAFC's output and the
+# list of its files go to /jf/out, for --record.
+compare_runs() {
+    local name=$1 label=$2
+    shift 2
+    cp "/jf/$name.b" . && jbccom "$name.b" </dev/null >&2
+    jcompile -o "$name" "$name.c" </dev/null >build.log 2>&1 || { cat build.log >&2; exit 2; }
+    mkdir "$name-tafc" "$name-jbcc"
+    (cd "$name-tafc" && LD_PRELOAD=$build/faketime.so "$build/$name" "$@" >"../$name.tafc.stdout" 2>/dev/null)
+    (cd "$name-jbcc" && JBCC_FILE_TIME=1800000000 "/jf/jbcc-$name" "$@" >"../$name.jbcc.stdout")
+    (cd "$name-tafc" && find . -type f | sort | while read -r file; do
+        echo "$(sha256sum <"$file" | cut -d' ' -f1) $(stat -c %s "$file") ${file#./}"
+    done) >"$name.tafc.files"
+    cp "$name.tafc.stdout" "$name.tafc.files" /jf/out/
+    total=$((total + 1))
+    if cmp -s "$name.tafc.stdout" "$name.jbcc.stdout" && diff -r "$name-tafc" "$name-jbcc" >"$name.diff"; then
+        echo "ok   $label ($(wc -l <"$name.tafc.files") files)"
+    else
+        failed=$((failed + 1))
+        echo "FAIL $label"
+        diff "$name.tafc.stdout" "$name.jbcc.stdout" | head -20
+        head -20 "$name.diff"
+        cp -r "$name-tafc" "$name-jbcc" /jf/out/
+    fi
+}
+# CREATE-FILE, CLEAR-FILE and DELETE-FILE, and then the record statements
+# on a UD file.
+compare_runs create "file commands" /jf/create.commands
+compare_runs ud "UD files"
 chmod -R a+rwX /jf/out 2>/dev/null
 echo "$failed of $total failed"
 [[ $failed == 0 ]]

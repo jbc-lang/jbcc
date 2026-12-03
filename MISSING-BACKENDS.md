@@ -28,15 +28,16 @@ match, so comments count too):
 
 ## Database files
 
-jbcc reads, writes and creates J4 and JR files (README.md, "jBASE hashed
-files"; J4-JR-REIMPLEMENTATION.md lists the differences from TAFC). It also keeps records in in-memory files, named at translation
+jbcc reads, writes, creates, clears and deletes J4, JR, J3, JP and UD
+files (README.md, "jBASE hashed files"; J4-JR-REIMPLEMENTATION.md lists
+the differences from TAFC). It also keeps records in in-memory files, named at translation
 time with `--memory-file` and `--memory-dict`, which start empty in every
 run.
 
 | Feature | What is missing | Message |
 |---|---|---|
-| `DELETE-FILE`, `CLEAR-FILE` | Removing and emptying hashed files by command | jBASE commands: `EXECUTE` finds no such program |
-| J3, JP and UD (directory) files | Drivers for these types | `OPEN` takes ELSE |
+| Other jBASE commands (`LIST`, `COPY`, `jstat`) | Only `CREATE-FILE`, `CLEAR-FILE` and `DELETE-FILE` are built in | `EXECUTE` finds no such program |
+| The MD | File names that are not paths; Q pointers outside the file's own dictionary | `OPEN` takes ELSE |
 | Locks between processes | Record and file locks that other processes see | none: locks hold inside the process only |
 | Encrypted files, the JR secure-update log | | not detected |
 | `INDICES(file, ...)` | Secondary indexes | `INDICES requires a secondary-index backend` |

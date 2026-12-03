@@ -2759,27 +2759,41 @@ because jbcc's file backend has no secondary-index metadata.
 
 ## jBASE hashed files
 
-`OPEN` opens a jBASE hashed file of type J4 or JR on disk, and the record
-statements read and write it in TAFC PB201214's format: READ, READU,
+`OPEN` opens a jBASE hashed file of type J4, JR, J3 or JP on disk, or a
+UD directory, and the record statements read and write it in TAFC
+PB201214's format: READ, READU,
 READL, READV, MATREAD, WRITE, WRITEU, WRITEV, MATWRITE, DELETE, CLEARFILE,
 SELECT, SSELECT, TRANS and XLATE. A file is interchangeable between jbcc
 and TAFC when the two do not have it open at the same time. The guide
 describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
-[JR](https://jbc-lang.org/pages/jr_file_format.html)).
+[JR](https://jbc-lang.org/pages/jr_file_format.html); J3 and JP are in
+`../jbc-internals/J3-JP-FORMAT.md`).
 
 - `OPEN name` opens the file `name` and `OPEN 'DICT', name` the file
   `name]D`, as `CREATE-FILE` makes them. A name without a slash is looked
   up in the working directory and then in the directories of
   `JEDIFILEPATH`, separated by colons. A file named with `--memory-file`
   or `--memory-dict` stays in memory and comes first.
-- Anything else takes ELSE, as a missing file does: a directory, a J3 or
-  JP file, a JR file with a frame size other than 4096.
-- `EXECUTE "CREATE-FILE [DICT|DATA] name [size] [size] [TYPE=J4|JR]"`
+- A directory is a UD file: each record is the file of its key's name,
+  where a slash is written `]2f`. A line feed in the file is a field
+  mark, and a record that is not empty ends with a line feed. SELECT
+  gives the names in the directory's order, without `.jbase_header`.
+- A name with a dictionary and no data section opens the dictionary when
+  that holds the record `name` = `Q`, as one made by `CREATE-FILE DICT`
+  does, or the file named in the third field of that record.
+- Anything else takes ELSE, as a missing file does: a file of another
+  type, a JR file with a frame size other than 4096.
+- `EXECUTE "CREATE-FILE [DICT|DATA] name [size] [size] [TYPE=J4|JR|J3|JP|UD]"`
   makes a file, with TAFC's output, RETURNING values and bytes. A size is
   `modulo[,separation[,secondary]]`: the first is the dictionary's and the
-  second the data section's, and a J4 file needs them. `HASHMETHOD` and,
-  for JR, `INTMODS`, `EXTMODS`, `SECSIZE` and `DEALLOCATE` are taken. The
-  runtime runs the command itself, also through PERFORM and CHAIN.
+  second the data section's, and a J4, J3 or JP file needs them.
+  `HASHMETHOD` and, for JR, `INTMODS`, `EXTMODS`, `SECSIZE` and
+  `DEALLOCATE` are taken.
+- `EXECUTE "CLEAR-FILE [DICT|DATA] name"` empties a section and
+  `EXECUTE "DELETE-FILE [DICT|DATA] name"` removes both sections or one,
+  with TAFC's messages and RETURNING values. DELETE-FILE removes a UD
+  directory with all it holds. The runtime runs the three commands
+  itself, also through PERFORM and CHAIN.
 - Every statement reads its group from the file and writes it back, so
   nothing is held between statements. Locks are kept inside the process
   only: READU and FILELOCK do not stop another process, jbcc or TAFC.
@@ -2790,8 +2804,8 @@ describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
   2007, TAFC's code for it. Both go to ON ERROR or ELSE, with the status
   in SETTING and `STATUS()`.
 - `STATUS info FROM F` gives the file size in attribute 6, the absolute
-  path in 20 and `J4` or `JR` in 21 (a project decision, not compared with
-  TAFC).
+  path in 20 and the type (`J4`, `JR`, `J3`, `JP` or `UD`) in 21. TAFC
+  fills more attributes.
 - The environment variable `JBCC_FILE_TIME`, seconds since 1970, replaces
   the clock in the times a write records, which makes files reproducible.
 - Not implemented: encrypted files, secondary indexes, the JR
@@ -2800,13 +2814,14 @@ describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
 - [J4-JR-REIMPLEMENTATION.md](J4-JR-REIMPLEMENTATION.md) records the
   design decisions and every known difference from TAFC.
 
-`tests/test_hashed_files.py` replays 59 scenarios: jbcc must print the
+`tests/test_hashed_files.py` replays 107 scenarios: jbcc must print the
 listing TAFC printed and leave the same bytes as the jfiles models, which
 are TAFC's bytes. `just tafc-files` runs the same scenarios against TAFC
 itself in Docker: TAFC and jbcc apply the operations each alone and in
 turn on one file, and the files must come out the same bytes; then both
-run the CREATE-FILE commands of `tests/hashed/create.commands`
-(`tools/tafc_files/crosscheck.py`; 0 of 60 failed on 2026-12-03).
+run the commands of `tests/hashed/create.commands` and the UD program
+`tests/hashed/ud.b` (`tools/tafc_files/crosscheck.py`; 0 of 109 failed on
+2026-12-03).
 
 ## In-memory file tests
 
