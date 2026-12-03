@@ -502,6 +502,10 @@ def test_status_of_a_file(programs, tmp_path):
     )
     assert (run.returncode, run.stderr) == (0, '')
     lines = run.stdout.splitlines()
+    info = [line for line in lines if line.startswith('fileinfo ')]
+    assert (
+        info == ['fileinfo 1 30', 'fileinfo 1 30 22=3'] + ['fileinfo 1 30'] * 3
+    )
     shown = dict(line.split(' ', 1) for line in lines)
     modulo = {
         'J4': '7|2',

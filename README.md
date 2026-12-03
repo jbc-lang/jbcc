@@ -2919,7 +2919,8 @@ describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
   the path the file was found by in 20 and 27 (`./name` in the working
   directory), the type (`J4`, `JR`, `J3`, `JP` or `UD`) in 21, the modulo
   in 22, the frame size in units of 4096 in 23 and the owner's name in
-  30. SETTING is left as it was.
+  30. SETTING is left as it was. `FILEINFO(F, 1)` gives the same 30
+  attributes, with a JR file's first internal modulo alone in 22.
 - A file that DELETE-FILE removes while the program has it open can
   still be read and written through its descriptor.
 - The environment variable `JBCC_FILE_TIME`, seconds since 1970, replaces

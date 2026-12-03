@@ -13980,8 +13980,8 @@ static int status_timestamp(jbc_variable *attrs, time_t stamp)
    path the file was found by, `./name` in the working directory; 21 is the
    type; 22 the modulo, or the internal and the external modulos of a JR
    file; 23 the frame size in units of 4096; 30 the owner's name. The
-   others are 0. */
-static const char *disk_status(struct hashed_file *h)
+   others are 0. FILEINFO gives the same without the empty last one. */
+static const char *disk_status(struct hashed_file *h, int empty_last)
 {
     enum { COUNT = 31 };
     jbc_variable attrs[COUNT + 1] = {{0}};
@@ -14009,7 +14009,9 @@ static const char *disk_status(struct hashed_file *h)
             modulos = jbc_concat(jbc_concat(modulos, i ? "," : ""), size_value(h->internal[i]));
         for (int i = 0; i < h->externals; ++i)
             modulos = jbc_concat(jbc_concat(modulos, i ? "," : " "), size_value(h->external[i]));
-        attrs[22].value = modulos;
+        /* FILEINFO gives the first internal modulo alone (observed
+           2026-12-03, tests/hashed/status.b). */
+        attrs[22].value = empty_last ? modulos : size_value(h->internal[0]);
         attrs[23].value = "1";
     } else if (h->type != 'U') {
         attrs[22].value = size_value(h->groups);
@@ -14018,7 +14020,7 @@ static const char *disk_status(struct hashed_file *h)
     struct passwd *owner = getpwuid(st.st_uid);
     if (owner) attrs[30].value = jbc_concat(owner->pw_name, "");
     const char *out = "";
-    for (int i = 1; i <= COUNT; ++i)
+    for (int i = 1; i <= COUNT - !empty_last; ++i)
         out = jbc_concat(jbc_concat(out, i > 1 ? "\376" : ""), attrs[i].value);
     return out;
 }
@@ -14134,7 +14136,7 @@ int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting
     /* SETTING stays as it was. */
     struct memory_file *file = file_for(handle);
     if (file && file->disk) {
-        value = disk_status(file->disk);
+        value = disk_status(file->disk, 1);
         assign_value(out, value ? value : "");
         return file_succeeded(value ? 0 : 32768);
     }
@@ -15925,6 +15927,13 @@ const char *jbc_fileinfo(const char *handle, const char *key, const char *source
     if (!jbc_compare(key, "0", -1)) return open_file_info(handle, NULL) ? "0" : "1";
     /* Any other key gives the STATUS statement's fields, without the empty
        last one, as in TAFC PB201214 (tests/tafc/status-fields.b). */
+#ifdef JBC_DISK_FILES
+    struct memory_file *file = file_for(handle);
+    if (file && file->disk) {
+        const char *value = disk_status(file->disk, 0);
+        return value ? value : "";
+    }
+#endif
     jbc_variable attrs[STATUS_ATTRIBUTES + 1] = {{0}};
     if (status_fields(handle, attrs)) {
 #ifndef JBC_UTF

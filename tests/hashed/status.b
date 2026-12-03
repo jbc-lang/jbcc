@@ -7,6 +7,14 @@
         S = "unset"
         STATUS A FROM F SETTING S THEN NULL ELSE CRT "status else"
         CRT NAMES<I>:" ":DCOUNT(A, @FM):"|":A<5>:"|":A<20>:"|":A<21>:"|":A<22>:"|":A<23>:"|":A<27>:"|":S
+        * FILEINFO gives the same attributes without the empty last one; the
+        * differences are shown (a JR file's 22 is its first modulo).
+        INFO = FILEINFO(F, 1)
+        L = "fileinfo ":FILEINFO(F, 0):" ":DCOUNT(INFO, @FM)
+        FOR N = 1 TO 30
+            IF INFO<N> # A<N> THEN L := " ":N:"=":INFO<N>
+        NEXT N
+        CRT L
         IF I = 1 THEN
             L = "numbers "
             FOR N = 1 TO 12
