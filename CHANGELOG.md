@@ -190,6 +190,30 @@ Found by running the programs of `tests/io`, `tests/programs` and
   for the next read, as TAFC does; jbcc dropped the rest of the line
   (`tests/tafc/sequential-record-size.b`).
 
+- Under prime, a FOR whose step has a whole part of 0 (`STEP 0`,
+  `STEP 0.5`, `STEP -0.25`) runs no iteration and leaves the loop variable
+  as it was, as TAFC PB201214 does; jbcc ran the fractional loop and
+  looped for ever at step 0. A step of 1 or more keeps its fraction, and
+  jbase is unchanged (`tests/tafc/for-small-steps.b`).
+
+- XMLTODYN without a stylesheet reads its document as TAFC PB201214
+  does, by scanning the text (`tests/tafc/xmltodyn-strict.b`). A document
+  with no `<data` is "Invalid XML document" (jbcc gave `''`); a position
+  that is not `attribute="n" value="n" subvalue="n"` in that order and in
+  double quotes is "Malformed XML record" (jbcc read any order and
+  quotes, and a missing number as 1); an entity other than the five named
+  ones is "Invalid special character" (jbcc decoded numeric ones and kept
+  unknown ones); the text stops at the first `<`; two elements at one
+  position join; the root element may have any name. An element at a
+  position before the last one is "Malformed XML record"; jbcc put it in
+  place, and TAFC runs out of memory there.
+
+- DYNTOXML without a stylesheet writes an empty element only where it
+  ends its group, as TAFC PB201214 does: `'a' : @SM : '' : @SM : 'c'` has
+  no element for the empty subvalue 2, which jbcc wrote, and
+  `'a' : @VM : '' : @FM : 'z'` has one for the empty value 2, which jbcc
+  left out (`tests/tafc/dyntoxml-empties.b`).
+
 ### Added
 
 - IOCTL commands 60 (`JIOCTL_COMMAND_SEQ_NO_DELIMITER`) and 62

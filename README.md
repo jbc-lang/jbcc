@@ -1590,6 +1590,9 @@ warns if that name differs from the innermost FOR counter. The NEXT still
 increments the counter from that FOR header. As in TAFC PB201214, the
 limit is read on each pass and NEXT adds the step as it is then, so a body
 that changes either changes the loop (`tests/tafc/for-step.b`). Under
+prime a step whose whole part is 0 (`STEP 0`, `STEP 0.5`) runs no
+iteration and leaves the counter as it was, as TAFC PB201214 does
+(`tests/tafc/for-small-steps.b`). Under
 prime, the counter takes a value only once it passes the bounds check: it
 ends at its last value (`FOR I = 1 TO 3` leaves 3), and a loop that does
 not run leaves it as it was. Under jbase it ends one step past the limit.
@@ -2052,8 +2055,26 @@ byte, so the guide's `CHECKSUM(CHAR(0):'!')` is 66, as in TAFC.
 `DYNTOXML(array, xsl[, result])`, `XMLTODYN(xml, xsl[, result])` and
 `XMLTOXML(xml, xsl[, result])` accept a writable scalar or matrix element
 as the optional result code. An empty stylesheet requests generic
-conversion for DYNTOXML and XMLTODYN. Executing any of these functions
-reports a source-located error because XML conversion requires a backend.
+conversion for DYNTOXML and XMLTODYN, to and from TAFC PB201214's own
+`<array><data attribute= value= subvalue=>` document
+(`tests/tafc/xml-transforms.b`). DYNTOXML writes an element for each
+subvalue that is not empty, and for an empty one only where it ends its
+group, as TAFC does (`tests/tafc/dyntoxml-empties.b`). A stylesheet is
+applied with libxml2 and libxslt, loaded when a program first transforms;
+without them, and in the browser, a reached call reports a source-located
+error. TAFC transforms with Xalan, so the white space of indented or HTML
+output and the text of an error can differ; the result code is -1 for an
+error in both. XMLTODYN without a stylesheet reads that document as
+TAFC does, by scanning the text and not as XML
+(`tests/tafc/xmltodyn-strict.b`): the text needs `<?xml` and a `<data`;
+each `<data` gives its position as `attribute="n" value="n"
+subvalue="n"` in that order and in double quotes, of which the later
+ones may be missing; its text runs to the next `<`, so CDATA, comments
+and nested elements cut it short; and only `&amp;`, `&lt;`, `&gt;`,
+`&apos;` and `&quot;` are known. Elements at one position join their
+texts. The errors are "Invalid XML document", "Malformed XML record" and
+"Invalid special character". An element at a position before the last
+one, where TAFC runs out of memory, is a malformed record.
 [DYNTOXML](https://jbc-lang.org/pages/dyntoxml.html),
 [XMLTOXML](https://jbc-lang.org/pages/xmltoxml.html),
 [XMLTODYN](https://jbc-lang.org/pages/xmltodyn.html).

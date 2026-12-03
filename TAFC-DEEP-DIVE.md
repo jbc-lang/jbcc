@@ -72,8 +72,9 @@ DYNTOXML, XMLTODYN and XMLTOXML.
       closed.
 - [x] 7. Limits (below): PRECISION, FOR steps, CALL and GOSUB depth,
       CHAR, STR, SPACE, DTX, XTD and RND at their edges. One difference,
-      FOR with a step below 1 under prime, is open for a decision.
-- [ ] 8. `libTAFCxml`, for the XML functions.
+      FOR with a step below 1 under prime, is changed to TAFC's.
+- [x] 8. The XML functions (below). DYNTOXML's empty elements and
+      XMLTODYN without a stylesheet follow TAFC now.
 
 ## 1. SYSTEM(n)
 
@@ -688,15 +689,95 @@ unassigned when the whole part of the step is 0: `STEP 0`, `STEP 0.5`,
 more keeps its fraction: `FOR I = 1 TO 4 STEP 1.5` gives 1, 2.5 and 4.
 Under jbase a fractional step works and a step of 0 loops for ever.
 
-jbcc agrees under jbase. Under prime it runs the fractional loop
-(`FOR J = 1 TO 2 STEP 0.5` gives 1, 1.5 and 2) and loops for ever at
-step 0. It already runs no iteration for an empty step
+jbcc agrees under jbase. Under prime it ran the fractional loop
+(`FOR J = 1 TO 2 STEP 0.5` gave 1, 1.5 and 2) and looped for ever at
+step 0. It already ran no iteration for an empty step
 (`tests/tafc/for-empty-bounds.b`). No release has a literal step below
 1; a step held in a variable cannot be counted.
 
+### Changed (2026-12-03)
+
+Alexander chose TAFC's behaviour: under prime jbcc runs no iteration for
+a step whose whole part is 0 and leaves the variable as it was
+(`tests/tafc/for-small-steps.b`, `for-small-steps-jbase.b`).
+
 ### Open
 
-- Whether jbcc should skip a FOR loop whose step is below 1 under prime
-  is Alexander's call.
 - The exact CALL depth was not narrowed further: it looks like a stack
   size, not a counter.
+
+## 8. The XML functions
+
+`libTAFCxml` holds two entry points, `JBASE_XML_Entry` and
+`JBASE_Xalan_Transformer`, around Xerces and Xalan: it parses and applies
+stylesheets. The conversion between a dynamic array and XML is in
+`libTAFCfrmwrk`: `JLibXMLFUNC_BIBB` loads `libTAFCxml` with `dlopen`, and
+`XMLTransformer::attributeToXML`, `subvalueToXML` and `toDynArray` write
+and read the `<array><data ...>` document as text, with no XML parser.
+
+T24 calls DYNTOXML 24 times, XMLTODYN 17 and XMLTOXML 32, and passes a
+stylesheet in all but one call (`XMLTODYN(xmlRequest, "", result)`).
+
+jbcc had the three functions already (`tests/tafc/xml-transforms.b`);
+these are the edges, from scratch probes in TAFC and jbcc on hpz.
+
+### DYNTOXML without a stylesheet
+
+Control characters, bytes above 127, marks below the subvalue mark and
+`]]>` are written as they are, and `& < > " '` as entities, in both.
+
+Fixed: which empty elements are written. TAFC writes an element for
+every subvalue that is not empty, and for an empty one only where it ends
+its group: a subvalue past the first before a value or field mark, a
+value past the first before a field mark, and whatever ends the array.
+jbcc wrote every empty subvalue past the first and no empty value before
+a field mark (`tests/tafc/dyntoxml-empties.b`).
+
+### XMLTODYN without a stylesheet
+
+Changed to TAFC's reader (`tests/tafc/xmltodyn-strict.b`).
+`XMLTransformer::toDynArray` is a scan of the text:
+
+1. No `<?xml` anywhere, or no `<data`: "Invalid XML document".
+2. At each `<data`, `sscanf` with
+   `<data attribute="%d" value="%d" subvalue="%d">` reads one, two or
+   three numbers. None is "Malformed XML record", which covers missing
+   attributes, another order, single quotes and text for a number.
+3. The element's text runs from the next `>` to the next `<`, and is
+   empty when `/` stands before the `>`. No `>` or no `<` is "Malformed
+   XML record". So CDATA, a comment or a nested element cuts the text.
+4. In the text only `&amp;`, `&lt;`, `&gt;`, `&apos;` and `&quot;` are
+   decoded; any other `&` is "Invalid special character".
+5. The reader keeps the position of the element before and appends the
+   marks for the step to this one, then the text. Two elements at one
+   position join. A number that was not given keeps its level where it
+   is.
+6. The next `<data` is searched from the end of the text, so the name of
+   the root, other elements, a missing `</array>` and text after it do
+   not matter.
+
+Kept difference: for a step backwards (attribute 3, then 1, or attribute
+0) TAFC appends a negative number of marks, which fails in the allocator:
+it crashed for attribute 0 and -1 and returned `^^` with code 0 for 3
+then 1. jbcc returns "Malformed XML record" and -1.
+
+### With a stylesheet
+
+TAFC transforms with Xalan and jbcc with libxslt. The results agree for
+text and plain XML output. They differ in:
+
+- White space: with `indent="yes"` Xalan breaks lines without indenting
+  and after the declaration; libxslt indents by two spaces. HTML output
+  breaks lines in other places. With `omit-xml-declaration` libxslt ends
+  the result with a newline and Xalan does not.
+- Errors: TAFC returns Xalan's message ("Xalan fatal error: invalid
+  document structure"); jbcc returns "Invalid XML document" or "Invalid
+  XML StyleSheet". The result code is -1 in both.
+- A stylesheet that is one literal element (`<a/>`): Xalan takes it as a
+  simplified stylesheet; jbcc reports "Invalid XML StyleSheet".
+
+### Open
+
+- The white space and error text with a stylesheet follow the XSLT
+  engine; matching Xalan there would mean writing its serializer.
+- DYNTOXMLEXT, which R19 calls and PB201214 does not have, still stops.

@@ -1395,6 +1395,10 @@ int jbc_for_test(const char *value, const char *limit, const char *step,
     if (!parse_decimal(limit, &n)) limit = "0";
     if (!parse_decimal(step, &n))
         numeric_error(file, line, column, "FOR requires numeric bounds and step");
+    /* Under prime a step whose whole part is 0 (0, 0.5, -0.25) runs no
+       iteration and leaves the variable as it was, as in TAFC PB201214; a
+       step of 1 or more keeps its fraction (tests/tafc/for-small-steps.b). */
+    if (jbc_emulation_prime && strspn(n.whole, "0") >= n.digits) return 0;
     int cmp = jbc_compare(value, limit, jbc_precision);
     return n.sign < 0 ? cmp >= 0 : cmp <= 0;
 }
@@ -12507,8 +12511,11 @@ static const char *xml_escaped(const char *text, size_t length)
     return out;
 }
 
-/* DYNTOXML's own document: a data element for each subvalue, except an
-   empty one, which only ends the array or follows another subvalue. */
+/* DYNTOXML's own document: a data element for each subvalue that is not
+   empty. An empty one is written only where it ends its group: a
+   subvalue past the first before a value or field mark, a value past the
+   first before a field mark, and whatever ends the array, as TAFC
+   PB201214 writes them (tests/tafc/dyntoxml-empties.b). */
 static const char *dynamic_to_xml(const char *array)
 {
     const char *out = "<?xml version=\"1.0\" encoding =\"ASCII\"?><array>";
@@ -12517,7 +12524,9 @@ static const char *dynamic_to_xml(const char *array)
     for (size_t i = 0; i <= length; ++i) {
         unsigned char c = i < length ? (unsigned char)array[i] : 0;
         if (i < length && c != 254 && c != 253 && c != 252) continue;
-        if (i > start || i == length || subvalue > 1) {
+        int end = i == length ? 4 : c == 254 ? 3 : c == 253 ? 2 : 1;
+        int depth = subvalue > 1 ? 1 : value > 1 ? 2 : 3;
+        if (i > start || end > depth) {
             char head[96];
             snprintf(head, sizeof head, "<data attribute=\"%zu\" value=\"%zu\" subvalue=\"%zu\">",
                      field, value, subvalue);
@@ -12531,87 +12540,98 @@ static const char *dynamic_to_xml(const char *array)
     return jbc_concat(out, "</array>");
 }
 
-static const char *xml_attribute(const char *tag, size_t length, const char *name)
+/* Append count copies of a byte to a growing buffer; 0 when out of memory. */
+static int xml_append(char **out, size_t *length, size_t *capacity, char byte, size_t count)
 {
-    size_t n = strlen(name);
-    for (size_t i = 0; i + n + 2 <= length; ++i) {
-        if (memcmp(tag + i, name, n) || tag[i + n] != '=' || (tag[i + n + 1] != '"' && tag[i + n + 1] != '\''))
-            continue;
-        if (i && tag[i - 1] != ' ' && tag[i - 1] != '\t' && tag[i - 1] != '\n') continue;
-        const char *from = tag + i + n + 2, *to = memchr(from, tag[i + n + 1], length - (size_t)(from - tag));
-        if (!to) return "1";
-        char *value = allocate((size_t)(to - from));
-        memcpy(value, from, (size_t)(to - from));
-        return finish_bytes(value, (size_t)(to - from));
+    if (*length + count + 1 > *capacity) {
+        size_t grown = (*length + count + 1) * 2;
+        char *larger = realloc(*out, grown);
+        if (!larger) return 0;
+        *out = larger;
+        *capacity = grown;
     }
-    return "1";
+    memset(*out + *length, byte, count);
+    *length += count;
+    return 1;
 }
 
-static const char *xml_unescaped(const char *text, size_t length)
+/* XMLTODYN's document, read as TAFC PB201214 reads it: a scan of the text
+   for what DYNTOXML writes, with no XML parser (tests/tafc/xmltodyn-strict.b).
+   The text needs "<?xml" and a "<data"; each "<data" gives its position
+   in exactly `attribute="n" value="n" subvalue="n"`, of which the later
+   ones may be missing, and its text runs to the next "<". Marks are added
+   for the step from the element before, so elements at one position join.
+   A position before the last one, where TAFC runs out of memory, is
+   malformed here. NULL with *error set when the text is not such a
+   document. */
+static const char *xml_to_dynamic(const char *xml, const char **error)
 {
-    char *out = allocate(length), *w = out;
-    for (size_t i = 0; i < length;) {
-        if (text[i] == '&') {
-            static const struct { const char *name; char c; } entities[] = {
-                {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&apos;", '\''},
-            };
-            int done = 0;
-            for (size_t e = 0; e < sizeof entities / sizeof *entities && !done; ++e) {
-                size_t n = strlen(entities[e].name);
-                if (i + n <= length && !memcmp(text + i, entities[e].name, n)) {
-                    *w++ = entities[e].c;
-                    i += n;
-                    done = 1;
-                }
-            }
-            if (!done && i + 2 < length && text[i + 1] == '#') {
-                const char *semi = memchr(text + i, ';', length - i);
-                if (semi) {
-                    long code = text[i + 2] == 'x' ? strtol(text + i + 3, NULL, 16) : strtol(text + i + 2, NULL, 10);
-                    *w++ = (char)(code & 0xFF);
-                    i = (size_t)(semi - text) + 1;
-                    done = 1;
-                }
-            }
-            if (done) continue;
-        }
-        *w++ = text[i++];
+    static const struct { const char *name; char c; } entities[] = {
+        {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&apos;", '\''}, {"&quot;", '"'},
+    };
+    const char *data = strstr(xml, "<data");
+    if (!strstr(xml, "<?xml") || !data) {
+        *error = "Invalid XML document";
+        return NULL;
     }
-    return finish_bytes(out, (size_t)(w - out));
-}
-
-/* XMLTODYN's document: a declaration, then array, each data element
-   setting the field, value and subvalue its attributes give (1 when
-   missing). NULL when it is not one. */
-static const char *xml_to_dynamic(const char *xml)
-{
-    const char *p = xml;
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
-    if (strncmp(p, "<?xml", 5)) return NULL;
-    p = strstr(p, "?>");
-    if (!p) return NULL;
-    p += 2;
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
-    if (strncmp(p, "<array", 6) || (p[6] != '>' && p[6] != ' ' && p[6] != '/')) return NULL;
-    const char *result = "";
-    for (const char *data = strstr(p, "<data"); data; data = strstr(data, "<data")) {
-        const char *close = strchr(data, '>');
-        if (!close) return NULL;
-        size_t tag = (size_t)(close - data);
-        const char *indices[3] = {xml_attribute(data, tag, "attribute"), xml_attribute(data, tag, "value"),
-                                  xml_attribute(data, tag, "subvalue")};
-        const char *text = "";
+    char *out = NULL;
+    size_t length = 0, capacity = 0;
+    int current[3] = {0, 0, 0}; /* attribute, value, subvalue, from 0 */
+    static const char marks[3] = {(char)254, (char)253, (char)252};
+    *error = "Malformed XML record";
+    for (; data; data = strstr(data, "<data")) {
+        int at[3] = {0, 0, 0};
+        int given = sscanf(data, "<data attribute=\"%d\" value=\"%d\" subvalue=\"%d\">", &at[0], &at[1], &at[2]);
+        const char *close = strchr(data + 3, '>'), *text = "", *end = text;
+        if (!close) goto failed;
         if (close[-1] != '/') {
-            const char *end = strstr(close + 1, "</data>");
-            if (!end) return NULL;
-            text = xml_unescaped(close + 1, (size_t)(end - close - 1));
-            data = end + 7;
+            text = close + 1;
+            end = strchr(text, '<');
+            if (!end) goto failed;
+            data = end + 1;
         } else {
             data = close + 1;
         }
-        result = jbc_array(result, indices, 3, text);
+        /* TAFC decodes the text before it looks at the position. */
+        for (const char *p = text; (p = memchr(p, '&', (size_t)(end - p))) != NULL; ++p) {
+            size_t e = 0;
+            while (e < sizeof entities / sizeof *entities && strncmp(p, entities[e].name, strlen(entities[e].name)))
+                ++e;
+            if (e == sizeof entities / sizeof *entities) {
+                *error = "Invalid special character";
+                goto failed;
+            }
+        }
+        if (given < 1) goto failed;
+        for (int level = 0; level < given; ++level) {
+            int step = at[level] - 1 - current[level];
+            if (!step) continue;
+            if (step < 0 || !xml_append(&out, &length, &capacity, marks[level], (size_t)step)) goto failed;
+            current[level] = at[level] - 1;
+            for (int below = level + 1; below < 3; ++below) current[below] = 0;
+        }
+        for (const char *p = text; p < end;) {
+            char c = *p;
+            size_t used = 1;
+            if (c == '&') {
+                size_t e = 0;
+                while (strncmp(p, entities[e].name, strlen(entities[e].name))) ++e;
+                c = entities[e].c;
+                used = strlen(entities[e].name);
+            }
+            if (!xml_append(&out, &length, &capacity, c, 1)) goto failed;
+            p += used;
+        }
     }
-    return result;
+    {
+        char *value = allocate(length);
+        if (length) memcpy(value, out, length);
+        free(out);
+        return finish_bytes(value, length);
+    }
+failed:
+    free(out);
+    return NULL;
 }
 #endif
 
@@ -12628,8 +12648,7 @@ const char *jbc_xml_transform(const char *input, const char *stylesheet, jbc_var
         } else if (!strncmp(reason, "XMLTODYN ", 9)) {
             const char *xml = *stylesheet ? xml_apply(input, stylesheet, &error) : input;
             if (xml) {
-                value = xml_to_dynamic(xml);
-                if (!value) error = "Invalid XML document";
+                value = xml_to_dynamic(xml, &error);
             }
         } else if (!strncmp(reason, "XMLTOXML ", 9)) {
             value = xml_apply(input, stylesheet, &error);
