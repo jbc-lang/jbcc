@@ -63,8 +63,9 @@ DYNTOXML, XMLTODYN and XMLTOXML.
       eight names TAFC knows are not in jbcc and no release uses them.
       The `@(-n)` cursor codes were probed earlier
       (`tests/tafc/at-minus-codes.b`).
-- [ ] 5. The runtime error messages: the ids in the data section against
-      the ones jbcc's diagnostics name.
+- [x] 5. The runtime error messages (below): the ids the runtime names,
+      each reachable one raised in TAFC and jbcc. Three differences are
+      open for a decision; nothing was changed.
 - [ ] 6. Statement options read as flags or small integers: LOCATE's
       order codes, STATUS and FILEINFO fields, IOCTL commands, BITFUNC.
 - [ ] 7. Constants: precision limits, default sizes and buffer lengths
@@ -477,3 +478,67 @@ release from R07 to R19 uses any of them.
 - `@USER.TYPE` against `@TTY` on a real terminal was not probed.
 - Which statement sets `@USER.RETURN.CODE` besides an assignment was not
   looked for.
+
+## 5. The runtime error messages
+
+TAFC keeps its messages in the hashed file `/opt/PB201214/jbcmessages`:
+491 records, the id as the key. A record is the text with codes between
+`^`: `^LINENO^`, `^SOURCENAME^` and `^VARNAME^` are filled in,
+`^NEWLINE^` breaks the line, `^STDERR^` sends it to standard error, and
+the last code says what happens next: `^WARNING^` (go on),
+`^DEBUGQUIT^` or `^DEBUGCONTINUE^` (enter the debugger, which ends a
+program without a terminal with status 99), `^EXITn^` (end with status
+n), `^RETURN_0^` and `^RETURN_NULL^` (the prime forms of DIVIDE_ZERO and
+ZERO_USED).
+
+56 of the ids are strings in `libTAFCfrmwrk` (a few more are built, as
+`DIVIDE_ZERO` plus `_PRIME`). The rest belong to the shell, jQL, the
+file drivers and the tools.
+
+### Already covered by recorded probes
+
+DIVIDE_ZERO, NON_NUMERIC, ZERO_USED, 200 to 203, ARRAY_SUBS,
+NOT_FILE_VAR, STDIN, WRITE_ERROR and TAPE_NOATT
+(`tests/tafc/runtime-errors*.b` and others).
+
+### Probed now (scratch, TAFC and jbcc on hpz)
+
+| Id | Condition | TAFC | jbcc |
+| --- | --- | --- | --- |
+| NOT_FILE | READ, WRITE, DELETE, CLEARFILE on a variable that holds no file | message with `Var`, status 99 | same |
+| (none) | `SELECT F`, F a number | goes on | same |
+| ARRAY_MISM | `MAT A = MAT B` of different sizes | no message: copies what fits | same |
+| MATCH_ERROR | MATCHES with a bad pattern (`'1Q'`, `'XYZ'`, `'1A]'`) | no message: 0 | same |
+| (none) | RETURN with no GOSUB in a program | ends the program | same |
+| (none) | EXECUTE of a missing program | system's message on standard error, goes on | same |
+| SUBROUTINE_CALL_FAIL | CALL of a missing subroutine | message, status 99 | compile-time error, or status 1 for `CALL @name` (kept, TAFC-PROBES.md) |
+| COMPUTED_LESS, COMPUTED_MORE | `ON n GOSUB` out of range | message, status 99 | warning, takes the first or last label (kept, TAFC-CROSSCHECK.md) |
+| (none) | `ON n GOTO` out of range | **no message: goes on at the next statement** | warning, jumps to the first or last label |
+| PERFORM_NULL | `EXECUTE ''` or `EXECUTE ' '` | **message on standard error, ends with status 7** | goes on |
+| (none) | `CLOSE F`, F a number, `''` or unassigned | **does nothing** | stops: "CLOSE requires an open record file" |
+| STACK_FULL | nested GOSUB | 512 levels; the 513th stops with status 99 | no limit |
+
+ON takes the whole part of the selector (2.9 is 2, 0.5 is 0) and under
+prime takes text as 0; both as jbcc. Under jbase a text selector traps
+with NON_NUMERIC.
+
+### Open: three differences for a decision
+
+Each changes what a program does, so none was changed.
+
+1. `ON n GOTO` out of range. TAFC goes on at the next statement in both
+   emulations, with no message. jbcc jumps to the nearest label and
+   warns; the guide's behaviour is behind `-DJBCC_ON_FALLTHROUGH`. The
+   note in TAFC-CROSSCHECK.md that TAFC "branches to the first or last
+   label" holds for ON GOSUB only: there TAFC stops in the debugger and
+   its message names the label it would take.
+2. `EXECUTE ''`: TAFC ends the program with status 7.
+3. `CLOSE` of a variable that holds no file: TAFC does nothing.
+
+### Not reached
+
+ARRAY_NOT_ARRAY (the compiler rejects the source first),
+SUBROUTINE_PARM_ERROR, SUBROUTINE_MAT_ERROR, SUBROUTINE_OVF and
+CALL_ARGS (jbcc checks calls when it links), INDEX_VAR_ERROR, and the
+I/O failures (READ_ERROR, DELETE_ERROR, CLEAR_ERROR, SELECT_ERROR,
+RELEASE_ERROR, the lock errors), which need a failing file system.
