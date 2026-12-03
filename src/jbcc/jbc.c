@@ -4007,20 +4007,33 @@ static const char *numeric_format(const char *text, const char *mask)
     }
     if (*p != 'L' && *p != 'R') return NULL;
     char align = *p++;
-    int precision = -1, scale = -1, zero = 0, thousands = 0, dollar = 0, extended = 0;
+    int precision = -1, scale = -1, zero = 0, thousands = 0, dollar = 0, extended = 0, cut = 0;
     char credit = 0, fill = ' ', ampersand_fill = 0;
     if (ascii_digit((unsigned char)*p)) precision = *p++ - '0';
     if (precision >= 0 && ascii_digit((unsigned char)*p)) { scale = *p++ - '0'; extended = 1; }
+    /* The options, in any order, as FormatString::CompileFormat reads them
+       in TAFC PB201214 (TAFC-DEEP-DIVE.md, tests/tafc/fmt-options.b): T
+       cuts the decimals where the others round, so FMT(1234.567, 'R2T') is
+       1234.56; Z, T, C, D and E may be lower case, N and M not; the last
+       of C, D, E, M and N wins; the decimals may follow any option, as in
+       '25R,2' and 'R$2'. T alone does not make the value a number. */
     for (; *p && !strchr("#%*", *p); ++p) {
-        extended = 1;
-        /* The precision may follow the separator: '25R,2'. */
-        if (ascii_digit((unsigned char)*p) && precision < 0 && thousands) precision = *p - '0';
-        else if (*p == 'Z') zero = 1;
+        if (*p == 'T' || *p == 't') {
+            cut = 1;
+            continue;
+        }
+        if (ascii_digit((unsigned char)*p) && precision < 0 && extended) {
+            precision = *p - '0';
+            if (ascii_digit((unsigned char)p[1])) scale = *++p - '0';
+        }
+        else if (*p == 'Z' || *p == 'z') zero = 1;
         else if (*p == ',') thousands = 1;
         else if (*p == '$') dollar = 1;
-        else if (strchr("CDEMN", *p)) { if (credit) return NULL; credit = *p; }
+        else if (strchr("CDEMN", *p)) credit = *p;
+        else if (strchr("cde", *p)) credit = (char)(*p - 'a' + 'A');
         else if (*p == '&' && p[1]) ampersand_fill = *++p;
         else return NULL;
+        extended = 1;
     }
     if (*p) {
         fill = *p == '%' ? '0' : *p == '*' ? '*' : ' ';
@@ -4037,7 +4050,8 @@ static const char *numeric_format(const char *text, const char *mask)
         width = leading;
     }
     if (ampersand_fill) fill = ampersand_fill;
-    if (!extended) return NULL;
+    if (!extended && !cut) return NULL;
+    if (cut && precision >= 0) extended = 1;
     struct decimal n;
     /* Blanks alone are as '', and commas in a number are dropped:
        FMT(' ', 'R2') is 0.00, FMT('1,234', 'R2') 1234.00 (TAFC PB201214,
@@ -4048,7 +4062,7 @@ static const char *numeric_format(const char *text, const char *mask)
     text = empty ? "0" : lone_number(without_commas(text));
     /* Z gives '' for zero and drops leading zeros; otherwise the number
        stays as written. */
-    int number_read = fmt_number(&text, &n);
+    int number_read = extended && fmt_number(&text, &n);
     if (!number_read) text = original;
     while (zero && number_read && n.digits && *n.whole == '0') {
         ++n.whole;
@@ -4094,10 +4108,12 @@ static const char *numeric_format(const char *text, const char *mask)
     }
     int negative = n.sign < 0;
     n.sign = 1;
+    if (cut && precision >= 0 && n.places > (size_t)precision) n.places = (size_t)precision;
     const char *number = fmt_decimal(n, precision < 0 ? 0 : (size_t)precision);
     if (precision < 0 && n.places) number = fmt_decimal(n, n.places);
     int is_zero = number[strspn(number, "0.")] == '\0';
-    if (zero && is_zero) { negative = 0; number = ""; }
+    /* Z leaves nothing of a zero, no $ and no sign code either. */
+    if (zero && is_zero) { negative = 0; number = ""; dollar = 0; credit = 'N'; }
     /* Group the whole digits in threes. */
     size_t len = strlen(number), whole = strcspn(number, ".");
     size_t commas = thousands && whole > 3 ? (whole - 1) / 3 : 0;
@@ -4116,11 +4132,10 @@ static const char *numeric_format(const char *text, const char *mask)
     case 'E': before = negative ? "<" : " "; after = negative ? ">" : " "; break;
     default: break; /* N: no minus sign at all */
     }
-    /* $ comes before the minus sign: $-7.00. */
+    /* $ comes before the minus sign and before E's bracket: $-7.00, $<7.00>. */
     size_t used = strlen(before) + (dollar ? 1 : 0) + strlen(body) + strlen(after);
     char *joined = allocate(used);
     sprintf(joined, "%s%s%s%s", dollar ? "$" : "", before, body, after);
-    if (credit == 'E') sprintf(joined, "%s%s%s%s", before, dollar ? "$" : "", body, after);
     if (leading && used > width) return wrap_blocks(joined, width, align, fill);
     /* A #, % or * width keeps the end of a longer result under R and its
        start under L: FMT('0001234', 'R2,$#12') is 0,001,234.00. */
@@ -4228,7 +4243,22 @@ static const char *fmt_two_digits(const char *text, struct decimal n, int places
 
 const char *jbc_oconv(const char *value, const char *mask, const char *file, int line, int column);
 
+static const char *fmt_mask(const char *text, const char *mask, const char *file, int line, int column);
+
+/* FMT sets STATUS() 0 for a mask that starts as a format does, with a
+   width, L, R, T or a pattern, and for an MD, MR or ML code; for any other
+   mask it sets 1 and then converts as OCONV does, which leaves the 1 for
+   the codes that leave STATUS() alone: after FMT(X, 'MCU') it is 1 (TAFC
+   PB201214, tests/tafc/fmt-status.b). */
 const char *jbc_fmt(const char *text, const char *mask, const char *file, int line, int column)
+{
+    struct md_mask md;
+    int format = ascii_digit((unsigned char)*mask) || (*mask && strchr("LRTlrt#%*(", *mask));
+    last_file_status = format || (*mask && md_parse(mask, &md)) ? 0 : 1;
+    return fmt_mask(text, mask, file, line, column);
+}
+
+static const char *fmt_mask(const char *text, const char *mask, const char *file, int line, int column)
 {
     /* An empty mask returns the value unchanged (TAFC PB201214). */
     if (!*mask) return text;
@@ -4269,6 +4299,8 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
             fill = *p++;
         }
     }
+    /* T alone leaves the value, as L and R alone do (tests/tafc/fmt-status.b). */
+    if (!strcmp(mask, "T")) return text;
     if (*p != 'L' && *p != 'R' && !(wrap && *p == 'T')) goto unsupported;
     char align = *p++;
     int precision = -1;
@@ -4370,7 +4402,7 @@ unsupported:
     size_t prefix = strspn(mask, "LRT");
     prefix += strspn(mask + prefix, "0123456789,");
     if (mask[prefix] && strchr("%#*", mask[prefix]) && !mask[prefix + 1])
-        return jbc_fmt(text, jbc_concat(mask, "1"), file, line, column);
+        return fmt_mask(text, jbc_concat(mask, "1"), file, line, column);
     if (!mask[strspn(mask, "0")] || (mask[0] == '0' && !mask[1 + strspn(mask + 1, "0")]))
         return text;
     if (mask[strspn(mask, "0")] == 'T' && strspn(mask, "0") && !mask[strspn(mask, "0") + 1])

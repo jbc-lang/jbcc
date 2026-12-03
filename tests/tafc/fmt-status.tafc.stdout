@@ -1,0 +1,25 @@
+10L [abc       ] 00 [12        ] 00 [          ] 00
+R2 [abc] 00 [12.00] 00 [0.00] 00
+R#10 [       abc] 00 [        12] 00 [          ] 00
+10R2, [       abc] 00 [     12.00] 00 [      0.00] 00
+#10 [abc       ] 00 [12        ] 00 [          ] 00
+MD2 [abc] 00 [0.12] 00 [] 00
+MR2, [abc] 00 [0.12] 00 [0.00] 00
+MCU [ABC] 11 [12] 11 [] 11
+D2/ [abc] 11 [01/12/68] 11 [] 11
+MTS [00:00:00] 11 [00:00:12] 11 [] 11
+MX [616263] 11 [3132] 11 [] 11
+Unknown conversion code.
+Unknown conversion code.
+Unknown conversion code.
+Unknown conversion code.
+Unknown conversion code.
+Unknown conversion code.
+ZZ [] 11 [] 11 [] 11
+G0.1 [abc] 11 [12] 11 [] 11
+L3 [abc] 00 [12.000] 00 [] 00
+3 [abc] 00 [12.000] 00 [0.000] 00
+22 [abc] 00 [1200.00] 00 [] 00
+T [abc] 00 [12] 00 [] 00
+RT [abc] 00 [12] 00 [] 00
+ [abc] 11 [12] 11 [] 11

@@ -57,7 +57,8 @@ DYNTOXML, XMLTODYN and XMLTOXML.
 - [x] 2. OCONV and ICONV: the conversion codes TAFC has a handler for,
       each run in TAFC and jbcc (below). The plain faults are fixed, each
       with a recorded probe; the unknown codes are counted, none added.
-- [ ] 3. FMT: the mask characters (`JLibGFORMAT_BBBBB`).
+- [x] 3. FMT: the mask characters (below). The elements T24 uses are
+      fixed; the ones it does not use are listed and not added.
 - [ ] 4. `@(-n)` cursor codes (`ATFUNC`) and the `@` variables
       (`ASSIGNSYS`).
 - [ ] 5. The runtime error messages: the ids in the data section against
@@ -321,3 +322,84 @@ the same in OCONV and ICONV. Text that is not hex gives `''` for `MCXB`
 - Read `ConvControlBlock::Compile` for the code texts of the handlers
   that the guesses above did not reach: Dalpha, Dnumeric, DAW, DYMD,
   DSimpleDateFormat, Ln, Lnn, the `MCn` forms, Un2D5, Un30C and Un319.
+
+## 3. FMT
+
+`JLibGFORMAT_BBBBB` is 98 lines: it builds a `ConvControlBlock`, compiles
+the mask and executes it, as OCONV does. The mask is read by
+`FormatString::CompileFormat` in `libTAFCjql` (859 lines), which
+dispatches on the mask's bytes through two jump tables in the data
+section. `tools/tafc_deep_dive/jumptable.py` decodes such a table from
+the library file: it reads the 32-bit offsets at the table's address and
+groups the bytes by target
+(`jumptable.py LIB 1e75dc 0x9f 0x24` for the options).
+
+What `CompileFormat` reads, in order:
+
+1. A width of digits. Two digits with nothing before a letter are the
+   decimals and the scaling instead (`10D` is one decimal and a `DB`).
+2. A fill character: any byte that is not a letter, or one in quotes.
+3. A justification, from the table at `1e7534`: `L`, `R`, `T`, `U`, `Q`
+   (then an optional `R` or `L`), each also in lower case. Any other
+   letter ends the format.
+4. Options, from the table at `1e75dc`, in any order: digits (the
+   decimals and the scaling, once), `,`, `$` `F` `f` and the pound sign,
+   `Z` `z`, `T` `t`, `P` `p`, `N`, `M`, `D` `d`, `C` `c`, `B` `b`, `E` `e`
+   `<`, and `&` with the byte after it.
+5. The pattern: `#`, `%`, `*` with a count, `(`, `\`, and text.
+
+Five scratch probes ran each element with 6 to 8 values in TAFC and jbcc
+on hpz (2026-12-03): 1,129 results. jbcc agreed on the width, the fill,
+`L`, `R`, `T` with a width, the options `,` `$` `Z` `N` `M` `D` `C` `E`
+`&x` and the plain patterns.
+
+### Fixed (`tests/tafc/fmt-options.b`, `fmt-status.b`)
+
+| Element | TAFC | jbcc before |
+|---|---|---|
+| `T` option | cuts the decimals: `R2T` of 1234.567 is `1234.56`; alone it changes nothing | the text `T` |
+| lower-case `z` `t` `c` `d` `e` | as upper case; `m` and `n` are not read | the letter |
+| two credit indicators | the last wins | the mask's text |
+| decimals after an option | `R$2`, `RZ2`, `RC2`, `R$26` | only after `,` |
+| `Z` with `$` or a credit indicator, zero | `''` | `$`, two blanks, `DB` |
+| `$` with `E` | `$<7.00>` | `<$7.00>` |
+| `T` alone | the value | `''` |
+| STATUS() | 0 for a format, 1 for another mask before it converts | left alone |
+
+### Use in the corpora
+
+Literal masks in `FMT`, `FMTS` and after a value (`X 'mask'`), about
+32,500 over the five releases; the elements jbcc lacked:
+
+| Element | Calls |
+|---|---|
+| `T` option | 38: `FMT(X, 'R6T')` on share counts, 7 or 8 in each release |
+| lower-case option | 1: `'Rc#9'` in R19 |
+| `U`, `Q`, `F`, `B`, `<`, `P`, `\`, several `%` or `*`, text after `)` | none |
+
+### Not added: TAFC reads them, T24 does not use them
+
+- `U` justifies to the left and never cuts or wraps: `10U` of
+  `Hello World` is the text. `Q` and `QR` are `R`, `QL` is `L`; `4Q` of
+  `''` is `   0`.
+- Lower-case `l`, `r`, `t`, `u`, `q` as the justification.
+- `F` and `f` are `$`. `<` is `E`. `B` adds `DB` after a negative value
+  and two blanks after another. `P` changed nothing in the values
+  probed, so what it does is not known.
+- `T` after a fill character (`10*T`) and before a pattern (`T#10`).
+- A width and options together with a fill (`12*R2$,`), and a width with
+  a pattern (`10R#5`).
+- `%n` and `*n` with no letter before them, several `%` and `*` slots in
+  one pattern (`L%3-%4`), `\` before a byte to take it as text, and a
+  pattern in parentheses with text after it, which TAFC drops
+  (`L(#3) #3-#4` gives three characters).
+- Decimals with a pattern of several slots (`R2,#3-#4`).
+- `FMT(X, 'R1,5')` is `5` in TAFC: the text after the options is the
+  result. jbcc gives `''`.
+- `FMT(X, 'U')` is X with STATUS() 1 and `FMT(X, 'Q')` is `''`.
+
+### Open
+
+- Whether to add any of the above is Alexander's call; none is used.
+- `RunConv_Format` (960 lines) was not read: the probes covered what the
+  compiler accepts, not every path of the formatter.

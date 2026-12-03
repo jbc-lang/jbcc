@@ -1471,7 +1471,20 @@ negative value in `<>`, `M` puts the minus sign after it, `N` drops it),
 `x` the fill character, overriding the `#`, `%` or `*` fill, and `x` itself
 is not shown, so `'R2,&$#15'` gives `"$$$$$123,456.78"`, as in TAFC
 PB201214; the guide's comments show blanks. A value wider than the field is
-not cut. The scaling digit m moves the decimal point m less the PRECISION
+not cut. The options come in any order, as TAFC reads them
+(`tests/tafc/fmt-options.b`): `T` cuts the decimals where the mask would
+round, so `FMT(1234.567, 'R2T')` is `1234.56`; `Z`, `T`, `C`, `D` and `E`
+may be lower case, `M` and `N` not; of several credit indicators the last
+wins; the precision may follow any option, as in `'25R,2'` and `'R$2'`;
+`Z` leaves nothing of a zero, no `$` and no `CR` or `DB` either; and `$`
+comes before the minus sign and before `E`'s bracket (`$<7.00>`). TAFC
+also reads `F` (as `$`), `B`, `<` (as `E`) and `P` here and `U` and `Q`
+as justifications; jbcc does not, and no T24 release uses them
+(TAFC-DEEP-DIVE.md, "FMT"). `FMT` sets `STATUS()`: 0 for a mask that
+starts with a width, `L`, `R`, `T` or a pattern and for an MD, MR or ML
+code, and 1 for any other mask before converting as OCONV does, so
+`STATUS()` is 1 after `FMT(X, 'MCU')` (`tests/tafc/fmt-status.b`). The
+scaling digit m moves the decimal point m less the PRECISION
 places to the left, so to the right when m is the smaller, as in TAFC
 PB201214 (`tests/tafc/fmt-scaling-precision.b`): under the default
 PRECISION of 4, `FMT(123456, 'R26')` is `1234.56`, `FMT(123456, 'R24')`

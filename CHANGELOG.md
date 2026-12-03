@@ -38,6 +38,20 @@ Found by reading TAFC's runtime in disassembly and probing what it showed
 - OCONV with an MT code leaves STATUS() alone for text that starts with
   digits, such as `12abc`, and for a lone sign or point; jbcc set 1
   (`tests/tafc/conversion-time-status.b`).
+- FMT's `T` option cuts the decimals where the mask would round:
+  `FMT(1234.567, 'R2T')` is `1234.56`, as T24 formats share counts with
+  `'R6T'`. jbcc gave the text `T`. The options `Z`, `T`, `C`, `D` and `E`
+  may be lower case (`'Rc#9'` in R19), the last of several credit
+  indicators wins where jbcc gave the mask's text back, and the precision
+  may follow any option (`'R$2'`), not only the comma
+  (`tests/tafc/fmt-options.b`).
+- FMT with `Z` leaves nothing of a zero: `FMT(0, 'R2$Z')` is `''`, where
+  jbcc gave `$`, and `'R2ZC'` gives `''`, where jbcc gave two blanks. `$`
+  comes before `E`'s bracket: `FMT(-7, 'R2$E')` is `$<7.00>`; jbcc gave
+  `<$7.00>`. `FMT(X, 'T')` is X; jbcc gave `''`.
+- FMT sets STATUS(): 0 for a format mask or an MD, MR or ML code, 1 for
+  any other mask, which then converts as OCONV does. jbcc left STATUS()
+  alone (`tests/tafc/fmt-status.b`).
 - The `MCXB` and `MCBX` codes, hex digits to binary digits and back, which
   T24 R19 uses with ICONV; jbcc warned of an unknown code and gave `''`
   (`tests/tafc/conversion-hex-binary.b`).
