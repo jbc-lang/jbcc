@@ -1,0 +1,8 @@
+CR 0D LF 0A TAB 09 ESC 1B FF 0C
+5 6109620D0A
+[0] []
+[7] [abc]
+[text^two]
+sub [text^two] [abc]
+[12.50] []
+[] 1

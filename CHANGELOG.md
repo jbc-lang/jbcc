@@ -22,7 +22,8 @@
   MATREADU, RECORDLOCKU and FILELOCK hold between processes: with LOCKED
   they take that clause, and without it they wait. RECORDLOCKED gives
   -1, -2 and -3 for another process's locks.
-- `STATUS ... FROM` of such a file gives TAFC's 30 attributes.
+- `STATUS ... FROM` of such a file gives TAFC's 30 attributes, and
+  `FILEINFO` the same.
 - J4-JR-REIMPLEMENTATION.md lists the design decisions, the locks and
   what is left out: encrypted files, secondary indexes
   (`tests/test_hashed_files.py`, `just tafc-files`).
@@ -31,6 +32,59 @@
 
 - RECORDLOCKED gives 3 for a file the process holds with FILELOCK, as
   TAFC PB201214 does (observed 2026-12-03). It gave 2.
+
+Found by reading TAFC's runtime in disassembly and probing what it showed
+(TAFC-DEEP-DIVE.md):
+
+- `SYSTEM(n)` of a number TAFC PB201214 has no answer for is 0, as there,
+  and so is `SYSTEM` of text that is not a number; jbcc stopped with
+  "unsupported SYSTEM key". `SYSTEM(21)` and `SYSTEM(101)` are the port,
+  `SYSTEM(44)` is 99 and 15, 49, 50, 1008, 1009, 1015 and 1020 are empty.
+  The numbers TAFC answers from its process, terminal or installation
+  and jbcc has nothing for still stop (README, "SYSTEM")
+  (`tests/tafc/system-unknown-keys.b`).
+- ICONV with a D code reads five digits as `YYDDD`, a year and a day of
+  that year: `ICONV('12345', 'D')` is 16416, 10 December 2012; jbcc gave
+  `''` with STATUS() 1. In `YYYYDDD` and `YYDDD` day 000 is the day before
+  the year, and a day past the year's end is no date:
+  `ICONV('2012367', 'D')` is `''` with STATUS() 1, where jbcc gave 16438,
+  and `ICONV('2012000', 'D')` is 16071, where jbcc gave `''`
+  (`tests/tafc/iconv-year-day.b`).
+- A D code with an `I` after its year width and separator (`DI`, `D2I`,
+  `D/I`, `DI/`) converts in OCONV as ICONV with `D` does:
+  `OCONV('1/2/68', 'DI')` is 2 and `OCONV('abc', 'DI')` `''` with
+  STATUS() 1; jbcc gave the value back
+  (`tests/tafc/conversion-date-input-code.b`).
+- ICONV with MX makes a byte of every two, hex digits or not, and leaves
+  STATUS() alone: `ICONV('1G', 'MX')` is a blank. jbcc stopped at the
+  first pair that was not hex, gave `''` with STATUS() 1 when there was
+  none, and set STATUS() 0 otherwise. `MX0C` is `MX`, in OCONV and ICONV;
+  jbcc did not know it (`tests/tafc/conversion-hex-input.b`).
+- ICONV takes the G, L and R codes, which do what they do in OCONV; jbcc
+  warned of an unknown code and gave `''`. A G code sets STATUS() 1 when
+  the text ends before the first group it wants, in OCONV too, where
+  jbcc left STATUS() alone (`tests/tafc/conversion-tests-input.b`).
+- OCONV with an MT code leaves STATUS() alone for text that starts with
+  digits, such as `12abc`, and for a lone sign or point; jbcc set 1
+  (`tests/tafc/conversion-time-status.b`).
+- FMT's `T` option cuts the decimals where the mask would round:
+  `FMT(1234.567, 'R2T')` is `1234.56`, as T24 formats share counts with
+  `'R6T'`. jbcc gave the text `T`. The options `Z`, `T`, `C`, `D` and `E`
+  may be lower case (`'Rc#9'` in R19), the last of several credit
+  indicators wins where jbcc gave the mask's text back, and the precision
+  may follow any option (`'R$2'`), not only the comma
+  (`tests/tafc/fmt-options.b`).
+- FMT with `Z` leaves nothing of a zero: `FMT(0, 'R2$Z')` is `''`, where
+  jbcc gave `$`, and `'R2ZC'` gives `''`, where jbcc gave two blanks. `$`
+  comes before `E`'s bracket: `FMT(-7, 'R2$E')` is `$<7.00>`; jbcc gave
+  `<$7.00>`. `FMT(X, 'T')` is X; jbcc gave `''`.
+- FMT sets STATUS(): 0 for a format mask or an MD, MR or ML code, 1 for
+  any other mask, which then converts as OCONV does. jbcc left STATUS()
+  alone (`tests/tafc/fmt-status.b`).
+- The `MCXB` and `MCBX` codes, hex digits to binary digits and back, which
+  T24 R19 uses with ICONV; jbcc warned of an unknown code and gave `''`
+  (`tests/tafc/conversion-hex-binary.b`).
+
 - An `ELSE` after a WRITE, CLOSESEQ, OSCLOSE, RECORDLOCKU or an IN without
   FOR, inside a one-line `THEN` arm, belongs to the statement around it, as
   in TAFC PB201214, where these statements take no `ELSE`. jbcc gave it to
@@ -136,8 +190,85 @@ Found by running the programs of `tests/io`, `tests/programs` and
   counted and passed over, and names registered while the subroutines
   run are counted from 1 again and not called.
 
+- `ON n GOTO` with a selector out of range continues at the next
+  statement with no message, as TAFC PB201214 does in both emulations;
+  jbcc warned and jumped to the first or last label. `ON n GOSUB` is
+  unchanged: it warns and takes that label, where TAFC stops in its
+  debugger (`tests/tafc/on-goto-range.b`).
+- EXECUTE, PERFORM or CHAIN of an empty or blank command ends the program
+  with TAFC's PERFORM_NULL message on standard error and status 7; jbcc
+  went on (`tests/tafc/execute-null.b`).
+- CLOSE of a variable that holds no file does nothing, and takes its
+  ON ERROR clause when it has one; jbcc stopped with "CLOSE requires an
+  open record file" (`tests/tafc/close-not-file.b`).
+
+- LOCATE takes any order as TAFC PB201214 does: `A` or `D` orders the
+  list, `R` or `N` after it compares right-justified or numerically and
+  anything else by bytes, so `BY 'A'` and `BY 'AS'`, which T24 uses, mean
+  `AL`; an order that starts otherwise is none. jbcc stopped with
+  "unsupported LOCATE order" (`tests/tafc/locate-order-codes-prime.b`).
+- `FILEINFO(F, key)` with a key other than 0 returns the STATUS
+  statement's fields, as in TAFC, and stops with NOT_FILE_VAR for a
+  variable that holds no file. Key 2 returned a path and other keys
+  stopped; `FILEINFO(F, 2)<20>` is the path now
+  (`tests/tafc/status-fields.b`, `fileinfo-not-file.b`).
+- The STATUS statement returns 31 attributes: 24 to 26, 28 and 29 are 0,
+  27 repeats the path of attribute 20 (it was empty), 30 is the user's
+  name, and a sequential file has 0 in 22 and 23.
+- READSEQ takes at most 1,024 bytes and leaves the rest of a longer line
+  for the next read, as TAFC does; jbcc dropped the rest of the line
+  (`tests/tafc/sequential-record-size.b`).
+
+- Under prime, a FOR whose step has a whole part of 0 (`STEP 0`,
+  `STEP 0.5`, `STEP -0.25`) runs no iteration and leaves the loop variable
+  as it was, as TAFC PB201214 does; jbcc ran the fractional loop and
+  looped for ever at step 0. A step of 1 or more keeps its fraction, and
+  jbase is unchanged (`tests/tafc/for-small-steps.b`).
+
+- XMLTODYN without a stylesheet reads its document as TAFC PB201214
+  does, by scanning the text (`tests/tafc/xmltodyn-strict.b`). A document
+  with no `<data` is "Invalid XML document" (jbcc gave `''`); a position
+  that is not `attribute="n" value="n" subvalue="n"` in that order and in
+  double quotes is "Malformed XML record" (jbcc read any order and
+  quotes, and a missing number as 1); an entity other than the five named
+  ones is "Invalid special character" (jbcc decoded numeric ones and kept
+  unknown ones); the text stops at the first `<`; two elements at one
+  position join; the root element may have any name. An element at a
+  position before the last one is "Malformed XML record"; jbcc put it in
+  place, and TAFC runs out of memory there.
+
+- DYNTOXML without a stylesheet writes an empty element only where it
+  ends its group, as TAFC PB201214 does: `'a' : @SM : '' : @SM : 'c'` has
+  no element for the empty subvalue 2, which jbcc wrote, and
+  `'a' : @VM : '' : @FM : 'z'` has one for the empty value 2, which jbcc
+  left out (`tests/tafc/dyntoxml-empties.b`).
+
 ### Added
 
+- The `@` names TAFC PB201214 knows and T24 does not use: `@CR`, `@LF`,
+  `@TAB`, `@ESC`, `@FF`, `@USER.RETURN.CODE`, `@APPLICATION.ID` and
+  `@USER.TYPE` (`tests/tafc/at-rare-names.b`). jbcc rejected them as
+  unsupported system variables.
+- The FMT elements TAFC PB201214 reads and T24 does not use
+  (`tests/tafc/fmt-rare-elements.b`, `fmt-patterns.b`, `fmt-pound.b`):
+  the `U` and `Q`
+  justifications and the justification in lower case; the options `F`,
+  the pound sign, `<`, `B` and `P`; a fill character before `T` and before options;
+  digits with options and no justification (`'10D'`); `%n` and `*n`
+  slots, a backslash and groups in parentheses in a pattern; a pattern
+  after options, a width or digits; `T` before a pattern; and text after
+  the options as the result. jbcc gave the mask's text for most of them.
+  Two results that jbcc had change with them: a blank value under `L` or
+  `T` with decimals in a width of two digits is blank, where jbcc gave 0
+  (`FMT('', '12L2')`), and `'L(#3)(#4)'` and `'L#3\\##2'` follow the
+  group and backslash rules.
+- IOCTL commands 60 (`JIOCTL_COMMAND_SEQ_NO_DELIMITER`) and 62
+  (`JIOCTL_COMMAND_SEQ_CHANGE_RECORDSIZE`) on a sequential file, which T24
+  uses to read and write files without line ends: after 60, WRITESEQ adds
+  no newline and READSEQ reads the record size whatever the bytes are; 62
+  sets that size (`tests/tafc/sequential-no-delimiter.b`,
+  `sequential-record-size.b`).
+- The built-in `JBC.h` names IOCTL commands 60, 61, 63 and 74.
 - `--tafc-strict` also refuses `THEN` or `ELSE` after an IN without FOR,
   and an `IN ... FOR` with neither, and no longer refuses an `ELSE` on a
   WRITE's line that belongs to the IF around it.

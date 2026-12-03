@@ -304,8 +304,12 @@ RECORD_VARIABLES = {
 # Session values that a program can read and assign, shared across routines.
 # T24 R19 sets @COMPANYNO from the company record; neither the guide nor the
 # 2011 reference defines it, so jbcc starts it empty (provisional).
+# @USER.RETURN.CODE (0 at start) and @APPLICATION.ID are values TAFC
+# PB201214 keeps for the program (tests/tafc/at-rare-names.b).
 SESSION_VARIABLES = {
     'COMPANYNO': 'jbc_company_no',
+    'USER.RETURN.CODE': 'jbc_user_return_code',
+    'APPLICATION.ID': 'jbc_application_id',
 }
 
 # @ names jbcc takes from the guide or from TAFJ that TAFC PB201214's jbccom
@@ -325,6 +329,11 @@ SYSTEM_CONSTANTS = {
     'SVM': r'"\374"',
     'TM': r'"\373"',
     'SYS.BELL': r'"\007"',
+    'TAB': r'"\011"',
+    'LF': r'"\012"',
+    'FF': r'"\014"',
+    'CR': r'"\015"',
+    'ESC': r'"\033"',
     'SYS_BELL': r'"\007"',
     # As TAFC PB201214 gives them in a main program (tests/tafc/
     # at-variables.b): end of file is CHAR(4); jbcc runs no EXECUTE level,
@@ -2223,7 +2232,7 @@ class Compiler:
                 return self.postfix(
                     self.temporary("jbc_terminal_type()"), locate_source
                 )
-            if self.word == 'TTY':
+            if self.word in ('TTY', 'USER.TYPE'):
                 self.uses_session = True
                 self.advance()
                 return self.postfix(
@@ -2462,6 +2471,8 @@ class Compiler:
             if self.word != ')':
                 while True:
                     index = len(args)
+                    if word == 'FILEINFO':
+                        self.uses_session = True  # field 30 is the user
                     if (
                         word == 'FILEINFO'
                         and index == 0
@@ -4445,9 +4456,9 @@ class Compiler:
                 self.assigned &= before
                 self.emit("}")
                 return
-            self.emit(
-                f'if (!{call}) jbc_numeric_error({self.location(target)}, "CLOSE requires an open record file");'
-            )
+            # CLOSE of a variable that holds no file does nothing, as in
+            # TAFC PB201214 (tests/tafc/close-not-file.b).
+            self.emit(f'{call};')
             if self.word != ',':
                 return
             self.advance()
@@ -4462,6 +4473,7 @@ class Compiler:
         handle = self.expression()
         setting = self.file_setting()
         self.assigned.add(target.word)
+        self.uses_session = True  # field 30 is the user
         call = f'jbc_file_status({handle}, &{slot}, {setting}, {self.location(opening)})'
         self.conditional_arms(opening, call)
 
@@ -5445,7 +5457,8 @@ class Compiler:
             self.advance()
             targets.append(self.local_label())
         self.emit(
-            f"switch (jbc_jump_index({index}, {len(targets)}, {self.location(opening)})) {{"
+            f"switch (jbc_jump_index({index}, {len(targets)}, {0 if jump else 1}, "
+            f"{self.location(opening)})) {{"
         )
         for position, target in enumerate(targets, 1):
             self.emit(f"case {position}:")
