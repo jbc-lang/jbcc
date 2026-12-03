@@ -116,25 +116,6 @@ def test_invalid_precision(compiler, fixture_name):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param('main_1.b', 'locate-diagnostics.stderr', id='main-1'),
-    ],
-)
-def test_locate_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
-    main = ROOT / 'tests/programs/locate-diagnostics' / fixture_name
-    run = compiler.run_native(main)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'locate-diagnostics_4.stderr', main=main, message=message
-        ).encode()
-        in run.stderr
-    )
-
-
 def test_locate_starts_from_one(compiler):
     # TAFC searches from 1 when the start is 0, and truncates 1.5
     # (tests/tafc/locate-starts.b).
@@ -881,7 +862,8 @@ TAFC_OBSERVED = [
     ('iconv-diagnostics/date_8.b', False),
     ('iconv-diagnostics/date_9.b', False),
     ('iconv-diagnostics/date_10.b', False),
-    # jbcc's own result: TAFC adds a byte after A.
+    # A pair that is not hex makes a byte too, as in TAFC
+    # (tests/tafc/conversion-hex-input.b).
     ('iconv-diagnostics/date_11.b', False),
     # A 00 pair is byte 0, as in TAFC.
     ('iconv-diagnostics/date_12.b', False),

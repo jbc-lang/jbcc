@@ -1,0 +1,10 @@
+then
+fields 31 size 9 type SEQ
+20=27 1 27 names the file 1
+22-26 [0|0|0|0|0]
+28-31 [0|0|1|]
+fileinfo -1 fields 30 type SEQ 27=status 1 30=status 1
+fileinfo 0 [1]
+fileinfo 1 fields 30 type SEQ 27=status 1 30=status 1
+fileinfo 2 fields 30 type SEQ 27=status 1 30=status 1
+fileinfo 3 fields 30 type SEQ 27=status 1 30=status 1

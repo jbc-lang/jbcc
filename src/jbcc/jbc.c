@@ -672,7 +672,7 @@ static int64_t integer(const char *s, const char *file, int line, int column)
     return (int64_t)n;
 }
 
-int jbc_jump_index(const char *value, int count, const char *file, int line, int column)
+int jbc_jump_index(const char *value, int count, int gosub, const char *file, int line, int column)
 {
     struct decimal n;
     /* TAFC PB201214 truncates a fraction (ON 2.7 is ON 2), and takes text
@@ -683,6 +683,11 @@ int jbc_jump_index(const char *value, int count, const char *file, int line, int
         uintmax_t index = strtoumax(n.whole, NULL, 10);
         if (!errno && index <= (uintmax_t)count) return (int)index;
     }
+    /* Out of range, ON GOTO goes on at the next statement, as TAFC PB201214
+       does without a message (tests/tafc/on-goto-range.b). ON GOSUB stops
+       TAFC in its debugger, whose message names the first or last label;
+       jbcc warns and takes that label. */
+    if (!gosub) return 0;
 #ifdef JBCC_ON_FALLTHROUGH
     return 0;
 #else
@@ -1390,6 +1395,10 @@ int jbc_for_test(const char *value, const char *limit, const char *step,
     if (!parse_decimal(limit, &n)) limit = "0";
     if (!parse_decimal(step, &n))
         numeric_error(file, line, column, "FOR requires numeric bounds and step");
+    /* Under prime a step whose whole part is 0 (0, 0.5, -0.25) runs no
+       iteration and leaves the variable as it was, as in TAFC PB201214; a
+       step of 1 or more keeps its fraction (tests/tafc/for-small-steps.b). */
+    if (jbc_emulation_prime && strspn(n.whole, "0") >= n.digits) return 0;
     int cmp = jbc_compare(value, limit, jbc_precision);
     return n.sign < 0 ? cmp >= 0 : cmp <= 0;
 }
@@ -1427,6 +1436,8 @@ jbc_variable jbc_record_id = {"", 0, 0};
 jbc_variable jbc_record = {"", 0, 0};
 jbc_variable jbc_filename = {"", 0, 0};
 jbc_variable jbc_company_no = {"", 0, 0};
+jbc_variable jbc_user_return_code = {"0", 0, 0};
+jbc_variable jbc_application_id = {"", 0, 0};
 
 void assign_value(jbc_variable *slot, const char *value)
 {
@@ -1728,7 +1739,8 @@ static int value_set_has(const struct value_set *set, const char *value)
 static int held_in_storage(const char *value, const struct value_set *set)
 {
     if (jbc_record_id.value == value || jbc_record.value == value || jbc_filename.value == value
-        || jbc_company_no.value == value) return 1;
+        || jbc_company_no.value == value || jbc_user_return_code.value == value
+        || jbc_application_id.value == value) return 1;
     for (size_t i = 0; i < sizeof select_lists / sizeof select_lists[0]; ++i)
         if (select_lists[i].value == value) return 1;
 #ifdef JBC_UTF
@@ -2914,8 +2926,13 @@ static int locate_compare_right(const char *item, const char *needle)
 int jbc_locate(const char *needle, const char *source, int mark, const char *start,
                const char *order, jbc_variable *position, const char *file, int line, int column)
 {
-    if (*order && (strlen(order) != 2 || !strchr("AD", order[0]) || !strchr("LRN", order[1])))
-        numeric_error(file, line, column, "unsupported LOCATE order");
+    /* TAFC PB201214 reads two characters of the order: A or D, in upper
+       case, orders the list, and R or N after it compares right-justified;
+       anything else there compares left-justified ('A' and 'AS' are 'AL').
+       An order that starts otherwise is no order
+       (tests/tafc/locate-order-codes.b). */
+    (void)file, (void)line, (void)column;
+    if (*order != 'A' && *order != 'D') order = "";
     /* TAFC PB201214 searches from 1 when the start is '', 0 or below
        (tests/tafc/locate-starts.b). */
     /* TAFC PB201214 holds the start in 32 bits: 99999999999 is 1215752191
@@ -3742,6 +3759,92 @@ static const char *convert_case(const char *text, char kind)
 
 /* The MC conversions of the guide's OCONV table, shared by FMT and OCONV.
    Returns NULL for a mask that is not one of them. */
+/* MCXB: each hex digit as four binary digits, a blank between bytes, an
+   odd count of digits taking a 0 in front: 414 is 00000100 00010100. A
+   byte that is not a hex digit ends the result where it stands, with the
+   blank before it kept (TAFC PB201214, RunConv_MCXB in TAFC-DEEP-DIVE.md,
+   tests/tafc/conversion-hex-binary.b). TAFC stops on ''; jbcc gives ''. */
+static const char *hex_to_binary(const char *text)
+{
+    size_t n = strlen(text), nibbles = n & 1;
+    char *out = allocate((n + 1) * 5), *write = out;
+    int ended = 1;
+    if (nibbles) {
+        memcpy(write, "0000", 4);
+        write += 4;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        int value = hex_value(text[i]);
+        if (value < 0) {
+            ended = 0;
+            break;
+        }
+        for (int bit = 3; bit >= 0; --bit) *write++ = (char)('0' + ((value >> bit) & 1));
+        if (++nibbles % 2 == 0) *write++ = ' ';
+    }
+    if (ended && write > out) --write;
+    *write = '\0';
+    return out;
+}
+
+/* MCBX: binary digits to hex digits, read from the right as TAFC PB201214
+   reads them (RunConv_MCBX in TAFC-DEEP-DIVE.md,
+   tests/tafc/conversion-hex-binary.b). Eight digits make a byte and take
+   one blank before them with them; a blank ends a shorter byte, taking a
+   second blank with it, and after a whole byte is a byte 00 of its own; a
+   blank before exactly four digits ends the byte too. So 101000001 is
+   0141, '1  1' is 0101 and '01000001  01000010' 410042. Any other byte
+   drops everything after it: 1x is 01 and 21 ''. */
+static const char *binary_to_hex(const char *text)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    size_t n = strlen(text), i = n;
+    char *buffer = allocate(2 * n + 2), *end = buffer + 2 * n + 2, *write = end;
+    unsigned weight = 1, value = 0;
+    while (i > 0) {
+        char c = text[--i];
+        int blank_before = i > 0 && text[i - 1] == ' ';
+        if (c == '0' || c == '1') {
+            if (c == '1') value += weight;
+            if (weight == 0x80) {
+                *--write = digits[value >> 4];
+                i -= (size_t)blank_before;
+                value = 0;
+                weight = 1;
+                continue;
+            }
+            weight <<= 1;
+            if (weight != 0x10) continue;
+            *--write = digits[value];
+            value = 0;
+            if (blank_before) {
+                --i;
+                *--write = '0';
+                weight = 1;
+            }
+        } else if (c == ' ') {
+            int low = (weight & 0xf) != 0;
+            *--write = digits[low ? value : value >> 4];
+            i -= (size_t)blank_before;
+            if (low) *--write = '0';
+            value = 0;
+            weight = 1;
+        } else {
+            end = write;
+            value = 0;
+            weight = 1;
+        }
+    }
+    if (weight > 1) {
+        *--write = digits[weight > 0x10 ? value >> 4 : value];
+        if (weight & 0xe) *--write = '0';
+    }
+    char *out = allocate((size_t)(end - write));
+    memcpy(out, write, (size_t)(end - write));
+    out[end - write] = '\0';
+    return out;
+}
+
 static const char *mc_conversion(const char *text, const char *mask, const char *file,
                                  int line, int column)
 {
@@ -3756,6 +3859,8 @@ static const char *mc_conversion(const char *text, const char *mask, const char 
     if (!strcmp(code, "A") || !strcmp(code, "N") || !strcmp(code, "B")) return keep_class(text, *code, 0);
     if (!strcmp(code, "/A") || !strcmp(code, "/N") || !strcmp(code, "/B")) return keep_class(text, code[1], 1);
     if (!strcmp(code, "L") || !strcmp(code, "U") || !strcmp(code, "T")) return convert_case(text, *code);
+    if (!strcmp(code, "XB")) return hex_to_binary(text);
+    if (!strcmp(code, "BX")) return binary_to_hex(text);
     if (*code == 'C' && code[1]) {
         /* MCC;s1;s2, with the character after MCC as the separator. */
         char separator[2] = {code[1], '\0'};
@@ -3795,82 +3900,143 @@ static const char *mc_conversion(const char *text, const char *mask, const char 
     return NULL;
 }
 
+static int ascii_alpha(unsigned char c);
+
+struct fmt_piece {
+    int slot;     /* a slot of count characters, or the literal fill */
+    char fill;
+    size_t count;
+};
+
+/* An FMT pattern as TAFC PB201214 reads it (tests/tafc/fmt-patterns.b):
+   #n, %n and *n are slots of n characters padded with blanks, zeros and
+   asterisks, one character with no n; a backslash makes the byte after
+   it text; the first parenthesis opens a group and is not text, the one
+   that closes the group ends the pattern, and parentheses inside the
+   group are text; anything else is text. The caller frees the pieces. */
+static size_t fmt_pattern_pieces(const char *q, const char *end, struct fmt_piece **out)
+{
+    struct fmt_piece *pieces = malloc((size_t)(end - q + 1) * sizeof *pieces);
+    if (!pieces) fail("out of memory");
+    size_t n = 0, depth = 0;
+    while (q < end) {
+        char c = *q++;
+        struct fmt_piece piece = {0, c, 0};
+        if (c == '\\' && q < end) {
+            piece.fill = *q++;
+        } else if (c == '(') {
+            if (!depth++) continue;
+        } else if (c == ')') {
+            if (depth == 1) break;
+            if (depth) --depth;
+        } else if (c == '#' || c == '%' || c == '*') {
+            piece.slot = 1;
+            piece.fill = c == '#' ? ' ' : c == '%' ? '0' : '*';
+            piece.count = 1;
+            if (q < end && ascii_digit((unsigned char)*q)) {
+                piece.count = 0;
+                while (q < end && ascii_digit((unsigned char)*q)) {
+                    if (piece.count > (SIZE_MAX / 4 - 9) / 10) fail("FMT pattern too large");
+                    piece.count = piece.count * 10 + (size_t)(*q++ - '0');
+                }
+            }
+        }
+        pieces[n++] = piece;
+    }
+    *out = pieces;
+    return n;
+}
+
+/* Fill the slots from length bytes of text: R from its rightmost
+   characters and L from its leftmost; slots the value does not reach
+   take their own padding, so FMT('abc', 'R#3 %3 *3') is "    000 abc". */
+static char *fmt_pattern_fill(char *write, const struct fmt_piece *pieces, size_t n, size_t slots,
+                              const char *text, size_t length, char align)
+{
+    size_t pad = length < slots ? slots - length : 0, taken = 0;
+    const char *source = text + (align == 'R' && length > slots ? length - slots : 0);
+    for (size_t k = 0; k < n; ++k) {
+        if (!pieces[k].slot) { *write++ = pieces[k].fill; continue; }
+        for (size_t i = 0; i < pieces[k].count; ++i, ++taken) {
+            int blank = align == 'R' ? taken < pad : taken >= slots - pad;
+            *write++ = blank ? pieces[k].fill : *source++;
+        }
+    }
+    return write;
+}
+
+/* Under T the value is cut into runs of as many characters as the
+   pattern has slots, each run fills the pattern from the left, and text
+   marks join them: FMT('Hello World', 'T#5') is Hello, " Worl" and
+   "d    ". A pattern with no slot and no text leaves the value. */
+static const char *fmt_pattern_apply(const char *text, const char *pattern, const char *end, char align)
+{
+    struct fmt_piece *pieces;
+    size_t n = fmt_pattern_pieces(pattern, end, &pieces), slots = 0, literals = 0;
+    for (size_t k = 0; k < n; ++k) {
+        if (!pieces[k].slot) { ++literals; continue; }
+        if (pieces[k].count > SIZE_MAX / 4 - slots) fail("FMT pattern too large");
+        slots += pieces[k].count;
+    }
+    if (!slots && !literals) {
+        free(pieces);
+        return text;
+    }
+    size_t length = strlen(text);
+    /* TAFC counts the runs by the pattern's whole length, so text in the
+       pattern loses the value's end: 'T#3-#2' of Hello World is two runs. */
+    size_t runs = align == 'T' && slots && length > slots ? 1 + (length - 1) / (slots + literals) : 1;
+    if (runs > (SIZE_MAX / 4) / (slots + literals + 1)) fail("FMT pattern too large");
+    char *out = allocate(runs * (slots + literals + 1)), *write = out;
+    for (size_t r = 0; r < runs; ++r) {
+        size_t used = runs > 1 ? (length < slots ? length : slots) : length;
+        if (r) *write++ = (char)251;
+        write = fmt_pattern_fill(write, pieces, n, slots, text, used, align == 'T' ? 'L' : align);
+        text += used;
+        length -= used;
+    }
+    *write = '\0';
+    free(pieces);
+    return out;
+}
+
 /* FMT pattern masks: L(...) or R(...), or a bare pattern that starts
-   with #. A precision digit before the pattern, as in R2(##.##), first
-   formats a number to that many places (rounding half away from zero), so
-   12.345 becomes 12.35 and fills the slots as 2..35, as TAFC PB201214 does
-   (tests/tafc/pattern-mask-decimals.b). In the
-   pattern, # takes one character of the value and #n takes n; anything
-   else is literal. R fills the slots from the value's rightmost characters
-   and L from its leftmost, as in the guide's FMT(1234567890,
-   'R((###) ###-###)') = (234) 567-890 and its UNIQUEKEY example; missing
-   characters become spaces. Returns NULL when the mask is not a pattern. */
+   with #, %, * or a parenthesis. A precision digit before the pattern, as
+   in R2(##.##), first formats a number to that many places (rounding half
+   away from zero), so 12.345 becomes 12.35 and fills the slots as 2..35,
+   as TAFC PB201214 does (tests/tafc/pattern-mask-decimals.b). R fills the
+   slots from the value's rightmost characters and L from its leftmost, as
+   in the guide's FMT(1234567890, 'R((###) ###-###)') = (234) 567-890 and
+   its UNIQUEKEY example; T before a pattern cuts the value into runs.
+   Returns NULL when the mask is not a pattern. */
 static const char *pattern_format(const char *text, const char *mask)
 {
     char align = 'L';
-    const char *pattern, *end;
-    if (*mask == '#') {
-        pattern = mask;
-        end = mask + strlen(mask);
-    } else {
-        const char *p = mask;
-        if (*p != 'L' && *p != 'R') return NULL;
+    const char *p = mask;
+    if (*p == 'L' || *p == 'R' || (*p == 'T' && p[1] && strchr("#%*(", p[1]))) {
         align = *p++;
         if (ascii_digit((unsigned char)*p) && p[1] == '(') {
             size_t places = (size_t)(*p++ - '0');
             struct decimal check;
             struct exact n;
+            /* R makes '' a 0 here too: FMT('', 'R2(#3-#2)') is " 0.-00". */
+            if (align == 'R' && !text[strspn(text, " ")]) text = "0";
             if (parse_decimal(text, &check) && exact_parse(text, places, &n)) {
                 const char *digits = fixed_digits(n, places, 0);
                 text = n.negative ? jbc_concat("-", digits) : digits;
             }
         }
-        size_t length = strlen(p);
-        if (*p == '#' && p[1 + strspn(p + 1, "0123456789")]) {
-            /* Without parentheses, as TAFC PB201214 takes 'R###/###'
-               (tests/tafc/fmt-masks.b); 'R#10' is a fill and a width. */
-            pattern = p;
-            end = p + length;
-        } else {
-            if (*p != '(' || length < 2 || p[length - 1] != ')') return NULL;
-            pattern = p + 1;
-            end = p + length - 1;
-        }
     }
-    size_t slots = 0, literals = 0;
-    for (const char *q = pattern; q < end;) {
-        if (*q++ != '#') { ++literals; continue; }
-        size_t count = 1;
-        if (q < end && ascii_digit((unsigned char)*q)) {
-            count = 0;
-            while (q < end && ascii_digit((unsigned char)*q)) {
-                if (count > (SIZE_MAX - 9) / 10) fail("FMT pattern too large");
-                count = count * 10 + (size_t)(*q++ - '0');
-            }
-        }
-        if (count > SIZE_MAX - slots - literals - 1) fail("FMT pattern too large");
-        slots += count;
+    const char *end = p + strlen(p);
+    if (*p == '#' || *p == '%' || *p == '*') {
+        /* Without parentheses, as TAFC PB201214 takes 'R###/###'
+           (tests/tafc/fmt-masks.b); 'R#10' is a fill and a width. */
+        const char *after = p + 1 + strspn(p + 1, "0123456789");
+        if (!*after && p > mask && align != 'T') return NULL;
+    } else if (*p != '(' && (*p != '\\' || p == mask)) {
+        return NULL;
     }
-    size_t length = strlen(text);
-    size_t pad = length < slots ? slots - length : 0;
-    const char *source = text + (align == 'R' && length > slots ? length - slots : 0);
-    char *out = allocate(slots + literals), *write = out;
-    size_t taken = 0;
-    for (const char *q = pattern; q < end;) {
-        if (*q != '#') { *write++ = *q++; continue; }
-        ++q;
-        size_t count = 1;
-        if (q < end && ascii_digit((unsigned char)*q)) {
-            count = 0;
-            while (q < end && ascii_digit((unsigned char)*q)) count = count * 10 + (size_t)(*q++ - '0');
-        }
-        for (size_t i = 0; i < count; ++i, ++taken) {
-            int blank = align == 'R' ? taken < pad : taken >= slots - pad;
-            *write++ = blank ? ' ' : *source++;
-        }
-    }
-    *write = '\0';
-    return out;
+    return fmt_pattern_apply(text, p, end, align);
 }
 
 /* A width before the justification ('6R0,', "2'0'R", '30L') wraps a value
@@ -3917,27 +4083,51 @@ static const char *numeric_format(const char *text, const char *mask)
         if (leading > (SIZE_MAX - 9) / 10) return NULL;
         leading = leading * 10 + (size_t)(*p++ - '0');
     }
+    size_t leading_digits = (size_t)(p - mask);
+    /* A fill character between the width and the justification, as in
+       '12*R2$,' (tests/tafc/fmt-rare-elements.b). */
+    char leading_fill = 0;
+    if (leading && (*p == '\'' || *p == '"') && p[1] && p[2] == *p) {
+        leading_fill = p[1];
+        p += 3;
+    } else if (leading && *p && !ascii_alpha((unsigned char)*p) && (p[1] == 'L' || p[1] == 'R')) {
+        leading_fill = *p++;
+    }
     if (*p != 'L' && *p != 'R') return NULL;
     char align = *p++;
-    int precision = -1, scale = -1, zero = 0, thousands = 0, dollar = 0, extended = 0;
-    char credit = 0, fill = ' ', ampersand_fill = 0;
+    int precision = -1, scale = -1, zero = 0, thousands = 0, dollar = 0, franc = 0, extended = 0, cut = 0;
+    char credit = 0, fill = leading_fill ? leading_fill : ' ', ampersand_fill = 0;
     if (ascii_digit((unsigned char)*p)) precision = *p++ - '0';
     if (precision >= 0 && ascii_digit((unsigned char)*p)) { scale = *p++ - '0'; extended = 1; }
+    /* The options, in any order, as FormatString::CompileFormat reads them
+       in TAFC PB201214 (TAFC-DEEP-DIVE.md, tests/tafc/fmt-options.b): T
+       cuts the decimals where the others round, so FMT(1234.567, 'R2T') is
+       1234.56; Z, T, C, D and E may be lower case, N and M not; the last
+       of C, D, E, M and N wins; the decimals may follow any option, as in
+       '25R,2' and 'R$2'. T alone does not make the value a number. */
     for (; *p && !strchr("#%*", *p); ++p) {
-        extended = 1;
-        /* The precision may follow the separator: '25R,2'. */
-        if (ascii_digit((unsigned char)*p) && precision < 0 && thousands) precision = *p - '0';
-        else if (*p == 'Z') zero = 1;
+        if (*p == 'T' || *p == 't') {
+            cut = 1;
+            continue;
+        }
+        if (ascii_digit((unsigned char)*p) && precision < 0 && extended) {
+            precision = *p - '0';
+            if (ascii_digit((unsigned char)p[1])) scale = *++p - '0';
+        }
+        else if (*p == 'Z' || *p == 'z') zero = 1;
         else if (*p == ',') thousands = 1;
         else if (*p == '$') dollar = 1;
-        else if (strchr("CDEMN", *p)) { if (credit) return NULL; credit = *p; }
+        else if (*p == 'F') franc = 1; /* a second $: 'R2F$' gives $$1234.57 */
+        else if (strchr("BCDEMN", *p)) credit = *p;
+        else if (strchr("cde", *p)) credit = (char)(*p - 'a' + 'A');
         else if (*p == '&' && p[1]) ampersand_fill = *++p;
         else return NULL;
+        extended = 1;
     }
     if (*p) {
         fill = *p == '%' ? '0' : *p == '*' ? '*' : ' ';
         ++p;
-        if (!ascii_digit((unsigned char)*p)) return NULL;
+        if (!ascii_digit((unsigned char)*p) || leading_fill) return NULL;
         while (ascii_digit((unsigned char)*p)) {
             if (width > (SIZE_MAX - 9) / 10) fail("FMT width too large");
             width = width * 10 + (size_t)(*p++ - '0');
@@ -3949,18 +4139,28 @@ static const char *numeric_format(const char *text, const char *mask)
         width = leading;
     }
     if (ampersand_fill) fill = ampersand_fill;
-    if (!extended) return NULL;
+    if (!extended && !cut) return NULL;
+    if (cut && precision >= 0) extended = 1;
     struct decimal n;
     /* Blanks alone are as '', and commas in a number are dropped:
        FMT(' ', 'R2') is 0.00, FMT('1,234', 'R2') 1234.00 (TAFC PB201214,
        tests/tafc/conversion-text.b). */
     int empty = !text[strspn(text, " ")];
-    if (empty && align == 'L') return "";
+    if (empty && align == 'L' && leading_digits != 1) {
+        /* '' stays '' under L with no width and is the fill in a width,
+           but in a leading width of one digit it is 0, as under R:
+           FMT('', '12L2,') is 12 blanks, FMT('', 'L2,#8') 8 blanks and
+           FMT('', '6L2,') "0.00  " (tests/tafc/fmt-rare-elements.b). */
+        char *blank = allocate(width);
+        memset(blank, fill, width);
+        blank[width] = '\0';
+        return blank;
+    }
     const char *original = text;
     text = empty ? "0" : lone_number(without_commas(text));
     /* Z gives '' for zero and drops leading zeros; otherwise the number
        stays as written. */
-    int number_read = fmt_number(&text, &n);
+    int number_read = extended && fmt_number(&text, &n);
     if (!number_read) text = original;
     while (zero && number_read && n.digits && *n.whole == '0') {
         ++n.whole;
@@ -3970,7 +4170,15 @@ static const char *numeric_format(const char *text, const char *mask)
         /* Text that is not a number is only justified in the width. */
         size_t length = strlen(text);
         if (leading) return wrap_blocks(text, width, align, fill);
-        if (length >= width) return text;
+        if (length == width || !width) return text;
+        if (length > width) {
+            /* A #, % or * width cuts text as it cuts a number:
+               FMT('Hello World', 'L2,#8') is "Hello Wo". */
+            char *kept = allocate(width);
+            memcpy(kept, align == 'R' ? text + (length - width) : text, width);
+            kept[width] = '\0';
+            return kept;
+        }
         char *out = allocate(width);
         memset(out, fill, width);
         memcpy(out + (align == 'R' ? width - length : 0), text, length);
@@ -4006,10 +4214,12 @@ static const char *numeric_format(const char *text, const char *mask)
     }
     int negative = n.sign < 0;
     n.sign = 1;
+    if (cut && precision >= 0 && n.places > (size_t)precision) n.places = (size_t)precision;
     const char *number = fmt_decimal(n, precision < 0 ? 0 : (size_t)precision);
     if (precision < 0 && n.places) number = fmt_decimal(n, n.places);
     int is_zero = number[strspn(number, "0.")] == '\0';
-    if (zero && is_zero) { negative = 0; number = ""; }
+    /* Z leaves nothing of a zero, no $ and no sign code either. */
+    if (zero && is_zero) { negative = 0; number = ""; dollar = 0; franc = 0; credit = 'N'; }
     /* Group the whole digits in threes. */
     size_t len = strlen(number), whole = strcspn(number, ".");
     size_t commas = thousands && whole > 3 ? (whole - 1) / 3 : 0;
@@ -4024,15 +4234,15 @@ static const char *numeric_format(const char *text, const char *mask)
     switch (credit) {
     case 'C': after = negative ? "CR" : "  "; break;
     case 'D': after = negative ? "  " : "DB"; break;
+    case 'B': after = negative ? "DB" : "  "; break;
     case 'M': after = negative ? "-" : " "; break;
     case 'E': before = negative ? "<" : " "; after = negative ? ">" : " "; break;
     default: break; /* N: no minus sign at all */
     }
-    /* $ comes before the minus sign: $-7.00. */
-    size_t used = strlen(before) + (dollar ? 1 : 0) + strlen(body) + strlen(after);
+    /* $ comes before the minus sign and before E's bracket: $-7.00, $<7.00>. */
+    size_t used = strlen(before) + (dollar ? 1 : 0) + (franc ? 1 : 0) + strlen(body) + strlen(after);
     char *joined = allocate(used);
-    sprintf(joined, "%s%s%s%s", dollar ? "$" : "", before, body, after);
-    if (credit == 'E') sprintf(joined, "%s%s%s%s", before, dollar ? "$" : "", body, after);
+    sprintf(joined, "%s%s%s%s%s", dollar ? "$" : "", franc ? "$" : "", before, body, after);
     if (leading && used > width) return wrap_blocks(joined, width, align, fill);
     /* A #, % or * width keeps the end of a longer result under R and its
        start under L: FMT('0001234', 'R2,$#12') is 0,001,234.00. */
@@ -4053,9 +4263,13 @@ static const char *numeric_format(const char *text, const char *mask)
 }
 
 /* G{n}cx: x groups delimited by c after skipping n, as in the guide's
-   OCONV('LONG STRING TO BE SPLIT', 'G1 3') = STRING TO BE. */
-static const char *group_extract(const char *text, const char *mask)
+   OCONV('LONG STRING TO BE SPLIT', 'G1 3') = STRING TO BE. nothing is set
+   when the text ends before the first group wanted, which OCONV and ICONV
+   report as STATUS() 1; an empty group with a delimiter after it is not
+   that (TAFC PB201214, tests/tafc/conversion-tests-input.b). */
+static const char *group_extract(const char *text, const char *mask, int *nothing)
 {
+    *nothing = 0;
     const char *p = mask + 1;
     size_t skip = 0, take = 0;
     while (ascii_digit((unsigned char)*p)) skip = skip * 10 + (size_t)(*p++ - '0');
@@ -4068,9 +4282,13 @@ static const char *group_extract(const char *text, const char *mask)
     const char *start = text;
     for (size_t i = 0; i < skip; ++i) {
         start = strchr(start, delimiter);
-        if (!start) return "";
+        if (!start) {
+            *nothing = 1;
+            return "";
+        }
         ++start;
     }
+    *nothing = !*start;
     const char *end = start;
     for (size_t i = 0; i < take; ++i) {
         const char *next = strchr(end, delimiter);
@@ -4132,10 +4350,168 @@ static const char *fmt_two_digits(const char *text, struct decimal n, int places
 
 const char *jbc_oconv(const char *value, const char *mask, const char *file, int line, int column);
 
+static const char *fmt_mask(const char *text, const char *mask, const char *file, int line, int column);
+
+/* FMT sets STATUS() 0 for a mask that starts as a format does, with a
+   width, L, R, T or a pattern, and for an MD, MR or ML code; for any other
+   mask it sets 1 and then converts as OCONV does, which leaves the 1 for
+   the codes that leave STATUS() alone: after FMT(X, 'MCU') it is 1 (TAFC
+   PB201214, tests/tafc/fmt-status.b). */
 const char *jbc_fmt(const char *text, const char *mask, const char *file, int line, int column)
+{
+    struct md_mask md;
+    int format = ascii_digit((unsigned char)*mask) || (*mask && strchr("LRTlrt#%*(", *mask));
+    last_file_status = format || (*mask && md_parse(mask, &md)) ? 0 : 1;
+    return fmt_mask(text, mask, file, line, column);
+}
+
+static int fmt_justification(char c)
+{
+    return c && strchr("LRTUQlrtuq", c) != NULL;
+}
+
+/* The end of the options at p, which FormatString::CompileFormat reads in
+   any order: the decimals and the scaling once, as one or two digits, and
+   the letters and signs. */
+static const char *fmt_options_end(const char *p)
+{
+    int digits = 0;
+    for (;; ++p) {
+        if (ascii_digit((unsigned char)*p)) {
+            if (digits++) break;
+            if (ascii_digit((unsigned char)p[1])) ++p;
+        } else if (*p == '&' && p[1]) {
+            ++p;
+        } else if (!*p || !strchr(",$FZzTtNMDdCcBEe", *p)) {
+            break;
+        }
+    }
+    return p;
+}
+
+/* Rewrite the options at p to w: f and the pound sign, as byte 163 or
+   as its two UTF-8 bytes, are F, a second $ (tests/tafc/fmt-pound.b); <
+   is E; b is B; P and p change nothing and go. Returns the end of what
+   was read. */
+static const char *fmt_canonical_options(const char *p, char **w)
+{
+    for (; *p; ++p) {
+        if ((unsigned char)*p == 0xC2 && (unsigned char)p[1] == 0xA3) ++p;
+        if (*p == 'f' || (unsigned char)*p == 0xA3) *(*w)++ = 'F';
+        else if (*p == '<') *(*w)++ = 'E';
+        else if (*p == 'b') *(*w)++ = 'B';
+        else if (*p == 'P' || *p == 'p') continue;
+        else if (*p == '&' && p[1]) { *(*w)++ = *p++; *(*w)++ = *p; }
+        else if (ascii_digit((unsigned char)*p) || strchr(",$FZzTtNMDdCcBEe", *p)) *(*w)++ = *p;
+        else break;
+    }
+    return p;
+}
+
+/* The spellings FormatString::CompileFormat reads in TAFC PB201214 that
+   mean what another one does, rewritten to that one
+   (TAFC-DEEP-DIVE.md, section 3; tests/tafc/fmt-rare-elements.b): the
+   justification in lower case; Q and QR, which are R, and QL, which is L,
+   after a width; and the options fmt_canonical_options names. U stays:
+   fmt_mask pads for it. The mask itself comes back when nothing changes. */
+static const char *fmt_canonical(const char *mask)
+{
+    const char *p = mask + strspn(mask, "0123456789");
+    size_t digits = (size_t)(p - mask);
+    if ((*p == '\'' || *p == '"') && p[1] && p[2] == *p) p += 3;
+    else if (digits && *p && !ascii_alpha((unsigned char)*p) && !ascii_digit((unsigned char)*p)
+             && fmt_justification(p[1]))
+        ++p;
+    if (!fmt_justification(*p) || (!digits && strchr("UQuq", *p))) return mask;
+    char *out = allocate(strlen(mask) + 1), *w = out;
+    memcpy(w, mask, (size_t)(p - mask));
+    w += p - mask;
+    char align = (char)(*p >= 'a' ? *p - 'a' + 'A' : *p);
+    ++p;
+    if (align == 'Q') {
+        align = *p == 'L' ? 'L' : 'R';
+        if (*p == 'L' || *p == 'R') ++p;
+    }
+    *w++ = align;
+    p = fmt_canonical_options(p, &w);
+    strcpy(w, p);
+    return strcmp(out, mask) ? out : mask;
+}
+
+static const char *fmt_blanks(size_t width, char fill)
+{
+    if (width == SIZE_MAX) fail("FMT width too large");
+    char *out = allocate(width);
+    memset(out, fill, width);
+    out[width] = '\0';
+    return out;
+}
+
+static const char *fmt_mask(const char *text, const char *mask, const char *file, int line, int column)
 {
     /* An empty mask returns the value unchanged (TAFC PB201214). */
     if (!*mask) return text;
+    /* U alone is no format: the value comes back, with STATUS() 1. */
+    if (!strcmp(mask, "U") || !strcmp(mask, "u")) return text;
+    size_t width_digits = strspn(mask, "0123456789");
+    int blank_value = !text[strspn(text, " ")];
+    if (width_digits) {
+        const char *u = mask + width_digits, *q = mask;
+        size_t width = read_decimal_count(&q, u);
+        char fill = ' ';
+        if ((*u == '\'' || *u == '"') && u[1] && u[2] == *u) { fill = u[1]; u += 3; }
+        else if (*u && fmt_justification(u[1]) && !ascii_alpha((unsigned char)*u)) fill = *u++;
+        /* Under Q a blank value is blank in a width of two digits and 0
+           in any other: FMT('', '10Q') is 10 blanks, FMT('', '4Q') "   0". */
+        if ((*u == 'Q' || *u == 'q') && blank_value) {
+            if (width_digits == 2) return fmt_blanks(width, fill);
+            text = "0";
+        }
+        if (*u == 'U' || *u == 'u') {
+            /* U justifies to the left and neither cuts nor wraps:
+               FMT('Hello World', '10U') is the text. A blank value with
+               decimals is 0 but in a width of two digits, as under L. */
+            char *options = allocate(strlen(u) + 1), *w = options;
+            *w++ = 'L';
+            const char *rest = fmt_canonical_options(u + 1, &w);
+            int decimals = 0;
+            for (const char *d = options + 1; d < w; ++d) decimals |= ascii_digit((unsigned char)*d);
+            strcpy(w, rest);
+            if (blank_value && decimals && width_digits != 2) text = "0";
+            const char *inner = fmt_mask(text, options, file, line, column);
+            size_t length = strlen(inner);
+            if (length >= width) return inner;
+            char *out = (char *)fmt_blanks(width, fill);
+            memcpy(out, inner, length);
+            return out;
+        }
+    }
+    const char *canonical = fmt_canonical(mask);
+    int justified = canonical != mask || fmt_justification(mask[width_digits])
+                    || (mask[width_digits] && fmt_justification(mask[width_digits + 1]));
+    mask = canonical;
+    if (width_digits && width_digits <= 2 && mask[width_digits] && !justified) {
+        /* Digits and options with no justification, as '10D' and '2,':
+           the digits format the number as they do alone and the options
+           then mark it; text stays as it is. */
+        char *options = allocate(strlen(mask) + 1), *w = options;
+        *w++ = 'R';
+        const char *rest = fmt_canonical_options(mask + width_digits, &w);
+        *w = '\0';
+        int letters = 1;
+        for (const char *d = mask + width_digits; *d; ++d) letters &= !ascii_digit((unsigned char)*d);
+        if (!*rest && letters) {
+            char *digits = allocate(width_digits);
+            memcpy(digits, mask, width_digits);
+            digits[width_digits] = '\0';
+            if (blank_value && width_digits == 2) return "";
+            const char *number = fmt_mask(text, digits, file, line, column);
+            struct decimal n;
+            if (!*number || !parse_decimal(number, &n) || !options[1]) return number;
+            const char *marked = numeric_format(number, options);
+            return marked ? marked : number;
+        }
+    }
     struct md_mask md;
     if (md_parse(mask, &md)) return md_output(text, &md);
     const char *converted = mc_conversion(text, mask, file, line, column);
@@ -4143,7 +4519,8 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     if (strcmp(mask, "MX") == 0) return hex_bytes(text);
     if ((converted = pattern_format(text, mask))) return converted;
     if ((converted = numeric_format(text, mask))) return converted;
-    if (*mask == 'G' && (converted = group_extract(text, mask))) return converted;
+    int nothing;
+    if (*mask == 'G' && (converted = group_extract(text, mask, &nothing))) return converted;
     /* The guide's FMT table: D and M masks are dates and times, as OCONV
        formats them, as in FMT(16376, 'D4/') = 10/31/2012. */
     if (*mask == 'D' || strncmp(mask, "MT", 2) == 0) return jbc_oconv(text, mask, file, line, column);
@@ -4167,11 +4544,13 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
             fill = p[1];
             p += 3;
         } else if (*p && !ascii_alpha((unsigned char)*p) && !ascii_digit((unsigned char)*p)
-                   && (p[1] == 'L' || p[1] == 'R')) {
+                   && (p[1] == 'L' || p[1] == 'R' || p[1] == 'T')) {
             /* A fill character before the justification: '40=L', '18.L'. */
             fill = *p++;
         }
     }
+    /* T alone leaves the value, as L and R alone do (tests/tafc/fmt-status.b). */
+    if (!strcmp(mask, "T")) return text;
     if (*p != 'L' && *p != 'R' && !(wrap && *p == 'T')) goto unsupported;
     char align = *p++;
     int precision = -1;
@@ -4195,16 +4574,18 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     /* '' is 0 to a precision and blank in a width: FMT('', 'R6') is
        0.000000 and FMT('', '30L') 30 spaces (tests/tafc/fmt-t24-masks.b). */
     if (precision >= 0) {
-        /* Blanks alone are as '', 0 but in L without a width, and commas
-           in a number are dropped: FMT(' ', 'R2') is 0.00, FMT('', 'L2')
-           '' and FMT('1,234', 'L2') 1234.00 (TAFC PB201214,
-           tests/tafc/conversion-text.b). */
-        if (!text[strspn(text, " ")]) {
-            if (align == 'L' && !width) return "";
-            text = "0";
-        }
-        const char *number = lone_number(without_commas(text));
-        if (fmt_number(&number, &n)) text = fmt_number_text(n, (size_t)precision);
+        /* Blanks alone are as '', and commas in a number are dropped:
+           FMT(' ', 'R2') is 0.00, FMT('', 'L2') '' and FMT('1,234', 'L2')
+           1234.00 (TAFC PB201214, tests/tafc/conversion-text.b).
+           A blank value is 0 under R; under L and T it is '' with no
+           width, the fill in a width and 0 in a leading width of one
+           digit: FMT('', '12T2') is 12 blanks, FMT('', 'L2%5') 00000 and
+           FMT('', '4L2') 0.00 (tests/tafc/fmt-rare-elements.b). */
+        int stays = blank_value && align != 'R' && width_digits != 1;
+        if (stays && !width) return "";
+        if (blank_value) text = stays ? "" : "0";
+        const char *number = stays ? "" : lone_number(without_commas(text));
+        if (*number && fmt_number(&number, &n)) text = fmt_number_text(n, (size_t)precision);
     }
     if (!width) return text;
     size_t length = strlen(text);
@@ -4242,6 +4623,45 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     return out;
 
 unsupported:
+    {
+        /* A pattern after options, or after a width or digits: the value
+           is formatted by what stands before the pattern, the pattern
+           takes that, and a width then justifies the result:
+           FMT(1234567, 'R2,#3-#4') is ",56-7.00", FMT(1234567, '10R#5')
+           "     34567" and FMT('abc', '10**R') "abR"
+           (tests/tafc/fmt-patterns.b). */
+        const char *q = mask + width_digits, *just;
+        if ((*q == '\'' || *q == '"') && q[1] && q[2] == *q && (q[3] == 'L' || q[3] == 'R')) q += 3;
+        else if (width_digits && *q && !ascii_alpha((unsigned char)*q) && (q[1] == 'L' || q[1] == 'R')) ++q;
+        just = q;
+        char side = 'L';
+        if (*q == 'L' || *q == 'R' || (*q == 'T' && !width_digits)) {
+            side = *q++;
+            q = fmt_options_end(q);
+        }
+        if (*q && strchr("#%*(\\", *q) && (q > just || width_digits)) {
+            const char *from = q > just ? just : mask;
+            size_t head = (size_t)(q - from);
+            char *before = allocate(head);
+            memcpy(before, from, head);
+            before[head] = '\0';
+            /* T with options before a pattern formats as L does. */
+            if (side == 'T') before[0] = 'L';
+            const char *value = q == just && blank_value ? "" : text;
+            if (head > 1 || q == just) value = fmt_mask(value, before, file, line, column);
+            value = fmt_pattern_apply(value, q, q + strlen(q), side);
+            if (q == just || !width_digits) return value;
+            size_t outer_length = (size_t)(just - mask);
+            char *outer = allocate(outer_length + 1);
+            memcpy(outer, mask, outer_length);
+            outer[outer_length] = side;
+            outer[outer_length + 1] = '\0';
+            return fmt_mask(value, outer, file, line, column);
+        }
+        /* Text after the options is the result: 'R1,5' gives 5 and
+           'R2$,ab' ab. */
+        if (just == mask && q > mask && *q) return q;
+    }
     /* TAFC PB201214 formats with a mask that starts with no FMT code, such
        as '|', '@ID' or INTEREST from T24's X 'text' typos, as ''
        (tests/tafc/fmt-masks.b). */
@@ -4273,7 +4693,7 @@ unsupported:
     size_t prefix = strspn(mask, "LRT");
     prefix += strspn(mask + prefix, "0123456789,");
     if (mask[prefix] && strchr("%#*", mask[prefix]) && !mask[prefix + 1])
-        return jbc_fmt(text, jbc_concat(mask, "1"), file, line, column);
+        return fmt_mask(text, jbc_concat(mask, "1"), file, line, column);
     if (!mask[strspn(mask, "0")] || (mask[0] == '0' && !mask[1 + strspn(mask + 1, "0")]))
         return text;
     if (mask[strspn(mask, "0")] == 'T' && strspn(mask, "0") && !mask[strspn(mask, "0") + 1])
@@ -4909,13 +5329,12 @@ const char *jbc_startup_date_part(char part, const char *file, int line, int col
     return out;
 }
 
-enum input_conversion { ICONV_UNSUPPORTED, ICONV_DATE, ICONV_DATE_EUROPEAN, ICONV_TIME, ICONV_HEX };
+enum input_conversion { ICONV_UNSUPPORTED, ICONV_DATE, ICONV_DATE_EUROPEAN, ICONV_TIME };
 
 /* D masks for ICONV: D, an optional year width, an optional separator and
    an optional E for day before month, as in D4/E; DG reads YYYYMMDD too. */
 static enum input_conversion input_mask(const char *mask)
 {
-    if (!strcmp(mask, "MX")) return ICONV_HEX;
     if (!strncmp(mask, "MT", 2)) return ICONV_TIME;
     if (*mask++ != 'D') return ICONV_UNSUPPORTED;
     if (!strcmp(mask, "G")) return ICONV_DATE;
@@ -4989,11 +5408,15 @@ static const char *input_date(const char *value, int european, int *status)
         month = (int)(numbers[0] / 100 % 100);
         day = numbers[0] % 100;
         year_width = 2;
-    } else if (!month && count == 1 && widths[0] == 7) {
-        /* YYYYDDD, a year and a day of the year: 2012123 is 2 May 2012. */
+    } else if (!month && count == 1 && (widths[0] == 7 || widths[0] == 5)) {
+        /* YYYYDDD or YYDDD, a year and a day of that year: 2012123 is
+           2 May 2012 and 12345 10 December 2012. Day 000 is the day before
+           the year and a day past its end is no date (TAFC PB201214,
+           tests/tafc/iconv-year-day.b). */
         year = numbers[0] / 1000;
         long day_of_year = numbers[0] % 1000;
-        if (year < 1 || day_of_year < 1) goto invalid;
+        if (widths[0] == 5) year += year < 30 ? 2000 : 1900;
+        if (year < 1 || day_of_year > 365 + leap_year((int)year)) goto invalid;
         *status = 0;
         return internal_date((int)year, (int)day_of_year);
     } else if (!month && count == 1 && widths[0] == 3
@@ -5116,21 +5539,30 @@ invalid:
     return "";
 }
 
-/* MX: pairs of hex digits to bytes, as in ICONV('4020412042', 'MX'). */
-/* MX: hex digit pairs to bytes, up to the first pair that is not hex; an
-   odd last digit is ignored, as TAFC PB201214 reads ICONV('414', 'MX') as
-   "A". A 00 pair is byte 0. */
-static const char *input_hex(const char *value, const char **error)
+/* ICONV MX as TAFC PB201214 does it (tests/tafc/conversion-hex-input.b):
+   each pair of bytes makes one byte, an odd last one is dropped, and
+   nothing is checked. A digit is its value and a to f are 10 to 15; any
+   other byte counts as its code less 55, which is right for A to F and
+   makes G 16, so ICONV('1G', 'MX') is CHAR(32). */
+static int loose_hex(unsigned char c)
 {
-    size_t n = strlen(value), used = 0;
-    char *out = allocate(n / 2);
-    for (size_t i = 0; i + 1 < n; i += 2) {
-        int high = hex_value(value[i]), low = hex_value(value[i + 1]);
-        if (high < 0 || low < 0) break;
-        out[used++] = (char)(high * 16 + low);
-    }
-    if (!used && n) *error = "ICONV MX found no hexadecimal pair";
-    return used || !n ? finish_bytes(out, used) : NULL;
+    return ascii_digit(c) ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c - 55;
+}
+
+static const char *input_hex(const char *value)
+{
+    size_t n = strlen(value) / 2;
+    char *out = allocate(n);
+    for (size_t i = 0; i < n; ++i)
+        out[i] = (char)(unsigned char)(loose_hex((unsigned char)value[2 * i]) * 16
+                                       + loose_hex((unsigned char)value[2 * i + 1]));
+    return finish_bytes(out, n);
+}
+
+/* MX and MX0C are one code (tests/tafc/conversion-hex-input.b). */
+static int hex_code(const char *mask)
+{
+    return !strcmp(mask, "MX") || !strcmp(mask, "MX0C");
 }
 
 static const char *convert_input(const char *value, enum input_conversion conversion,
@@ -5138,16 +5570,14 @@ static const char *convert_input(const char *value, enum input_conversion conver
 {
     (void)mask;
     *status = 0;
-    if (conversion == ICONV_HEX) {
-        const char *error = NULL;
-        const char *result = input_hex(value, &error);
-        if (result) return result;
-        *status = 1;
-        return "";
-    }
     if (conversion == ICONV_TIME) return input_time(value, status);
     return input_date(value, conversion == ICONV_DATE_EUROPEAN, status);
 }
+
+static const char *length_test(const char *value, const char *mask, const char *file, int line,
+                               int column);
+static const char *range_test(const char *value, const char *mask, const char *file, int line,
+                              int column);
 
 /* ICONV sets STATUS(): 0 when the conversion succeeds, 1 when the value or
    the mask is not valid (the result is then ''), 3 when a date or time
@@ -5178,6 +5608,17 @@ static const char *iconv_code(const char *value, const char *mask, const char *f
         last_file_status = status;
         return result;
     }
+    /* MX leaves STATUS() alone, as OCONV MX does. */
+    if (hex_code(mask)) return input_hex(value);
+    /* G, L and R do in ICONV what they do in OCONV (TAFC PB201214,
+       tests/tafc/conversion-tests-input.b). */
+    int nothing;
+    if (*mask == 'G' && (converted = group_extract(value, mask, &nothing))) {
+        if (nothing) last_file_status = 1;
+        return converted;
+    }
+    if (*mask == 'L') return length_test(value, mask, file, line, column);
+    if (*mask == 'R') return range_test(value, mask, file, line, column);
     enum input_conversion conversion = input_mask(mask);
     if (conversion == ICONV_UNSUPPORTED) {
         fprintf(stderr, "%s:%d:%d: warning: unsupported ICONV mask '%s' -- Unknown conversion code.\n",
@@ -5330,10 +5771,15 @@ static const char *convert_output(const char *value, const struct output_convers
             /* '' gives '' and text 00:00:00, both with STATUS() 1; text
                that starts with digits is that many seconds: 12abc is
                00:00:12 (TAFC PB201214, tests/tafc/conversion-input.b). */
-            last_file_status = 1;
+            size_t read = 0;
+            for (; *value && read < 9 && ascii_digit((unsigned char)written[read]); ++read)
+                seconds = seconds * 10 + (written[read] - '0');
+            /* STATUS() is 1 only when no digit was read, and not for a
+               lone sign or point (tests/tafc/conversion-time-status.b). */
+            const char *unsigned_text = value + (*value == '+' || *value == '-');
+            if (!read && (!*value || (*unsigned_text && strcmp(unsigned_text, "."))))
+                last_file_status = 1;
             if (!*value) return "";
-            for (size_t i = 0; i < 9 && ascii_digit((unsigned char)written[i]); ++i)
-                seconds = seconds * 10 + (written[i] - '0');
         }
         long hours = seconds / 3600;
         const char *suffix = "";
@@ -5534,6 +5980,16 @@ invalid:
     return "";
 }
 
+static int date_input_code(const char *mask)
+{
+    if (*mask++ != 'D') return 0;
+    if (ascii_digit((unsigned char)*mask)) ++mask;
+    if (*mask && !ascii_digit((unsigned char)*mask) && !ascii_alpha((unsigned char)*mask)
+        && (unsigned char)*mask != 253)
+        ++mask;
+    return *mask == 'I';
+}
+
 static const char *oconv_code(const char *value, const char *mask, const char *file, int line,
                               int column)
 {
@@ -5544,10 +6000,20 @@ static const char *oconv_code(const char *value, const char *mask, const char *f
         last_file_status = 0;
         return md_output(value, &md);
     }
+    /* A D code with an I after its year width and separator converts as
+       ICONV with D does, whatever follows the I: OCONV('1/2/68', 'DI') is
+       2 (TAFC PB201214, tests/tafc/conversion-date-input-code.b). */
+    if (date_input_code(mask)) return iconv_code(value, "D", file, line, column);
     const char *converted = mc_conversion(value, mask, file, line, column);
     if (converted) return converted;
-    if (strcmp(mask, "MX") == 0) return hex_bytes(value);
-    if (*mask == 'G' && (converted = group_extract(value, mask))) return converted;
+    if (hex_code(mask)) return hex_bytes(value);
+    /* A G code sets STATUS() 1 when the text ends before its first group,
+       and otherwise leaves it alone (tests/tafc/conversion-tests-input.b). */
+    int nothing;
+    if (*mask == 'G' && (converted = group_extract(value, mask, &nothing))) {
+        if (nothing) last_file_status = 1;
+        return converted;
+    }
     if (*mask == 'L') return length_test(value, mask, file, line, column);
     if (*mask == 'R') return range_test(value, mask, file, line, column);
     struct output_conversion conversion;
@@ -8607,6 +9073,18 @@ void jbc_execute(const char *command, jbc_variable *capture, jbc_variable *retur
             numeric_error(file, line, column, "unsupported EXECUTE shell selector");
         command += 2;
     }
+    /* A command of nothing but blanks, or with an empty first field, ends
+       the program: TAFC PB201214 writes PERFORM_NULL to standard error and
+       exits with status 7 (tests/tafc/execute-null.b). */
+    if (!command[strspn(command, " \t")] || (unsigned char)command[strspn(command, " \t")] == 254) {
+        const char *source = strrchr(file, '/');
+        fflush(stdout);
+        fprintf(stderr,
+                " ** Error [ PERFORM_NULL ] **\n"
+                "Attempt to PERFORM a NULL command line , Line %5d , Source %s\n",
+                line, source ? source + 1 : file);
+        jbc_terminate(7);
+    }
     if (strchr(command, 254))
         numeric_error(file, line, column, "field-mark-separated EXECUTE commands are unsupported");
     if (fflush(stdout) == EOF || fflush(stderr) == EOF)
@@ -9209,7 +9687,9 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
 {
     if (!jbc_compare(code, "0", -1)) return size_value(last_system_error);
     if (!jbc_compare(code, "17", -1)) return jbc_system_return_code();
-    if (!jbc_compare(code, "18", -1)) return jbc_port_number(file, line, column);
+    /* 21 and 101 are the port too (tests/tafc/system-unknown-keys.b). */
+    if (!jbc_compare(code, "18", -1) || !jbc_compare(code, "21", -1) || !jbc_compare(code, "101", -1))
+        return jbc_port_number(file, line, column);
     if (!jbc_compare(code, "19", -1)) return jbc_login_name();
     if (!jbc_compare(code, "24", -1)) {
         if (jbc_hushed) return "0";
@@ -9282,16 +9762,29 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
     }
     /* 1013: TAFC's four memory figures, which jbcc does not keep. */
     if (!jbc_compare(code, "1013", -1)) return "0\3760\3760\3760";
-    static const char *const zeros[] = {"25", "32", "43", "47", "91", "600", "1025", "2003", "2021"};
-    for (size_t i = 0; i < sizeof zeros / sizeof *zeros; ++i)
-        if (!jbc_compare(code, zeros[i], -1)) return "0";
-    if (!jbc_compare(code, "1027", -1) || !jbc_compare(code, "1029", -1) ||
-        !jbc_compare(code, "1039", -1) || !jbc_compare(code, "2090", -1))
-        return "";
+    static const char *const empties[] = {"15", "49", "50", "1008", "1009", "1015", "1020",
+                                          "1027", "1029", "1039", "2090"};
+    for (size_t i = 0; i < sizeof empties / sizeof *empties; ++i)
+        if (!jbc_compare(code, empties[i], -1)) return "";
+    if (!jbc_compare(code, "44", -1)) return "99";
     /* 26: the INPUT prompt (TAFC PB201214, tests/tafc/data-stack.b). */
     if (!jbc_compare(code, "26", -1)) return jbc_input_prompt;
-    if (jbc_compare(code, "14", -1))
-        numeric_error(file, line, column, jbc_concat("unsupported SYSTEM key ", code));
+    if (jbc_compare(code, "14", -1)) {
+        /* The numbers TAFC PB201214 answers from its own process, terminal
+           and installation, which jbcc has no counterpart for, are refused.
+           Any other number, and anything that is not one, is 0 there and
+           never an error (tests/tafc/system-unknown-keys.b); the numbers
+           are those JLibESYSTEM_BBI tests for (TAFC-DEEP-DIVE.md). */
+        static const char *const refused[] = {
+            "4", "6", "52", "100", "1000", "1001", "1002", "1003", "1004", "1005", "1007",
+            "1010", "1011", "1012", "1016", "1018", "1023", "1024", "1026", "1028", "1030",
+            "1031", "1032", "1033", "1034", "1037", "1038", "1040", "1041",
+        };
+        for (size_t i = 0; i < sizeof refused / sizeof *refused; ++i)
+            if (!jbc_compare(code, refused[i], -1))
+                numeric_error(file, line, column, jbc_concat("unsupported SYSTEM key ", code));
+        return "0";
+    }
     fflush(stdout);
     int bytes;
     const char *error = pending_stdin_bytes(&bytes);
@@ -9791,6 +10284,11 @@ struct sequential_file {
     enum sequential_buffering buffering;
     enum sequential_access access;
     unsigned depth;
+    /* IOCTL commands 62 and 60: the most bytes READSEQ takes at once, and
+       whether lines have no end mark (JBC.h: SEQ_CHANGE_RECORDSIZE and
+       SEQ_NO_DELIMITER). */
+    size_t record_size;
+    int no_delimiter;
 };
 static struct sequential_file *sequential_files;
 unsigned seq_depth;
@@ -9953,6 +10451,8 @@ int jbc_openseq(const char *path, const char *name, int existing, int append,
     file->access = access;
     file->stream = stream;
     file->buffering = SEQ_PRISTINE;
+    file->record_size = 1024;
+    file->no_delimiter = 0;
     file->next = sequential_files;
     sequential_files = file;
     sequential_opened = 1;
@@ -10182,13 +10682,19 @@ int jbc_readseq(const char *token, jbc_variable *out)
         return file_result(24576);
     }
     FILE *in = sequential_stream(file);
-    char record[1024];
-    size_t length = 0;
-    int ch, cut = 0;
+    /* READSEQ takes up to the record size, 1024 bytes unless IOCTL command
+       62 changed it, and stops after a line end before that; what is left
+       of a longer line is the next read. Without delimiters (command 60)
+       a line end is data. TAFC PB201214, tests/tafc/sequential-record-size.b. */
+    char *record = allocate(file->record_size);
+    size_t length = 0, taken = 0;
+    int ch = 0, cut = 0;
     /* The line ends at byte 0, as TAFC PB201214 reads it (tests/tafc/nul-io.b). */
-    while ((ch = fgetc(in)) != EOF && ch != '\n') {
-        if (ch == 0) cut = 1;
-        if (!cut && length < sizeof record) record[length++] = (char)ch;
+    while (taken < file->record_size && (ch = fgetc(in)) != EOF) {
+        if (ch == '\n' && !file->no_delimiter) break;
+        ++taken;
+        if (ch == 0 && !file->no_delimiter) cut = 1;
+        if (!cut) record[length++] = (char)ch;
     }
     if (ferror(in)) {
         assign_value(out, "");
@@ -10196,11 +10702,9 @@ int jbc_readseq(const char *token, jbc_variable *out)
     }
     /* At the end the variable keeps its value, SETTING is 32768 and
        STATUS() 1 (TAFC PB201214, tests/tafc/sequential-status.b). */
-    if (ch == EOF && !length) return file_result(128), seq_failed(128, 32768, 1);
-    char *value = allocate(length);
-    memcpy(value, record, length);
-    value[length] = '\0';
-    assign_value(out, value);
+    if (ch == EOF && !taken) return file_result(128), seq_failed(128, 32768, 1);
+    finish_bytes(record, length);
+    assign_value(out, record);
     return file_result(0);
 }
 
@@ -10534,6 +11038,8 @@ static int write_sequential(const char *token, const char *value, int append, in
     FILE *out = sequential_stream(file);
     /* Positioning synchronizes stdio after a buffered read. */
     size_t length = jbc_size(value);
+    /* After IOCTL command 60 a line gets no end mark. */
+    if (file->no_delimiter) newline = 0;
     if (fseeko(out, 0, append ? SEEK_END : SEEK_CUR) ||
         fwrite(value, 1, length, out) != length || (newline && fputc('\n', out) == EOF) ||
         fflush(out))
@@ -10587,7 +11093,7 @@ int jbc_closeseq(jbc_variable *slot)
 #endif
 
 /* STATUS attributes use their one-based jBC positions. */
-enum { STATUS_ATTRIBUTES = 24 };
+enum { STATUS_ATTRIBUTES = 31 };
 
 #ifdef JBC_SEQUENTIAL
 static int status_timestamp(jbc_variable *attrs, time_t stamp)
@@ -10640,21 +11146,18 @@ static int sequential_status(const char *handle, jbc_variable *attrs)
     attrs[20].value = sequential_path(file->token);
     if (!attrs[20].value) return file_error(errno);
     attrs[21].value = "SEQ";
+    /* No modulo or separation: 0, as TAFC PB201214 gives a sequential file. */
+    attrs[22].value = attrs[23].value = "0";
     return 0;
 }
 #endif
 
-int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting,
-                    const char *source, int line, int column)
+/* The STATUS statement's fields of an open file, for it and for FILEINFO.
+   Fields 24 to 26, 28 and 29 are 0, 27 is the path of field 20, 30 the
+   user and 31 empty, as TAFC PB201214 gives them (tests/tafc/
+   status-fields.b). */
+static int status_fields(const char *handle, jbc_variable *attrs)
 {
-#ifndef JBC_UTF
-    /* In a unit test, STATUS of a file the target never opened (its OPF
-       stubbed) takes ELSE, as other reads of one do. */
-    if (!*handle)
-        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
-                           line, column);
-#endif
-    jbc_variable attrs[STATUS_ATTRIBUTES + 1] = {{0}};
     for (int i = 1; i <= STATUS_ATTRIBUTES; ++i) attrs[i].value = "";
     struct memory_file *file = file_for(handle);
     int status = 128;
@@ -10669,10 +11172,32 @@ int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting
 #ifdef JBC_SEQUENTIAL
     else status = sequential_status(handle, attrs);
 #endif
+    if (status) return status;
+    attrs[24].value = attrs[25].value = attrs[26].value = "0";
+    attrs[27].value = attrs[20].value;
+    attrs[28].value = attrs[29].value = "0";
+#ifdef JBC_SESSION
+    attrs[30].value = jbc_login_name();
+#endif
+    return 0;
+}
+
+int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting,
+                    const char *source, int line, int column)
+{
+#ifndef JBC_UTF
+    /* In a unit test, STATUS of a file the target never opened (its OPF
+       stubbed) takes ELSE, as other reads of one do. */
+    if (!*handle)
+        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
+                           line, column);
+#endif
+    jbc_variable attrs[STATUS_ATTRIBUTES + 1] = {{0}};
+    int status = status_fields(handle, attrs);
 #ifndef JBC_UTF
     /* A handle that holds neither kind of open file, a pending one among
        them, stops (TAFC PB201214, tests/tafc/runtime-errors*.b). */
-    if (!file && status == 128)
+    if (status == 128)
         tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
                            line, column);
 #endif
@@ -12263,8 +12788,11 @@ static const char *xml_escaped(const char *text, size_t length)
     return out;
 }
 
-/* DYNTOXML's own document: a data element for each subvalue, except an
-   empty one, which only ends the array or follows another subvalue. */
+/* DYNTOXML's own document: a data element for each subvalue that is not
+   empty. An empty one is written only where it ends its group: a
+   subvalue past the first before a value or field mark, a value past the
+   first before a field mark, and whatever ends the array, as TAFC
+   PB201214 writes them (tests/tafc/dyntoxml-empties.b). */
 static const char *dynamic_to_xml(const char *array)
 {
     const char *out = "<?xml version=\"1.0\" encoding =\"ASCII\"?><array>";
@@ -12273,7 +12801,9 @@ static const char *dynamic_to_xml(const char *array)
     for (size_t i = 0; i <= length; ++i) {
         unsigned char c = i < length ? (unsigned char)array[i] : 0;
         if (i < length && c != 254 && c != 253 && c != 252) continue;
-        if (i > start || i == length || subvalue > 1) {
+        int end = i == length ? 4 : c == 254 ? 3 : c == 253 ? 2 : 1;
+        int depth = subvalue > 1 ? 1 : value > 1 ? 2 : 3;
+        if (i > start || end > depth) {
             char head[96];
             snprintf(head, sizeof head, "<data attribute=\"%zu\" value=\"%zu\" subvalue=\"%zu\">",
                      field, value, subvalue);
@@ -12287,87 +12817,98 @@ static const char *dynamic_to_xml(const char *array)
     return jbc_concat(out, "</array>");
 }
 
-static const char *xml_attribute(const char *tag, size_t length, const char *name)
+/* Append count copies of a byte to a growing buffer; 0 when out of memory. */
+static int xml_append(char **out, size_t *length, size_t *capacity, char byte, size_t count)
 {
-    size_t n = strlen(name);
-    for (size_t i = 0; i + n + 2 <= length; ++i) {
-        if (memcmp(tag + i, name, n) || tag[i + n] != '=' || (tag[i + n + 1] != '"' && tag[i + n + 1] != '\''))
-            continue;
-        if (i && tag[i - 1] != ' ' && tag[i - 1] != '\t' && tag[i - 1] != '\n') continue;
-        const char *from = tag + i + n + 2, *to = memchr(from, tag[i + n + 1], length - (size_t)(from - tag));
-        if (!to) return "1";
-        char *value = allocate((size_t)(to - from));
-        memcpy(value, from, (size_t)(to - from));
-        return finish_bytes(value, (size_t)(to - from));
+    if (*length + count + 1 > *capacity) {
+        size_t grown = (*length + count + 1) * 2;
+        char *larger = realloc(*out, grown);
+        if (!larger) return 0;
+        *out = larger;
+        *capacity = grown;
     }
-    return "1";
+    memset(*out + *length, byte, count);
+    *length += count;
+    return 1;
 }
 
-static const char *xml_unescaped(const char *text, size_t length)
+/* XMLTODYN's document, read as TAFC PB201214 reads it: a scan of the text
+   for what DYNTOXML writes, with no XML parser (tests/tafc/xmltodyn-strict.b).
+   The text needs "<?xml" and a "<data"; each "<data" gives its position
+   in exactly `attribute="n" value="n" subvalue="n"`, of which the later
+   ones may be missing, and its text runs to the next "<". Marks are added
+   for the step from the element before, so elements at one position join.
+   A position before the last one, where TAFC runs out of memory, is
+   malformed here. NULL with *error set when the text is not such a
+   document. */
+static const char *xml_to_dynamic(const char *xml, const char **error)
 {
-    char *out = allocate(length), *w = out;
-    for (size_t i = 0; i < length;) {
-        if (text[i] == '&') {
-            static const struct { const char *name; char c; } entities[] = {
-                {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&apos;", '\''},
-            };
-            int done = 0;
-            for (size_t e = 0; e < sizeof entities / sizeof *entities && !done; ++e) {
-                size_t n = strlen(entities[e].name);
-                if (i + n <= length && !memcmp(text + i, entities[e].name, n)) {
-                    *w++ = entities[e].c;
-                    i += n;
-                    done = 1;
-                }
-            }
-            if (!done && i + 2 < length && text[i + 1] == '#') {
-                const char *semi = memchr(text + i, ';', length - i);
-                if (semi) {
-                    long code = text[i + 2] == 'x' ? strtol(text + i + 3, NULL, 16) : strtol(text + i + 2, NULL, 10);
-                    *w++ = (char)(code & 0xFF);
-                    i = (size_t)(semi - text) + 1;
-                    done = 1;
-                }
-            }
-            if (done) continue;
-        }
-        *w++ = text[i++];
+    static const struct { const char *name; char c; } entities[] = {
+        {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&apos;", '\''}, {"&quot;", '"'},
+    };
+    const char *data = strstr(xml, "<data");
+    if (!strstr(xml, "<?xml") || !data) {
+        *error = "Invalid XML document";
+        return NULL;
     }
-    return finish_bytes(out, (size_t)(w - out));
-}
-
-/* XMLTODYN's document: a declaration, then array, each data element
-   setting the field, value and subvalue its attributes give (1 when
-   missing). NULL when it is not one. */
-static const char *xml_to_dynamic(const char *xml)
-{
-    const char *p = xml;
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
-    if (strncmp(p, "<?xml", 5)) return NULL;
-    p = strstr(p, "?>");
-    if (!p) return NULL;
-    p += 2;
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
-    if (strncmp(p, "<array", 6) || (p[6] != '>' && p[6] != ' ' && p[6] != '/')) return NULL;
-    const char *result = "";
-    for (const char *data = strstr(p, "<data"); data; data = strstr(data, "<data")) {
-        const char *close = strchr(data, '>');
-        if (!close) return NULL;
-        size_t tag = (size_t)(close - data);
-        const char *indices[3] = {xml_attribute(data, tag, "attribute"), xml_attribute(data, tag, "value"),
-                                  xml_attribute(data, tag, "subvalue")};
-        const char *text = "";
+    char *out = NULL;
+    size_t length = 0, capacity = 0;
+    int current[3] = {0, 0, 0}; /* attribute, value, subvalue, from 0 */
+    static const char marks[3] = {(char)254, (char)253, (char)252};
+    *error = "Malformed XML record";
+    for (; data; data = strstr(data, "<data")) {
+        int at[3] = {0, 0, 0};
+        int given = sscanf(data, "<data attribute=\"%d\" value=\"%d\" subvalue=\"%d\">", &at[0], &at[1], &at[2]);
+        const char *close = strchr(data + 3, '>'), *text = "", *end = text;
+        if (!close) goto failed;
         if (close[-1] != '/') {
-            const char *end = strstr(close + 1, "</data>");
-            if (!end) return NULL;
-            text = xml_unescaped(close + 1, (size_t)(end - close - 1));
-            data = end + 7;
+            text = close + 1;
+            end = strchr(text, '<');
+            if (!end) goto failed;
+            data = end + 1;
         } else {
             data = close + 1;
         }
-        result = jbc_array(result, indices, 3, text);
+        /* TAFC decodes the text before it looks at the position. */
+        for (const char *p = text; (p = memchr(p, '&', (size_t)(end - p))) != NULL; ++p) {
+            size_t e = 0;
+            while (e < sizeof entities / sizeof *entities && strncmp(p, entities[e].name, strlen(entities[e].name)))
+                ++e;
+            if (e == sizeof entities / sizeof *entities) {
+                *error = "Invalid special character";
+                goto failed;
+            }
+        }
+        if (given < 1) goto failed;
+        for (int level = 0; level < given; ++level) {
+            int step = at[level] - 1 - current[level];
+            if (!step) continue;
+            if (step < 0 || !xml_append(&out, &length, &capacity, marks[level], (size_t)step)) goto failed;
+            current[level] = at[level] - 1;
+            for (int below = level + 1; below < 3; ++below) current[below] = 0;
+        }
+        for (const char *p = text; p < end;) {
+            char c = *p;
+            size_t used = 1;
+            if (c == '&') {
+                size_t e = 0;
+                while (strncmp(p, entities[e].name, strlen(entities[e].name))) ++e;
+                c = entities[e].c;
+                used = strlen(entities[e].name);
+            }
+            if (!xml_append(&out, &length, &capacity, c, 1)) goto failed;
+            p += used;
+        }
     }
-    return result;
+    {
+        char *value = allocate(length);
+        if (length) memcpy(value, out, length);
+        free(out);
+        return finish_bytes(value, length);
+    }
+failed:
+    free(out);
+    return NULL;
 }
 #endif
 
@@ -12384,8 +12925,7 @@ const char *jbc_xml_transform(const char *input, const char *stylesheet, jbc_var
         } else if (!strncmp(reason, "XMLTODYN ", 9)) {
             const char *xml = *stylesheet ? xml_apply(input, stylesheet, &error) : input;
             if (xml) {
-                value = xml_to_dynamic(xml);
-                if (!value) error = "Invalid XML document";
+                value = xml_to_dynamic(xml, &error);
             }
         } else if (!strncmp(reason, "XMLTOXML ", 9)) {
             value = xml_apply(input, stylesheet, &error);
@@ -12448,12 +12988,19 @@ static int open_file_info(const char *handle, const char **path)
 const char *jbc_fileinfo(const char *handle, const char *key, const char *source, int line, int column)
 {
     if (!jbc_compare(key, "0", -1)) return open_file_info(handle, NULL) ? "0" : "1";
-    if (jbc_compare(key, "2", -1))
-        numeric_error(source, line, column, "FILEINFO supports keys 0 and 2");
-    const char *path = "";
-    if (open_file_info(handle, &path) == 32768)
-        numeric_error(source, line, column, "cannot resolve FILEINFO path");
-    return path;
+    /* Any other key gives the STATUS statement's fields, without the empty
+       last one, as in TAFC PB201214 (tests/tafc/status-fields.b). */
+    jbc_variable attrs[STATUS_ATTRIBUTES + 1] = {{0}};
+    if (status_fields(handle, attrs)) {
+#ifndef JBC_UTF
+        /* A variable that holds no file stops, as the STATUS statement does. */
+        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
+                           line, column);
+#endif
+        return "";
+    }
+    const int bounds[] = {STATUS_ATTRIBUTES - 1};
+    return matbuild(attrs, 1, bounds, NULL, NULL, "\376", "FILEINFO", 0, source, line, column);
 }
 
 const char *jbc_ioctl(const char *handle, const char *command, jbc_variable *output,
@@ -12461,6 +13008,25 @@ const char *jbc_ioctl(const char *handle, const char *command, jbc_variable *out
 {
     (void)source, (void)line, (void)column;
     const char *path;
+#ifdef JBC_SEQUENTIAL
+    /* On an open sequential file, command 60 drops the line end mark and
+       62 sets the bytes READSEQ takes at once; a size that is not a
+       positive number changes nothing. Both give 1 (TAFC PB201214,
+       tests/tafc/sequential-record-size.b). */
+    int no_delimiter = !jbc_compare(command, "60", -1);
+    if (no_delimiter || !jbc_compare(command, "62", -1)) {
+        struct sequential_file *sequential = *sequential_slot(handle);
+        if (sequential && sequential->stream) {
+            if (no_delimiter) {
+                sequential->no_delimiter = 1;
+            } else {
+                int64_t size = index_value(output->value ? output->value : "");
+                if (size > 0) sequential->record_size = (size_t)size;
+            }
+            return "1";
+        }
+    }
+#endif
     if (jbc_compare(command, "100", -1)) {
         /* A command jbcc has no backend for gives 0, as TAFC PB201214 gives
            it for one it does not know; a variable that holds no file reads

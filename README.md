@@ -764,6 +764,9 @@ with its original stdin. This one-shot handoff is jbcc's native convention.
 the native host's default Bourne shell on POSIX. `EXEC` is an alias with
 the same clauses, following the reference grammar's Prime and UniVerse
 spelling.
+A command that is empty or only blanks, in EXECUTE, PERFORM or CHAIN,
+ends the program as in TAFC PB201214: PERFORM_NULL on standard error and
+status 7 (`tests/tafc/execute-null.b`).
 
 The default streams are inherited from the parent. The caller waits for the
 child and continues even if the command exits with a nonzero status. For
@@ -1007,7 +1010,10 @@ ICONV reads dates as TAFC PB201214 does (`tests/tafc/iconv-dates.b`) with
 any `D` mask (`D`, `D4`, `D/`, `D4/E`, `DG`):
 
 - `YYYYMMDD`, as in `ICONV('20121231', 'D')`, which returns `16437`, the
-  number of days since 31 December 1967; `YYYYDDD`, a day of the year;
+  number of days since 31 December 1967; `YYYYDDD` or `YYDDD`, a year and
+  a day of that year, so `2012123` is 2 May 2012 and `12345` 10 December
+  2012; day `000` is the day before the year, and a day past the year's
+  end is no date (`tests/tafc/iconv-year-day.b`);
 - a day, a month name or its first three letters and a year, in either
   order and with or without spaces: `31 JAN 2020`, `JAN 31 2020`,
   `31JAN20`;
@@ -1028,7 +1034,12 @@ or PM suffix and return seconds since midnight; as in TAFC, the parts may
 overflow (`25:00` is 90000) and `12 AM` stays 12. An unknown mask warns,
 as TAFC prints `Unknown conversion code.`, returns an empty string and
 sets `STATUS()` to 1; so does an unknown OCONV mask. An empty mask returns
-the value. ICONV also takes the MC codes, as OCONV does.
+the value. ICONV also takes the MC codes, as OCONV does, and the G, L and
+R codes, which do in ICONV what they do in OCONV
+(`tests/tafc/conversion-tests-input.b`). A D code with an `I` after its
+year width and separator, such as `DI`, `D2I` or `D/I`, converts in OCONV
+as ICONV with `D` does, so `OCONV('1/2/68', 'DI')` is `2`
+(`tests/tafc/conversion-date-input-code.b`).
 
 `STATUS()` after a conversion follows TAFC PB201214
 (`tests/tafc/conversion-*.b`):
@@ -1038,7 +1049,11 @@ the value. ICONV also takes the MC codes, as OCONV does.
   the same way but leaves `STATUS()` alone on success;
 - OCONV with an MD, MR or ML mask, or an FMT mask, sets 0; with a date or
   time mask it sets 1 for `''` or text and otherwise leaves `STATUS()`
-  alone, as do MC, MX, G and L codes;
+  alone; text that starts with a number is not text here, nor is a lone
+  sign or point (`tests/tafc/conversion-time-status.b`);
+- MC, MX and L codes leave `STATUS()` alone, in ICONV too; a G code sets 1
+  when the text ends before the first group it wants and otherwise leaves
+  it alone;
 - an unknown mask sets 1.
 
 Codes separated by value marks run left to right, so
@@ -1403,10 +1418,12 @@ diagnostic. [FMT](https://jbc-lang.org/pages/fmt.html).
 upper-case hexadecimal digits, so `FMT('ABCDEF', 'MX')` returns
 `414243444546` and `FMT(@FM, 'MX')` returns `FE`. `ICONV(hex, 'MX')`
 turns pairs of hexadecimal digits back into bytes, as in
-`ICONV('4020412042', 'MX')`, which returns `@ A B`. As in TAFC, decoding
-stops at the first pair that is not hexadecimal and ignores an odd last
-digit, so `ICONV('414', 'MX')` is `A`; a `00` pair is byte 0. jbcc works
-on bytes, so a
+`ICONV('4020412042', 'MX')`, which returns `@ A B`. As in TAFC, an odd
+last digit is ignored, so `ICONV('414', 'MX')` is `A`, and a `00` pair is
+byte 0. Nothing is checked: every pair makes a byte, a byte that is not a
+hex digit counting as its code less 55, so `ICONV('1G', 'MX')` is a
+blank, and `STATUS()` is left alone. `MX0C` is `MX`
+(`tests/tafc/conversion-hex-input.b`). jbcc works on bytes, so a
 character outside ASCII shows as the bytes of the source encoding.
 
 `FMT` and `OCONV` accept the `MC` conversions of the guide's `OCONV`
@@ -1419,7 +1436,13 @@ the character after `MCC` as the separator. `MCDX` (or `MCD`) writes a
 32-bit integer in hexadecimal and `MCXD` (or `MCX`) reads it back, so
 `OCONV('FB', 'MCXD')` returns `251`; they read what leads the text, so
 `'1.5'` is 1 and -5 is `FFFFFFFB`, ICONV turns them round, and they leave
-`STATUS()` alone (TAFC PB201214, `tests/tafc/hex-codes.b`). `MCP` replaces each non-printable
+`STATUS()` alone (TAFC PB201214, `tests/tafc/hex-codes.b`). `MCXB` writes
+each hex digit as four binary digits with a blank between bytes, so
+`OCONV('CAFE', 'MCXB')` is `11001010 11111110`, and `MCBX` reads binary
+digits back as hex digits; both follow TAFC's handlers for text that is
+not such digits, do the same in ICONV and leave `STATUS()` alone
+(`tests/tafc/conversion-hex-binary.b`). TAFC stops on `MCXB` of `''`;
+jbcc gives `''`. `MCP` replaces each non-printable
 byte, anything outside ASCII 32 to 126 as `ISPRINT` classifies it, with
 `.`, or with the character `c` in `MCPc`, but shows field, value and
 subvalue marks as `^`, `]` and `\`, and byte 255 as `_`, as TAFC
@@ -1435,13 +1458,23 @@ groups delimited by `c` after skipping `n`, so
 [FMT](https://jbc-lang.org/pages/fmt.html).
 
 `FMT` also accepts pattern masks: `L(pattern)`, `R(pattern)` or a bare
-pattern starting with `#`. In the pattern, `#` takes one character of the
-value and `#n` takes n; everything else is literal. `R` fills the slots
-from the value's rightmost characters and `L` from its leftmost, and
-missing characters become spaces. So `FMT(1234567890, 'R((###) ###-###)')`
-returns `(234) 567-890` and `FMT('202203241105', '####-##-##_##:##')`
-returns `2022-03-24_11:05`. The guide never combines a pattern with a
-decimal precision, so jbcc rejects `R2(...)`.
+pattern. In the pattern, `#` takes one character of the value and `#n`
+takes n; everything else is literal. `R` fills the slots from the value's
+rightmost characters and `L` from its leftmost, and missing characters
+become spaces. So `FMT(1234567890, 'R((###) ###-###)')` returns
+`(234) 567-890` and `FMT('202203241105', '####-##-##_##:##')` returns
+`2022-03-24_11:05`. The rest is as TAFC PB201214 reads a pattern
+(`tests/tafc/fmt-patterns.b`): `%n` and `*n` are slots too, padded with
+zeros and asterisks, so `FMT('abc', 'R#3 %3 *3')` is `"    000 abc"`; a
+backslash makes the next byte text; the first parenthesis opens a group
+and is not text, the one that closes it ends the pattern, and parentheses
+inside the group are text, so `'L(#3) #3-#4'` gives three characters;
+`#0` is no slot. A pattern may follow a precision and options, a width or
+digits: the value is formatted first and a width then justifies the
+result, so `FMT(1234567, 'R2,#3-#4')` is `,56-7.00` and
+`FMT(1234567, '10R#5')` `"     34567"`. `T` before a pattern cuts the
+value into runs of as many characters as the pattern has slots, each run
+fills the pattern, and text marks join them.
 
 Numeric `FMT` masks follow the guide's table: after `L` or `R` and the
 precision, a scaling digit, `Z` (zero prints as
@@ -1453,8 +1486,33 @@ negative value in `<>`, `M` puts the minus sign after it, `N` drops it),
 `FMT(-123456.78, 'R2,C&*$#15')` returns `"**$123,456.78CR"`. `&x` makes
 `x` the fill character, overriding the `#`, `%` or `*` fill, and `x` itself
 is not shown, so `'R2,&$#15'` gives `"$$$$$123,456.78"`, as in TAFC
-PB201214; the guide's comments show blanks. A value wider than the field is
-not cut. The scaling digit m moves the decimal point m less the PRECISION
+PB201214; the guide's comments show blanks. A value wider than a `#n`,
+`%n` or `*n` field keeps its start under `L` and its end under `R`, a
+number and text alike. The options come in any order, as TAFC reads them
+(`tests/tafc/fmt-options.b`): `T` cuts the decimals where the mask would
+round, so `FMT(1234.567, 'R2T')` is `1234.56`; `Z`, `T`, `C`, `D` and `E`
+may be lower case, `M` and `N` not; of several credit indicators the last
+wins; the precision may follow any option, as in `'25R,2'` and `'R$2'`;
+`Z` leaves nothing of a zero, no `$` and no `CR` or `DB` either; and `$`
+comes before the minus sign and before `E`'s bracket (`$<7.00>`). The
+elements TAFC reads that no T24 release uses are there too
+(`tests/tafc/fmt-rare-elements.b`): `F`, `f` and the pound sign
+(`tests/tafc/fmt-pound.b`) are a second `$`, `<` is
+`E`, `B` and `b` add `DB` after a negative value and two blanks after
+another, and `P` and `p` change nothing; `U` after a width justifies to
+the left and neither cuts nor wraps, `Q` and `QR` are `R` and `QL` is
+`L`, and the justification may be in lower case; a fill character may
+stand between the width and `T`, or before options, as in `'12*R2$,'`;
+digits with options and no justification, as `'10D'` and `'2,'`, format
+the number as the digits do alone and then mark it; and text after the
+options is the result, so `'R1,5'` gives `5`. A blank value under `L`,
+`T`, `U` or `Q` with decimals is `''` with no width, blank in a width of
+two digits and 0 in a width of one: `FMT('', '12L2')` is 12 blanks and
+`FMT('', '4L2')` `0.00`. `FMT` sets `STATUS()`: 0 for a mask that
+starts with a width, `L`, `R`, `T` or a pattern and for an MD, MR or ML
+code, and 1 for any other mask before converting as OCONV does, so
+`STATUS()` is 1 after `FMT(X, 'MCU')` (`tests/tafc/fmt-status.b`). The
+scaling digit m moves the decimal point m less the PRECISION
 places to the left, so to the right when m is the smaller, as in TAFC
 PB201214 (`tests/tafc/fmt-scaling-precision.b`): under the default
 PRECISION of 4, `FMT(123456, 'R26')` is `1234.56`, `FMT(123456, 'R24')`
@@ -1557,6 +1615,9 @@ warns if that name differs from the innermost FOR counter. The NEXT still
 increments the counter from that FOR header. As in TAFC PB201214, the
 limit is read on each pass and NEXT adds the step as it is then, so a body
 that changes either changes the loop (`tests/tafc/for-step.b`). Under
+prime a step whose whole part is 0 (`STEP 0`, `STEP 0.5`) runs no
+iteration and leaves the counter as it was, as TAFC PB201214 does
+(`tests/tafc/for-small-steps.b`). Under
 prime, the counter takes a value only once it passes the bounds check: it
 ends at its last value (`FOR I = 1 TO 3` leaves 3), and a loop that does
 not run leaves it as it was. Under jbase it ends one step past the limit.
@@ -1874,11 +1935,13 @@ callee reads the status field, selects a CASE arm, and updates the output.
   delegates NEXT to its runtime macro. [FOR](https://jbc-lang.org/pages/for.html)
 - `ON n GOTO a, b` and `ON n GOSUB a, b` evaluate the integer selector
   once. Label positions start at 1. A plain RETURN from the selected
-  GOSUB resumes at the next statement. By default an out-of-range selector
-  produces a warning and selects the nearest end of the list. For the
-  guide's generic Pick behavior, compile the generated C with
-  `-DJBCC_ON_FALLTHROUGH` (or pass it in `CC_FLAGS` with `--exe`).
-  Out-of-range selectors then continue at the next statement silently.
+  GOSUB resumes at the next statement. With a selector out of range,
+  `ON n GOTO` continues at the next statement silently, as TAFC PB201214
+  does (`tests/tafc/on-goto-range.b`). `ON n GOSUB` stops TAFC in its
+  debugger with COMPUTED_LESS or COMPUTED_MORE; jbcc warns and takes the
+  first or last label, the one TAFC's message names. Compile the
+  generated C with `-DJBCC_ON_FALLTHROUGH` (or pass it in `CC_FLAGS` with
+  `--exe`) to make ON GOSUB continue silently too.
   [ON GOTO and ON GOSUB](https://jbc-lang.org/pages/ongoto.html)
 - `RETURN TO label` unwinds one local GOSUB and resumes at the label in
   its caller. With no outstanding GOSUB it returns from an external
@@ -2017,8 +2080,26 @@ byte, so the guide's `CHECKSUM(CHAR(0):'!')` is 66, as in TAFC.
 `DYNTOXML(array, xsl[, result])`, `XMLTODYN(xml, xsl[, result])` and
 `XMLTOXML(xml, xsl[, result])` accept a writable scalar or matrix element
 as the optional result code. An empty stylesheet requests generic
-conversion for DYNTOXML and XMLTODYN. Executing any of these functions
-reports a source-located error because XML conversion requires a backend.
+conversion for DYNTOXML and XMLTODYN, to and from TAFC PB201214's own
+`<array><data attribute= value= subvalue=>` document
+(`tests/tafc/xml-transforms.b`). DYNTOXML writes an element for each
+subvalue that is not empty, and for an empty one only where it ends its
+group, as TAFC does (`tests/tafc/dyntoxml-empties.b`). A stylesheet is
+applied with libxml2 and libxslt, loaded when a program first transforms;
+without them, and in the browser, a reached call reports a source-located
+error. TAFC transforms with Xalan, so the white space of indented or HTML
+output and the text of an error can differ; the result code is -1 for an
+error in both. XMLTODYN without a stylesheet reads that document as
+TAFC does, by scanning the text and not as XML
+(`tests/tafc/xmltodyn-strict.b`): the text needs `<?xml` and a `<data`;
+each `<data` gives its position as `attribute="n" value="n"
+subvalue="n"` in that order and in double quotes, of which the later
+ones may be missing; its text runs to the next `<`, so CDATA, comments
+and nested elements cut it short; and only `&amp;`, `&lt;`, `&gt;`,
+`&apos;` and `&quot;` are known. Elements at one position join their
+texts. The errors are "Invalid XML document", "Malformed XML record" and
+"Invalid special character". An element at a position before the last
+one, where TAFC runs out of memory, is a malformed record.
 [DYNTOXML](https://jbc-lang.org/pages/dyntoxml.html),
 [XMLTOXML](https://jbc-lang.org/pages/xmltoxml.html),
 [XMLTODYN](https://jbc-lang.org/pages/xmltodyn.html).
@@ -2458,6 +2539,11 @@ probes in `tests/tafc/` record its output.
   missing record gives `''` with code X, the key with C (also for an empty
   field), and a warning with V. Keys separated by value marks give one result
   each.
+- `@CR`, `@LF`, `@TAB`, `@ESC` and `@FF` are `CHAR(13)`, `CHAR(10)`,
+  `CHAR(9)`, `CHAR(27)` and `CHAR(12)`; `@USER.RETURN.CODE`, 0 at the
+  start, and `@APPLICATION.ID`, `''` at the start, are values a program
+  assigns and reads back, kept across CALL; `@USER.TYPE` is `@TTY`
+  (`tests/tafc/at-rare-names.b`).
 - `@DAY`, `@MONTH` and `@YEAR` are the day, month and two-digit year of
   `@DATE`; `@UID` is the process's user id; `@EOF` is `CHAR(4)`; `@LEVEL`
   is 0; `@CODEPAGE`, `@LOCALE`, `@USER.THREAD` and `@CALLSTACK` are
@@ -2472,8 +2558,15 @@ probes in `tests/tafc/` record its output.
   reads, `SYSTEM(11)` is the default select list's count, `SYSTEM(1019)`
   the host, and `SYSTEM(1021)` a TAFC-style release string that names jbcc
   and contains `TEMENOS`, so T24's `SYSTEM(1021)[1,4] = 'TAFJ'` test takes
-  the TAFC path; 25, 32, 43, 47, 91, 600, 1025, 2003 and 2021 are 0 and
-  1027, 1029, 1039 and 2090 are empty, as in TAFC PB201214.
+  the TAFC path; 1027, 1029, 1039 and 2090 are empty, as in TAFC PB201214.
+  `SYSTEM(21)` and `SYSTEM(101)` are the port, as `SYSTEM(18)` is,
+  `SYSTEM(44)` is 99, and 15, 49, 50, 1008, 1009, 1015 and 1020 are empty.
+  Any other number, and a value that is not a number, gives 0 and never
+  an error, as in TAFC (`tests/tafc/system-unknown-keys.b`), except the
+  numbers TAFC answers from its own process, terminal or installation and
+  jbcc has nothing for, which stop with "unsupported SYSTEM key": 4, 6, 52,
+  100, 1000 to 1005, 1007, 1010 to 1012, 1016, 1018, 1023, 1024, 1026,
+  1028, 1030 to 1034, 1037, 1038, 1040 and 1041.
   `ASSIGN value TO SYSTEM(n)` keeps the value for `SYSTEM(n)` to return,
   as TAFC does (`tests/tafc/system-keys-t24.b`).
 
@@ -2709,8 +2802,15 @@ That case is provisional pending a reference run. [WEOFSEQ](https://jbc-lang.org
 `READSEQ` consumes a line, strips the newline and takes `ELSE` at EOF,
 where the variable keeps its value, SETTING gets 32768 and `STATUS()` is
 1, as in TAFC PB201214 (`tests/tafc/sequential-status.b`).
-For long lines jbcc returns the first 1,024 bytes and advances to the
-following line. That advancement is provisional pending a reference run.
+A read takes at most the record size, 1,024 bytes; the rest of a longer
+line is the next read, and a line of exactly that size is followed by an
+empty read, as in TAFC PB201214 (`tests/tafc/sequential-record-size.b`).
+`IOCTL(F, JIOCTL_COMMAND_SEQ_CHANGE_RECORDSIZE, n)` (command 62) changes
+the size for that handle. After
+`IOCTL(F, JIOCTL_COMMAND_SEQ_NO_DELIMITER, '')` (command 60) the file has
+no line ends: READSEQ reads the record size whatever the bytes are, and
+WRITESEQ and WRITESEQF add no newline
+(`tests/tafc/sequential-no-delimiter.b`).
 A line ends at byte 0: the rest of it is skipped, as TAFC PB201214 reads
 it (`tests/tafc/nul-io.b`).
 [READSEQ](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/jbc2_READSEQ.htm).
@@ -2734,18 +2834,18 @@ synchronizes the file to disk. [FLUSH](https://jbc-lang.org/pages/flush.html).
 
 `FILEINFO(handle, 0)` returns 1 for a valid open handle or 0 for an
 unassigned variable, a failed open, or a pending sequential file.
-`FILEINFO(handle, 2)` follows the UniVerse pathname convention used by
-T24, provisionally returning an absolute path for a sequential handle,
-the logical name for an in-memory file, or an empty string for an
-invalid handle. Other keys produce a source-located diagnostic.
-[jBC FILEINFO](https://jbc-lang.org/pages/fileinfo.html),
-[UniVerse BASIC Reference](https://publibfp.boulder.ibm.com/epubs/pdf/c1942790.pdf).
+With any other key it returns the STATUS statement's fields, without the
+empty last one, as TAFC PB201214 does: `FILEINFO(F, 1)<20>` is the path.
+A variable that holds no file then stops with NOT_FILE_VAR
+(`tests/tafc/status-fields.b`, `fileinfo-not-file.b`).
+[jBC FILEINFO](https://jbc-lang.org/pages/fileinfo.html).
 
 `IOCTL(handle, 100, output)` retrieves the name of an open file. Use
 `-1` for the default record file. On success it returns 1 and stores
 the registered memory-file name or the absolute sequential-file path
 as text. On failure it returns 0 and preserves the output variable.
-Other command numbers return 0, as TAFC PB201214 returns for one it does
+Commands 60 and 62 on an open sequential file return 1 and change how
+it is read and written (see READSEQ). Other command numbers return 0, as TAFC PB201214 returns for one it does
 not know, after its tape warning when the handle holds no file
 (`tests/tafc/os-files.b`).
 [jBASE IOCTL](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/sup22_IOCTL.htm).
@@ -2783,19 +2883,24 @@ path strings literally. A host file at that path needs its own backend.
 registered file is missing. Omit the descriptor to select the default.
 [OPENPATH](https://jbc-lang.org/pages/openpath.html).
 
-`STATUS info FROM F SETTING S THEN … ELSE …` returns a dynamic array for
-an open descriptor. For memory files, attribute 6 counts the bytes in the
-current record values, attribute 20 contains the registered name or path,
-and attribute 21 contains `MEMORY`, the test backend’s type. The other
-attributes are empty. In particular, hashed-file modulo and separation
-(22 and 23) and the T24-specific lookup at 27 yield empty strings.
+`STATUS info FROM F SETTING S THEN … ELSE …` returns a dynamic array of
+31 attributes for an open descriptor, as TAFC PB201214 does
+(`tests/tafc/status-fields.b`, `status-fields-record.b`). For every
+file, attributes 24 to 26, 28 and 29 are 0, attribute 27 repeats the
+name or path of attribute 20, attribute 30 is the user's name and 31 is
+empty. For memory files, attribute 6 counts the bytes in the current
+record values, attribute 20 contains the registered name or path, and
+attribute 21 contains `MEMORY`, the test backend's type; the hashed-file
+modulo and separation (22 and 23) are empty.
 
 For regular sequential files, attributes 1–4 give the current byte offset,
 EOF flag, stream error flag and remaining byte count. Attributes 5–12
 come from the open file’s permissions, size, link count, owner, group,
 inode and device numbers. Attributes 13–18 give access, modification and
 status-change times as local seconds since midnight and jBC dates.
-Attribute 19 is zero, 20 gives the absolute path and 21 is `SEQ`.
+Attribute 19 is zero, 20 gives the absolute path, 21 is `SEQ` and 22
+and 23 are zero. TAFC PB201214 gives 0 in attributes 1 to 4 and the name
+as it was opened in 20.
 STATUS observes the stream in place. A descriptor that holds no open file,
 empty, text or a pending handle, stops with NOT_FILE_VAR, as TAFC PB201214
 does. Success sets S to 0. The SETTING clause is
@@ -2863,8 +2968,9 @@ Stored records survive reassignment and loop temporary cleanup.
 
 `CLOSE F` unassigns the named record descriptor, so `ASSIGNED(F)`
 returns 0. `CLOSE F,G` processes the variables from left to right. A
-single descriptor accepts `ON ERROR`; an unhandled invalid descriptor
-produces a source-located runtime error. The reference grammar requires
+single descriptor accepts `ON ERROR`, taken for a variable that holds no
+file; without it CLOSE of such a variable does nothing, as in TAFC
+PB201214 (`tests/tafc/close-not-file.b`). The reference grammar requires
 a variable. Other variables and the default descriptor can still access
 the same records, and reopening the file preserves its contents.
 [CLOSE](https://jbc-lang.org/pages/close.html).
@@ -3193,7 +3299,12 @@ A match sets `pos` and takes the THEN branch. An unordered miss sets it
 one past the end, or to the starting position when that is further. With
 `BY`, a miss returns the insertion position for an already sorted array.
 jbcc supports AL/DL (byte order), AR/DR (right-justified), and AN/DN
-(numeric when both values are numbers). Under prime, AR/DR compare two
+(numeric when both values are numbers). As TAFC PB201214 does, jbcc
+reads two characters of the order: `A` or `D` in upper case orders the
+list, `R` or `N` after it gives the right-justified or numeric comparison
+and anything else the byte order, so `A` and `AS` mean `AL`; an order
+that starts with another character is no order
+(`tests/tafc/locate-order-codes-prime.b`). Under prime, AR/DR compare two
 numbers numerically, two other values right-justified and a mixed pair
 byte by byte, so `100` sorts before `B` and `b2` before `b10`. Either
 branch can use `NULL` as a no-op. These rules follow TAFC PB201214 runs

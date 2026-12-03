@@ -1,0 +1,8 @@
+default : 1024a 976a 4t 1024b 0 1024c 1c else3
+size 3000 size=1 : 2000a 4t 1024b 1025c else3
+size 10 size=1 : 10a 10a 10a 10a 10a 10a 10a 10a 10a 10a 10a 10a
+size 0 size=1 : 1024a 976a 4t 1024b 0 1024c 1c else3
+nodelim nodelim=1 : 1024a 1024a 1024b 985c else3
+nodelim size 3000 nodelim=1 size=1 : 3000a 1057b else3
+nodelim size 1500 nodelim=1 size=1 : 1500a 1500a 1057b else3
+size then nodelim size=1 nodelim=1 : 1500a 1500a 1057b else3

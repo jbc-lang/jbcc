@@ -634,12 +634,10 @@ def test_indexed_jump_selector(compiler):
     assert run.returncode == 0, run.stderr
     assert run.stdout == expected_bytes('indexed-jump-selector.stdout')
     # TAFC takes text as 0, out of range, and truncates a fraction
-    # (tests/tafc/text-operands.b).
+    # (tests/tafc/text-operands.b); ON GOTO out of range goes on at the
+    # next statement with no message (tests/tafc/on-goto-range.b).
     for fixture_name, stderr in (
-        (
-            'dispatch-variant-2_1.b',
-            'warning: ON selector out of range, using label 1',
-        ),
+        ('dispatch-variant-2_1.b', ''),
         ('dispatch-variant-2_2.b', ''),
     ):
         source = ROOT / 'tests/programs/indexed-jump-selector' / fixture_name
@@ -653,9 +651,9 @@ def test_indexed_jump_range(compiler):
     run = compiler.run_native(source)
     assert run.returncode == 0
     assert run.stdout == expected_bytes('indexed-jump-range.stdout')
+    # Only ON GOSUB warns and takes a label; ON GOTO goes on.
     expected = [
-        f'{source}:{line}:1: warning: ON selector out of range, using label {line}'
-        for line in (1, 2)
+        f'{source}:1:1: warning: ON selector out of range, using label 1'
     ]
     assert run.stderr.decode().splitlines() == expected
     binary = compiler.work / 'pick'

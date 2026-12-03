@@ -1,0 +1,3 @@
+before
+Invalid or uninitialised variable -- NULL USED ,
+Var NOVAR , Line     5 , Source execute-null-perform.b
