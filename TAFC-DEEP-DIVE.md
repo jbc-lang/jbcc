@@ -66,8 +66,10 @@ DYNTOXML, XMLTODYN and XMLTOXML.
 - [x] 5. The runtime error messages (below): the ids the runtime names,
       each reachable one raised in TAFC and jbcc. Three differences are
       open for a decision; nothing was changed.
-- [ ] 6. Statement options read as flags or small integers: LOCATE's
-      order codes, STATUS and FILEINFO fields, IOCTL commands, BITFUNC.
+- [x] 6. Statement options read as flags or small integers (below):
+      LOCATE's order codes, the STATUS statement and FILEINFO, IOCTL
+      commands and the bit functions. Five gaps that T24 code meets are
+      open for a decision; nothing was changed.
 - [ ] 7. Constants: precision limits, default sizes and buffer lengths
       that a probe showed but did not explain.
 - [ ] 8. `libTAFCxml`, for the XML functions.
@@ -542,3 +544,101 @@ SUBROUTINE_PARM_ERROR, SUBROUTINE_MAT_ERROR, SUBROUTINE_OVF and
 CALL_ARGS (jbcc checks calls when it links), INDEX_VAR_ERROR, and the
 I/O failures (READ_ERROR, DELETE_ERROR, CLEAR_ERROR, SELECT_ERROR,
 RELEASE_ERROR, the lock errors), which need a failing file system.
+
+## 6. Order codes, file status and IOCTL commands
+
+Scratch probes run in TAFC and jbcc on hpz; the counts are of literal
+uses in the five releases (R07 to R19).
+
+### LOCATE ... BY order
+
+`JLibELOCATE_IBBBIIIIB` and `JLibELocatePrime_IBBBIIIIB` compare the
+order's characters with `A`, `D`, `N` and `R` only. Probed in both
+emulations:
+
+- The first character is `A` or `D`, in upper case: the list is ordered.
+  A second character `R` or `N` gives the right-justified (numeric)
+  comparison; anything else, or nothing, gives the left-justified one.
+  Later characters are ignored. So `A`, `AS`, `AX` and `ALX` are `AL`,
+  and `DA` is `DL`.
+- Anything else (`''`, `al`, `X`, `R`, `RA`) is no order: a plain search.
+
+jbcc takes `AL`, `AR`, `AN`, `DL`, `DR`, `DN` and `''`, and stops with
+"unsupported LOCATE order" at any other. T24 has `BY "A"` (30 uses) and
+`BY 'AS'` (10 uses).
+
+### The STATUS statement
+
+TAFC returns 31 fields for every kind of file.
+
+| Field | Hashed (J4) | Sequential | Directory | jbcc |
+| --- | --- | --- | --- | --- |
+| 1 to 4 | 0 | 0, also after a read and at the end | 0 | sequential: offset, end flag, error flag, bytes left (the guide) |
+| 5 | `100644` | `100644` | set | sequential: `644`, without the file type |
+| 6 | file size | file size | set | size |
+| 20 | full path | the name as opened | set | memory file: its name; sequential: full path |
+| 21 | `J4` | `SEQ` | `UD` | `MEMORY`, `SEQ` |
+| 22, 23 | modulo, separation | 0 | 0 | `''` |
+| 24 to 26 | 0 | 0 | 0 | `''` |
+| 27 | full path | same as 20 | the name as opened (`.`) | `''` |
+| 28, 29 | 0 | 0 | 1 | none |
+| 30 | user name | user name | set | none |
+| 31 | `''` | `''` | 0 | none |
+
+T24 reads fields 21 (57 uses in R19), 20 (25), 27 (12, as the file's
+path), 6, 22, 11, 2, 23, 3, 1 and 26. `SETTING` leaves its variable
+as it was after a sequential STATUS in TAFC; jbcc stores 0.
+
+### FILEINFO
+
+`FILEINFO(F, 0)` is 1 for an open file. Every other key, from -1 to 20,
+returns the STATUS fields (30 of them: the empty last one is dropped).
+jbcc returns a path for key 2 (the UniVerse meaning, marked provisional)
+and stops at any other key. T24 uses key 0 (89 uses), key 2 (5) and
+key 1 (3, reading field 20 as the path).
+
+### IOCTL on a sequential file
+
+| Command | TAFC | jbcc |
+| --- | --- | --- |
+| 60 `JIOCTL_COMMAND_SEQ_NO_DELIMITER` | 1; WRITESEQ then adds no line end, READSEQ reads up to the record size, or all that is left | 0, no effect |
+| 62 `JIOCTL_COMMAND_SEQ_CHANGE_RECORDSIZE` | 1 (also for 0 and text); with 60, READSEQ reads that many bytes; alone it changes nothing seen | 0 |
+| 61 `JIOCTL_COMMAND_SEQ_CHANGE_DELIMITER` | 1; READSEQ ends a line at the given character | 0 |
+| 63 `JIOCTL_COMMAND_SEQ_CHANGE_PADCHAR` | 1 | 0 |
+| 74 `JIOCTL_COMMAND_SETCODEPAGE` | 1 | 0 |
+| 9 `JIOCTL_COMMAND_CONVERT` | 0 | 0 |
+| 10 `JIOCTL_COMMAND_FILESTATUS` | 1 and a status record | 0 |
+| 50 to 53 | 1 and memory contents (a fault in TAFC) | 0 |
+| others up to 80 | 0 | 0 |
+
+On a file that OPENSEQ has not created yet, every command gives 0 after
+the TAPE_NOATT warning, in both. T24 uses command 60 (18 uses), 62 (12),
+9 (10, on record files), 74 (4) and 100 (7). jbcc's built-in `JBC.h` has
+no name for 60, 61, 63 or 74; T24 brings its own `JBC.h`.
+
+### The bit functions
+
+BITAND, BITOR, BITXOR and BITNOT agree for whole numbers, fractions,
+`''` and negative numbers, up to 32 bits. They differ only where TAFC's
+result is noise: `BITAND(9223372036854775807, 9223372036854775807)` is
+2048 in TAFC. BITSET, BITRESET, BITCHECK, BITCHANGE and BITLOAD were
+covered before (`tests/tafc/snippet-sweep-functions.b`).
+
+### Open: gaps that T24 code meets, for a decision
+
+1. LOCATE orders: take any order as TAFC does (`A` and `AS` are used).
+2. `FILEINFO(F, key)` for keys other than 0: return the STATUS fields.
+   This also changes key 2 from the path jbcc gives now.
+3. STATUS: field 27 as the path; 0 in fields 22 to 26 where TAFC has 0;
+   fields 28 to 31. Fields 1 to 4 are 0 in TAFC where jbcc follows the
+   guide.
+4. IOCTL commands 60 and 62 on sequential files, which T24 uses to read
+   and write files without line ends.
+5. The names for commands 60, 61, 63 and 74 in the built-in `JBC.h`.
+
+### Not probed
+
+IOCTL on record files (commands 9, 10, 11, 15, 24): jbcc's record files
+are in memory. `IOCTL(F, 100, X)` on a sequential file was probed in one
+expression with its result, which TAFC evaluates right to left, so that
+line shows nothing.
