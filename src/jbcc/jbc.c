@@ -8030,6 +8030,295 @@ static const char *hashed_keys(struct hashed_file *h, size_t *count)
     if (keys.length) memmove(keys.data, keys.data + 1, --keys.length);
     return hashed_value(&keys);
 }
+
+#ifdef JBC_EXECUTE
+/* CREATE-FILE, as TAFC PB201214 runs it (observed in the tafc-106034
+   image on 2026-12-03; J4-JR-REIMPLEMENTATION.md lists what was seen):
+
+       CREATE-FILE [DICT|DATA] name [dict-size] [data-size] [NAME=value ...]
+
+   A size is modulo[,separation[,secondary]]. A J4 file needs one, and a
+   JR file ignores it. DICT or DATA makes one section, with the first
+   size. The qualifiers are TYPE (J4, the default, or JR), HASHMETHOD and,
+   for JR, INTMODS, EXTMODS, SECSIZE and DEALLOCATE; others are ignored.
+   The dictionary is the file `name]D`. Making it writes the record
+   `name` = "Q" into it, and making the data section deletes that record:
+   both leave their marks in the file, as in TAFC's. */
+
+static int create_bytes(int fd, const unsigned char *data, size_t size)
+{
+    while (size) {
+        ssize_t n = write(fd, data, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return 0;
+        data += n;
+        size -= (size_t)n;
+    }
+    return 1;
+}
+
+/* JediCreateFileHASH4: a header frame and a frame for each group. */
+static int j4_create(const char *path, uint32_t modulo, uint32_t separation, uint32_t secondary,
+                     uint32_t method, uint64_t stamp)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0) return 0;
+    uint32_t frame_size = separation * HASHED_PAGE, groups = modulo | 1;
+    uint64_t threshold = (uint64_t)frame_size * secondary;
+    unsigned char *frame = hashed_memory(frame_size);
+    memcpy(frame, "JBC__HS4", 8);
+    put32(frame + 0x08, frame_size);
+    put32(frame + 0x0c, threshold < 0x20 ? 0x20 : threshold > UINT32_MAX ? UINT32_MAX : (uint32_t)threshold);
+    put32(frame + 0x10, groups);
+    put32(frame + 0x14, 1);
+    put64(frame + 0x18, stamp);
+    put32(frame + 0x20, method);
+    put64(frame + 0x28, frame_size);
+    int made = create_bytes(fd, frame, frame_size);
+    memset(frame, 0, J4_HEADER);
+    put32(frame + 0x20, 1); /* the sequence number */
+    put64(frame + 0x24, stamp);
+    for (uint64_t number = 1; made && number <= groups; ++number) {
+        put64(frame + 0x18, number * frame_size);
+        made = create_bytes(fd, frame, frame_size);
+    }
+    free(frame);
+    if (close(fd)) made = 0;
+    if (!made) unlink(path);
+    return made;
+}
+
+/* JediCreateFileHASHR without preallocation: a header and nothing else. */
+static int jr_create(const char *path, const uint32_t *internal, const uint32_t *external,
+                     int externals, uint32_t threshold, uint32_t method, uint32_t deallocate,
+                     uint64_t stamp)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0) return 0;
+    unsigned char head[HASHED_PAGE] = {0};
+    memcpy(head, "JBC__HSR", 8);
+    put32(head + 0x08, HASHED_PAGE);
+    put32(head + 0x0c, threshold < 0x20 ? 0x20 : threshold);
+    put32(head + 0x10, internal[0]);
+    put32(head + 0x14, 2);
+    put32(head + 0x18, (uint32_t)stamp);
+    put32(head + 0x1c, method);
+    put32(head + 0x20, 0x240);
+    put64(head + 0x24, HASHED_PAGE);
+    put64(head + JR_END_OF_FILE, HASHED_PAGE);
+    put32(head + 0x40, internal[1]);
+    for (int n = 0; n < externals; ++n) put16(head + 0x84 + 2 * n, external[n]);
+    put32(head + 0xc4, internal[2]);
+    put32(head + 0xcc, deallocate);
+    int made = create_bytes(fd, head, sizeof head);
+    if (close(fd)) made = 0;
+    if (!made) unlink(path);
+    return made;
+}
+
+/* A list of numbers between commas, at most `limit` of them. Returns how
+   many, or -1 for anything else. */
+static int create_numbers(const char *text, uint32_t *out, int limit)
+{
+    int count = 0;
+    while (*text) {
+        if (count == limit || *text < '0' || *text > '9') return -1;
+        uint64_t n = 0;
+        while (*text >= '0' && *text <= '9') {
+            n = n * 10 + (uint64_t)(*text++ - '0');
+            if (n > UINT32_MAX) return -1;
+        }
+        out[count++] = (uint32_t)n;
+        if (*text == ',' && text[1]) ++text;
+        else if (*text) return -1;
+    }
+    return count;
+}
+
+struct create_options {
+    int jr;
+    uint32_t method, internal[3], external[32], threshold, deallocate;
+    int externals;
+    uint64_t stamp;
+};
+
+static void create_text(struct hashed_bytes *out, const char *a, const char *b, const char *c)
+{
+    hashed_add(out, a, strlen(a));
+    hashed_add(out, b, strlen(b));
+    hashed_add(out, c, strlen(c));
+}
+
+/* What CREATE-FILE prints and what RETURNING gets for it. */
+static void create_report(struct hashed_bytes out[2], const char *line, const char *code)
+{
+    create_text(&out[0], line, "\n", "");
+    create_text(&out[1], out[1].length ? "\376" : "", code, "");
+}
+
+static void create_parents(const char *path)
+{
+    char *copy = hashed_memory(strlen(path) + 1);
+    strcpy(copy, path);
+    for (char *slash = strchr(copy + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
+        *slash = '\0';
+        mkdir(copy, 0777);
+        *slash = '/';
+    }
+    free(copy);
+}
+
+/* One section. Returns the exit status: 0, 1 when the file is there or
+   cannot be made, 22 for a size that will not do. */
+static int create_section(const struct create_options *o, const char *name, int dictionary,
+                          const char *size, struct hashed_bytes out[2])
+{
+    const char *path = dictionary ? jbc_concat(name, "]D") : name;
+    const char *base = strrchr(name, '/');
+    base = base ? base + 1 : name;
+    uint32_t n[3] = {0, 1, 2};
+    int sizes = size ? create_numbers(size, n, 3) : 0;
+    /* The record that marks a dictionary without its data section goes
+       before the data section's size is looked at, so it also goes when
+       the size will not do. */
+    if (!dictionary && access(path, F_OK)) {
+        struct hashed_file *d = hashed_open(jbc_concat(name, "]D"));
+        if (d) {
+            hashed_delete(d, base);
+            hashed_close(d);
+        }
+    }
+    if (!o->jr && (sizes < 1 || !n[0] || !n[1] || n[1] > 4096 || n[0] > 0x7fffffff)) {
+        create_report(out, "[ 416 ] Illegal or missing modulo or separation",
+                      "416\375\375JEDI_FILEOP_MOD_SEP");
+        return 22;
+    }
+    create_parents(path);
+    int made = o->jr ? jr_create(path, o->internal, o->external, o->externals, o->threshold,
+                                 o->method, o->deallocate, o->stamp)
+                     : j4_create(path, n[0], n[1], n[2], o->method, o->stamp);
+    if (!made && errno == EEXIST) {
+        const char *shown = dictionary ? jbc_concat("DICT ", name) : name;
+        create_report(out, jbc_concat(dictionary ? "[ 413 ] File name " : "[ 409 ] File name ",
+                                      jbc_concat(shown, " already exists")),
+                      jbc_concat(dictionary ? "413\375" : "409\375",
+                                 jbc_concat(shown, dictionary ? "\375JEDI_FILEOP_FILE_EXISTS_MD"
+                                                              : "\375JEDI_FILEOP_FILE_EXISTS_DATA")));
+        return 1;
+    }
+    if (!made) {
+        fprintf(stderr, "CREATE-FILE: cannot create %s: %s\n", path, strerror(errno));
+        return 1;
+    }
+    const char *type = o->jr ? "JR" : "J4";
+    create_report(out, jbc_concat(jbc_concat("[ 417 ] File ", path),
+                                  jbc_concat(" created , type = ", type)),
+                  jbc_concat(jbc_concat("417\375", path),
+                             jbc_concat(jbc_concat("\375", type), "\375\375JEDI_FILEOP_CREATE_OK")));
+    struct hashed_file *d = dictionary ? hashed_open(path) : NULL;
+    if (d) {
+        hashed_write(d, base, "Q");
+        hashed_close(d);
+    }
+    return 0;
+}
+
+/* Run a CREATE-FILE command. Returns its exit status, or -1 when the
+   command is another one. out[0] gets what it prints and out[1] the
+   RETURNING value. */
+static int hashed_create_file(const char *command, struct hashed_bytes out[2])
+{
+    char *text = hashed_memory(strlen(command) + 1), *words[64];
+    strcpy(text, command);
+    int count = 0;
+    for (char *word = strtok(text, " \t"); word && count < 64; word = strtok(NULL, " \t"))
+        words[count++] = word;
+    if (!count || (strcmp(words[0], "CREATE-FILE") && strcmp(words[0], "create-file"))) {
+        free(text);
+        return -1;
+    }
+    struct create_options o = {0};
+    o.method = 5;
+    o.internal[0] = 3, o.internal[1] = 7, o.internal[2] = 19;
+    o.external[0] = 31;
+    o.externals = 1;
+    o.threshold = HASHED_PAGE / 2;
+    o.stamp = hashed_time();
+    const char *name = NULL, *sizes[2] = {NULL, NULL}, *failure = NULL;
+    int section = 0, given = 0, first = 1; /* section: 'D' for DICT, 'A' for DATA */
+    if (count > 1 && (!strcmp(words[1], "DICT") || !strcmp(words[1], "DATA"))) {
+        section = words[1][1] == 'I' ? 'D' : 'A';
+        first = 2;
+    }
+    for (int i = first; i < count && !failure; ++i) {
+        char *word = words[i], *value = strchr(word, '=');
+        uint32_t n[32] = {0};
+        if (!name) {
+            name = word;
+        } else if (!value) {
+            if (given == 2) failure = "FORMAT";
+            else sizes[given++] = word;
+        } else {
+            *value++ = '\0';
+            if (!strcmp(word, "TYPE")) {
+                if (!strcmp(value, "JR")) o.jr = 1;
+                else if (strcmp(value, "J4")) failure = "TYPE";
+            } else if (!strcmp(word, "HASHMETHOD")) {
+                if (create_numbers(value, n, 1) == 1) o.method = n[0];
+            } else if (!strcmp(word, "SECSIZE")) {
+                if (create_numbers(value, n, 1) == 1) o.threshold = n[0];
+            } else if (!strcmp(word, "DEALLOCATE")) {
+                o.deallocate = *value == 'D' ? 1 : *value == 'P' ? 3 : 0;
+            } else if (!strcmp(word, "INTMODS")) {
+                int mods = create_numbers(value, n, 3);
+                uint64_t slots = 0, width = 1;
+                for (int m = 0; m < mods; ++m) {
+                    /* TAFC: "Internal hash values must ascend." */
+                    if (!n[m] || n[m] > 0xffff || (m && n[m] <= n[m - 1])) mods = -1;
+                    else slots += width *= n[m];
+                }
+                /* The header's pointer table has 485 slots. */
+                if (mods < 1 || slots > 485) failure = "SIZE";
+                else for (int m = 0; m < 3; ++m) o.internal[m] = m < mods ? n[m] : 0;
+            } else if (!strcmp(word, "EXTMODS")) {
+                int mods = create_numbers(value, n, 32);
+                for (int m = 0; m < mods; ++m)
+                    if (!n[m] || n[m] > (HASHED_PAGE - JR_FRAME_HEADER) / 8) mods = -1;
+                if (mods < 1) failure = "SIZE";
+                else {
+                    memcpy(o.external, n, sizeof o.external);
+                    o.externals = mods;
+                }
+            }
+        }
+    }
+    int status = 0;
+    if (!name) {
+        create_report(out, "[ 200 ] No file name specified", "200\375JEDI_FILEOP_NO_FILE_NAME");
+        status = 1;
+    } else if (failure && !strcmp(failure, "FORMAT")) {
+        create_report(out, "** Error [ JEDI_FILEOP_FORMAT_ERROR ] **\n"
+                           "File operation command format error",
+                      "JEDI_FILEOP_FORMAT_ERR\375JEDI_FILEOP_FORMAT_ERR");
+        status = 1;
+    } else if (failure && !strcmp(failure, "TYPE")) {
+        create_report(out, "** Error [ JEDI_FILEOP_ILLEGAL_CMD ] **\n"
+                           "Illegal file operation command passed to jedi",
+                      "JEDI_FILEOP_ILLEGAL_CMD\375JEDI_FILEOP_ILLEGAL_CMD");
+        status = 1;
+    } else if (failure || (o.jr && !o.internal[0])) {
+        create_report(out, "[ 416 ] Illegal or missing modulo or separation",
+                      "416\375\375JEDI_FILEOP_MOD_SEP");
+        status = 22;
+    } else {
+        if (section != 'A') status = create_section(&o, name, 1, sizes[0], out);
+        if (!status && section != 'D')
+            status = create_section(&o, name, 0, sizes[section ? 0 : 1], out);
+    }
+    free(text);
+    return status;
+}
+#endif
 #else
 struct hashed_file;
 #endif
@@ -9990,6 +10279,29 @@ void jbc_execute(const char *command, jbc_variable *capture, jbc_variable *retur
         numeric_error(file, line, column, "field-mark-separated EXECUTE commands are unsupported");
     if (fflush(stdout) == EOF || fflush(stderr) == EOF)
         numeric_error(file, line, column, "cannot flush output before EXECUTE");
+#ifdef JBC_DISK_FILES
+    /* CREATE-FILE is jbcc's own: no jBASE is there to run it. */
+    struct hashed_bytes created[2] = {{0}, {0}};
+    int created_status = hashed_create_file(command, created);
+    if (created_status >= 0) {
+        if (!capture) {
+            fwrite(created[0].data, 1, created[0].length, stdout);
+            fflush(stdout);
+        } else {
+            /* Each LF a field mark, without the last one. */
+            for (size_t i = 0; i < created[0].length; ++i)
+                if (created[0].data[i] == '\n') created[0].data[i] = 254;
+            if (created[0].length) --created[0].length;
+        }
+        const char *printed = hashed_value(&created[0]), *codes = hashed_value(&created[1]);
+        if (capture) assign_value(capture, printed);
+        if (returning) assign_value(returning, codes);
+        if (return_list && return_list != &select_lists[0]) assign_value(return_list, "");
+        last_command_code = created_status;
+        count_userstat(&command_count);
+        return;
+    }
+#endif
     const char *passdata_path = passdata ? exchange_file(passdata, file, line, column) : NULL;
     const char *rtndata_path = rtndata ? exchange_file("", file, line, column) : NULL;
     const char *passlist_path =

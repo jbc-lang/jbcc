@@ -1,0 +1,69 @@
+CREATE-FILE A 1 3
+  C=[ 417 ] File A]D created , type = J4^[ 417 ] File A created , type = J4
+  R=417]A]D]J4]]JEDI_FILEOP_CREATE_OK^417]A]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE A 1 3
+  C=[ 413 ] File name DICT A already exists
+  R=413]DICT A]JEDI_FILEOP_FILE_EXISTS_MD
+CREATE-FILE DATA A 1
+  C=[ 409 ] File name A already exists
+  R=409]A]JEDI_FILEOP_FILE_EXISTS_DATA
+CREATE-FILE B
+  C=[ 416 ] Illegal or missing modulo or separation
+  R=416]]JEDI_FILEOP_MOD_SEP
+CREATE-FILE C 1 3 extra
+  C=** Error [ JEDI_FILEOP_FORMAT_ERROR ] **^File operation command format error
+  R=JEDI_FILEOP_FORMAT_ERR]JEDI_FILEOP_FORMAT_ERR
+CREATE-FILE D TYPE=XX
+  C=** Error [ JEDI_FILEOP_ILLEGAL_CMD ] **^Illegal file operation command passed to jedi
+  R=JEDI_FILEOP_ILLEGAL_CMD]JEDI_FILEOP_ILLEGAL_CMD
+CREATE-FILE
+  C=[ 200 ] No file name specified
+  R=200]JEDI_FILEOP_NO_FILE_NAME
+CREATE-FILE E 3
+  C=[ 417 ] File E]D created , type = J4^[ 416 ] Illegal or missing modulo or separation
+  R=417]E]D]J4]]JEDI_FILEOP_CREATE_OK^416]]JEDI_FILEOP_MOD_SEP
+CREATE-FILE F TYPE=JR INTMODS=5,3
+  C=[ 416 ] Illegal or missing modulo or separation
+  R=416]]JEDI_FILEOP_MOD_SEP
+CREATE-FILE G TYPE=JR INTMODS=3,5 SECSIZE=100
+  C=[ 417 ] File G]D created , type = JR^[ 417 ] File G created , type = JR
+  R=417]G]D]JR]]JEDI_FILEOP_CREATE_OK^417]G]JR]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DICT H 5
+  C=[ 417 ] File H]D created , type = J4
+  R=417]H]D]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DATA H 4,2,0
+  C=[ 417 ] File H created , type = J4
+  R=417]H]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DICT I TYPE=JR
+  C=[ 417 ] File I]D created , type = JR
+  R=417]I]D]JR]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE sub/J 1,1,1 2,2,4
+  C=[ 417 ] File sub/J]D created , type = J4^[ 417 ] File sub/J created , type = J4
+  R=417]sub/J]D]J4]]JEDI_FILEOP_CREATE_OK^417]sub/J]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE K TYPE=JR EXTMODS=7,11 DEALLOCATE=P HASHMETHOD=2
+  C=[ 417 ] File K]D created , type = JR^[ 417 ] File K created , type = JR
+  R=417]K]D]JR]]JEDI_FILEOP_CREATE_OK^417]K]JR]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE L 1 3 HASHMETHOD=3 FOO=1
+  C=[ 417 ] File L]D created , type = J4^[ 417 ] File L created , type = J4
+  R=417]L]D]J4]]JEDI_FILEOP_CREATE_OK^417]L]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE M 1 3,0
+  C=[ 417 ] File M]D created , type = J4^[ 416 ] Illegal or missing modulo or separation
+  R=417]M]D]J4]]JEDI_FILEOP_CREATE_OK^416]]JEDI_FILEOP_MOD_SEP
+CREATE-FILE N TYPE=JR 1 3
+  C=[ 417 ] File N]D created , type = JR^[ 417 ] File N created , type = JR
+  R=417]N]D]JR]]JEDI_FILEOP_CREATE_OK^417]N]JR]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DATA O 7
+  C=[ 417 ] File O created , type = J4
+  R=417]O]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE DICT O 1
+  C=[ 417 ] File O]D created , type = J4
+  R=417]O]D]J4]]JEDI_FILEOP_CREATE_OK
+create-file P 2 2
+  C=[ 417 ] File P]D created , type = J4^[ 417 ] File P created , type = J4
+  R=417]P]D]J4]]JEDI_FILEOP_CREATE_OK^417]P]J4]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE Q TYPE=JR INTMODS=5
+  C=[ 417 ] File Q]D created , type = JR^[ 417 ] File Q created , type = JR
+  R=417]Q]D]JR]]JEDI_FILEOP_CREATE_OK^417]Q]JR]]JEDI_FILEOP_CREATE_OK
+CREATE-FILE R TYPE=JR SECSIZE=8
+  C=[ 417 ] File R]D created , type = JR^[ 417 ] File R created , type = JR
+  R=417]R]D]JR]]JEDI_FILEOP_CREATE_OK^417]R]JR]]JEDI_FILEOP_CREATE_OK

@@ -8,8 +8,11 @@
   write them in TAFC PB201214's format, so jbcc and TAFC can use the same
   files, one at a time. A name is looked up in the working directory and
   in `JEDIFILEPATH`; `OPEN 'DICT', name` opens `name]D`. An `OPEN` of such
-  a file took ELSE before. README.md, "jBASE hashed files", lists what is
-  left out: file creation, locks between processes, encrypted files
+  a file took ELSE before.
+- `EXECUTE "CREATE-FILE ..."` makes J4 and JR files, with TAFC's output
+  and bytes. The runtime runs it; before, the shell found no such command.
+- J4-JR-REIMPLEMENTATION.md lists the design decisions and what is left
+  out: locks between processes, encrypted files, secondary indexes
   (`tests/test_hashed_files.py`, `just tafc-files`).
 
 ### Behaviour changes

@@ -221,7 +221,7 @@ The second concatenates 3 and prints `23`. Each output ends in a newline.
 only provisionally.
 
 [MISSING-BACKENDS.md](MISSING-BACKENDS.md) lists the features that parse and
-translate but need a service jbcc does not have, such as file creation,
+translate but need a service jbcc does not have, such as secondary indexes,
 XML, ciphers or a JVM, with how often T24 uses each.
 
 [RELEASING.md](RELEASING.md) lists the steps of a release, from the
@@ -2774,8 +2774,12 @@ describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
   or `--memory-dict` stays in memory and comes first.
 - Anything else takes ELSE, as a missing file does: a directory, a J3 or
   JP file, a JR file with a frame size other than 4096.
-- jbcc does not create files: `CREATE-FILE` is a jBASE command
-  (MISSING-BACKENDS.md). Make them with TAFC.
+- `EXECUTE "CREATE-FILE [DICT|DATA] name [size] [size] [TYPE=J4|JR]"`
+  makes a file, with TAFC's output, RETURNING values and bytes. A size is
+  `modulo[,separation[,secondary]]`: the first is the dictionary's and the
+  second the data section's, and a J4 file needs them. `HASHMETHOD` and,
+  for JR, `INTMODS`, `EXTMODS`, `SECSIZE` and `DEALLOCATE` are taken. The
+  runtime runs the command itself, also through PERFORM and CHAIN.
 - Every statement reads its group from the file and writes it back, so
   nothing is held between statements. Locks are kept inside the process
   only: READU and FILELOCK do not stop another process, jbcc or TAFC.
@@ -2793,13 +2797,16 @@ describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
 - Not implemented: encrypted files, secondary indexes, the JR
   secure-update log and JR preallocation (`MINSPLIT`). Unit tests
   (`.tut`) and the playground keep to in-memory files.
+- [J4-JR-REIMPLEMENTATION.md](J4-JR-REIMPLEMENTATION.md) records the
+  design decisions and every known difference from TAFC.
 
 `tests/test_hashed_files.py` replays 59 scenarios: jbcc must print the
 listing TAFC printed and leave the same bytes as the jfiles models, which
 are TAFC's bytes. `just tafc-files` runs the same scenarios against TAFC
 itself in Docker: TAFC and jbcc apply the operations each alone and in
-turn on one file, and the files must come out the same bytes
-(`tools/tafc_files/crosscheck.py`; all 59 the same on 2026-12-03).
+turn on one file, and the files must come out the same bytes; then both
+run the CREATE-FILE commands of `tests/hashed/create.commands`
+(`tools/tafc_files/crosscheck.py`; 0 of 60 failed on 2026-12-03).
 
 ## In-memory file tests
 

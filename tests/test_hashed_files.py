@@ -9,6 +9,7 @@ jfiles models leave, which are TAFC's bytes for every scenario
 itself.
 """
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -46,7 +47,7 @@ def programs(tmp_path_factory, precompiled_runtime):
     work = tmp_path_factory.mktemp('hashed')
     return {
         name: build(HASHED / (name + '.b'), work / name, precompiled_runtime)
-        for name in ('ops', 'statements', 'failures')
+        for name in ('ops', 'statements', 'failures', 'create')
     }
 
 
@@ -196,3 +197,51 @@ def test_other_files_are_not_opened(programs, tmp_path):
             cwd=tmp_path,
         )
         assert (run.returncode, run.stdout) == (0, 'no file\n')
+
+
+def test_create_file_matches_tafc(programs, tmp_path):
+    """The output and the files of TAFC PB201214 for the same commands
+    (observed reference run: `just tafc-files --record`)."""
+    run = subprocess.run(
+        [programs['create'], HASHED / 'create.commands'],
+        capture_output=True,
+        env=ENV,
+        cwd=tmp_path,
+    )
+    assert (run.returncode, run.stderr) == (0, b'')
+    assert run.stdout == (HASHED / 'create.tafc.stdout').read_bytes()
+    made = [
+        '%s %d %s'
+        % (
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+            path.stat().st_size,
+            path.relative_to(tmp_path),
+        )
+        for path in tmp_path.rglob('*')
+        if path.is_file()
+    ]
+    expected = (HASHED / 'create.tafc.files').read_text().splitlines()
+    assert sorted(made) == sorted(expected)
+
+
+@pytest.mark.parametrize('type', ['J4', 'JR'])
+def test_created_file_takes_records(compiler, type):
+    source = compiler.work / 'made.b'
+    source.write_text(
+        f"""    EXECUTE "CREATE-FILE STOCK 1 3 TYPE={type}"
+    OPEN "STOCK" TO F ELSE CRT "no file" ; STOP
+    OPEN "DICT", "STOCK" TO D ELSE CRT "no dictionary" ; STOP
+    WRITE "nuts" TO F, "7"
+    READ R FROM F, "7" ELSE R = "?"
+    CRT R
+    SELECT D
+    READNEXT K THEN CRT "dictionary holds ":K ELSE CRT "empty dictionary"
+"""
+    )
+    run = compiler.run_native(source, cwd=compiler.work, env=ENV)
+    assert (run.returncode, run.stderr) == (0, b'')
+    assert run.stdout.decode() == (
+        f'[ 417 ] File STOCK]D created , type = {type}\n'
+        f'[ 417 ] File STOCK created , type = {type}\n'
+        'nuts\nempty dictionary\n'
+    )

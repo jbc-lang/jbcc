@@ -28,14 +28,14 @@ match, so comments count too):
 
 ## Database files
 
-jbcc reads and writes J4 and JR files that exist (README.md, "jBASE hashed
-files"). It also keeps records in in-memory files, named at translation
+jbcc reads, writes and creates J4 and JR files (README.md, "jBASE hashed
+files"; J4-JR-REIMPLEMENTATION.md lists the differences from TAFC). It also keeps records in in-memory files, named at translation
 time with `--memory-file` and `--memory-dict`, which start empty in every
 run.
 
 | Feature | What is missing | Message |
 |---|---|---|
-| `CREATE-FILE`, `DELETE-FILE` | Making and removing hashed files | jBASE commands: `EXECUTE` finds no such program |
+| `DELETE-FILE`, `CLEAR-FILE` | Removing and emptying hashed files by command | jBASE commands: `EXECUTE` finds no such program |
 | J3, JP and UD (directory) files | Drivers for these types | `OPEN` takes ELSE |
 | Locks between processes | Record and file locks that other processes see | none: locks hold inside the process only |
 | Encrypted files, the JR secure-update log | | not detected |
@@ -48,7 +48,7 @@ run.
 ## jBASE commands
 
 `EXECUTE`, `PERFORM` and `CHAIN` run a command with `/bin/sh -c`. jBASE
-shell and jQL commands, such as `CREATE-FILE`, `SELECT`, `COUNT`, `LIST`,
+shell and jQL commands, such as `DELETE-FILE`, `SELECT`, `COUNT`, `LIST`,
 `SORT` and `SH`, are not available unless a program of that name is on
 `PATH`. TAFC PB201214 runs commands without a shell (LANGUAGE-GAPS.md).
 

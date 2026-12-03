@@ -3705,7 +3705,7 @@ class Compiler:
         opening = self.current
         self.host_only(opening)
         self.advance()
-        self.uses_execute = True
+        self.uses_execute = self.uses_hashed_files = True
         clauses = (
             'CAPTURING',
             'RETURNING',
@@ -6384,7 +6384,7 @@ class Compiler:
         elif self.statement_word('CHAIN') or self.statement_word('ENTER'):
             opening = self.current
             self.host_only(opening)
-            self.uses_execute = True
+            self.uses_execute = self.uses_hashed_files = True
             self.advance()
             if opening.word == 'ENTER' and self.word == '@':
                 # ENTER @name: the program name is in the variable name.

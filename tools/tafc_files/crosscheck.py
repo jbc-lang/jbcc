@@ -3,12 +3,14 @@
 For every scenario in tests/hashed, TAFC and jbcc apply the same operations
 to files that TAFC's CREATE-FILE made: each alone, and in turn on one file.
 The files must come out the same bytes, and each runtime must list the
-other's file as the scenario's recorded listing (container.sh).
+other's file as the scenario's recorded listing. Then both run the
+CREATE-FILE commands of tests/hashed/create.commands, which must print the
+same and make the same files (container.sh).
 
 Runs on Linux with Docker and the tafc-106034 image, so on hpz
 (../cloud-audit/hpz/jbcc.md): the jbcc program is linked statically and
 runs inside the TAFC container.
-Usage: crosscheck.py [--chunks N] [NAME ...]
+Usage: crosscheck.py [--chunks N] [--record] [NAME ...]
 """
 
 import argparse
@@ -33,6 +35,11 @@ def main():
         default=6,
         help='processes that apply a scenario, in turn (default 6)',
     )
+    parser.add_argument(
+        '--record',
+        action='store_true',
+        help="save TAFC's CREATE-FILE output and file list in tests/hashed",
+    )
     parser.add_argument('names', nargs='*', help='scenarios, all by default')
     args = parser.parse_args()
     if sys.platform != 'linux':
@@ -40,14 +47,22 @@ def main():
     with tempfile.TemporaryDirectory(prefix='jbcc-tafc-files-') as directory:
         work = Path(directory)
         os.chmod(work, 0o755)
-        subprocess.run(
-            [ROOT / 'jbcc', '--exe', '-o', work / 'jbcc-ops', HASHED / 'ops.b'],
-            env=dict(os.environ, CC_FLAGS='-static'),
-            check=True,
-        )
+        for program in ('ops', 'create'):
+            subprocess.run(
+                [
+                    ROOT / 'jbcc',
+                    '--exe',
+                    '-o',
+                    work / ('jbcc-' + program),
+                    HASHED / (program + '.b'),
+                ],
+                env=dict(os.environ, CC_FLAGS='-static'),
+                check=True,
+            )
+            shutil.copy(HASHED / (program + '.b'), work)
+        shutil.copy(HASHED / 'create.commands', work)
         for name in ('container.sh', 'faketime.c'):
             shutil.copy(HERE / name, work / name)
-        shutil.copy(HASHED / 'ops.b', work / 'ops.b')
         (work / 'out').mkdir()
         os.chmod(work / 'out', 0o777)
         count = 0
@@ -67,8 +82,6 @@ def main():
                 for number in range(0, max(len(lines), 1), size):
                     part = chunks / ('%06d.ops' % number)
                     part.write_text(''.join(lines[number : number + size]))
-        if not count:
-            sys.exit('no such scenario')
         run = subprocess.run(
             [
                 'docker',
@@ -80,7 +93,11 @@ def main():
                 '/jf/container.sh',
             ]
         )
-        if run.returncode and any((work / 'out').iterdir()):
+        if args.record:
+            for name in ('create.tafc.stdout', 'create.tafc.files'):
+                shutil.copy(work / 'out' / name, HASHED / name)
+                (work / 'out' / name).unlink()
+        if run.returncode and len(list((work / 'out').iterdir())) > 2:
             kept = Path(tempfile.mkdtemp(prefix='jbcc-tafc-files-failed-'))
             shutil.copytree(work / 'out', kept, dirs_exist_ok=True)
             print('The files that differ are in %s' % kept, file=sys.stderr)

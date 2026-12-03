@@ -12,7 +12,7 @@ set -uo pipefail
 build=$(mktemp -d)
 cd "$build" || exit 2
 /usr/bin/cc -shared -fPIC -o faketime.so /jf/faketime.c || exit 2
-cp /jf/ops.b .
+cp /jf/ops.b /jf/create.b .
 jbccom ops.b </dev/null >&2
 jcompile -o ops ops.c </dev/null >build.log 2>&1 || { cat build.log >&2; exit 2; }
 : >none.ops
@@ -72,6 +72,28 @@ for type in J4 JR; do
         cd "$build" || exit 2
     done
 done
+
+# CREATE-FILE: TAFC and jbcc run the same commands in two folders, which
+# must then hold the same files, after the same output.
+jbccom create.b </dev/null >&2
+jcompile -o create create.c </dev/null >build.log 2>&1 || { cat build.log >&2; exit 2; }
+mkdir created-tafc created-jbcc
+(cd created-tafc && LD_PRELOAD=$build/faketime.so "$build/create" /jf/create.commands >../create.tafc.stdout 2>/dev/null)
+(cd created-jbcc && JBCC_FILE_TIME=1800000000 /jf/jbcc-create /jf/create.commands >../create.jbcc.stdout)
+(cd created-tafc && find . -type f | sort | while read -r file; do
+    echo "$(sha256sum <"$file" | cut -d' ' -f1) $(stat -c %s "$file") ${file#./}"
+done) >create.tafc.files
+cp create.tafc.stdout create.tafc.files /jf/out/
+total=$((total + 1))
+if cmp -s create.tafc.stdout create.jbcc.stdout && diff -r created-tafc created-jbcc >create.diff; then
+    echo "ok   CREATE-FILE ($(wc -l <create.tafc.files) files)"
+else
+    failed=$((failed + 1))
+    echo "FAIL CREATE-FILE"
+    diff create.tafc.stdout create.jbcc.stdout | head -20
+    head -20 create.diff
+    cp -r created-tafc created-jbcc /jf/out/
+fi
 chmod -R a+rwX /jf/out 2>/dev/null
 echo "$failed of $total failed"
 [[ $failed == 0 ]]
