@@ -59,8 +59,10 @@ DYNTOXML, XMLTODYN and XMLTOXML.
       with a recorded probe; the unknown codes are counted, none added.
 - [x] 3. FMT: the mask characters (below). The elements T24 uses are
       fixed; the ones it does not use are listed and not added.
-- [ ] 4. `@(-n)` cursor codes (`ATFUNC`) and the `@` variables
-      (`ASSIGNSYS`).
+- [x] 4. The `@` variables (below). jbcc agrees on every name it has;
+      eight names TAFC knows are not in jbcc and no release uses them.
+      The `@(-n)` cursor codes were probed earlier
+      (`tests/tafc/at-minus-codes.b`).
 - [ ] 5. The runtime error messages: the ids in the data section against
       the ones jbcc's diagnostics name.
 - [ ] 6. Statement options read as flags or small integers: LOCATE's
@@ -403,3 +405,75 @@ Literal masks in `FMT`, `FMTS` and after a value (`X 'mask'`), about
 - Whether to add any of the above is Alexander's call; none is used.
 - `RunConv_Format` (960 lines) was not read: the probes covered what the
   compiler accepts, not every path of the formatter.
+
+## 4. The `@` variables
+
+`JLibEATFUNC_BI` in `libTAFCfrmwrk` is not the cursor function: it
+returns the `@` variable whose number the compiler passes. It jumps
+through a table of 102 entries (`jumptable.py LIB 10fdfc 0x66 0`). The
+names are not in the runtime. They are in the compiler, `jbccom`, in one
+table with the reserved words, which `tools/tafc_deep_dive/wordtable.py`
+prints (`wordtable.py jbccom PARASENTENCE`; the binary is
+`/opt/PB201214/bin/jbccom` in the image). A name with a dot is stored
+with `_`, and the compiler rejects the `_` spelling in source.
+
+| Number | Names | In the runtime |
+| --- | --- | --- |
+| negative | `AM` `FM` (-1), `FALSE` (-2), `SM` `SVM` (-3), `TM` (-4), `TRUE` (-5), `VM` (-6), `IM` `RM` (-7), `TAB` (-8), `ESC` (-9), `CR` (-10), `LF` (-11), `FF` (-12) | none: the compiler writes the constant |
+| 0, 1, 2 | `DAY`, `MONTH`, `YEAR` | local time |
+| 5 | `SYS.BELL` | |
+| 6 | `UDTNO`, `USERNO`, `USER.NO` | port number |
+| 7 | `WHO` | |
+| 8 | `ACCOUNT`, `LOGNAME` | |
+| 9 | `SYSTEM.RETURN.CODE` | |
+| 10 | `USER.RETURN.CODE` | kept in common |
+| 11 | `LEVEL` | |
+| 12 | `COMMAND`, `PARASENTENCE` | |
+| 13 | `PATH` | working directory |
+| 14 | `APPLICATION.ID` | kept in common |
+| 15 | `TTY`, `USER.TYPE` | |
+| 16 | `SELECTED` | |
+| 17 | `LPTRHIGH` | |
+| 18, 19, 20 | `ID`, `RECORD`, `FILENAME` | kept in common |
+| 21 | `TERM.TYPE` | |
+| 22 | `UID` | |
+| 23 | `DATA` | |
+| 24 | `EOF` | |
+| 27, 28, 29 | `LOCALE`, `CODEPAGE`, `TIMEZONE` | |
+| 30 | `CALLSTACK` | |
+| 31 | `PID` | |
+| 32, 33, 34 | `USER.ROOT`, `USER.THREAD`, `USERSTATS` | |
+
+`DATE`, `TIME` and `SENTENCE` are reserved words, so they are not in the
+`@` part of the table; the runtime's cases 100 and 101 build a date and
+a time and are probably theirs. Numbers 25 and 26 have a case (a value
+kept in common) but no name: `HEADER_BREAK` and `FOOTER_BREAK` are
+strings in `jbccom`, and it rejects `@HEADER.BREAK` and `@FOOTER.BREAK`.
+Numbers 3, 4 and 35 to 99 give `''`.
+
+### jbcc against it
+
+Scratch probes of every name, run in TAFC and jbcc on hpz: all the names
+jbcc has give what TAFC gives (the constants byte for byte, the rest as
+far as a container without a terminal shows). `@PARASENTENCE` equals
+`@COMMAND`, `@LOGNAME` equals `@ACCOUNT` and `@UDTNO` equals `@USERNO`
+in both. Nothing was changed.
+
+### Not added: TAFC knows them, T24 does not use them
+
+jbcc rejects these eight names ("unsupported system variable"). No
+release from R07 to R19 uses any of them.
+
+| Name | TAFC |
+| --- | --- |
+| `@CR`, `@LF`, `@TAB`, `@ESC`, `@FF` | `CHAR(13)`, `CHAR(10)`, `CHAR(9)`, `CHAR(27)`, `CHAR(12)` |
+| `@USER.RETURN.CODE` | `0` at start; can be assigned and read back |
+| `@APPLICATION.ID` | `''` at start; can be assigned and read back |
+| `@USER.TYPE` | `''` in the container; shares its number with `@TTY` |
+
+### Open
+
+- Whether to add the eight names is Alexander's call.
+- `@USER.TYPE` against `@TTY` on a real terminal was not probed.
+- Which statement sets `@USER.RETURN.CODE` besides an assignment was not
+  looked for.
