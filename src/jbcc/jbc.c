@@ -2919,8 +2919,13 @@ static int locate_compare_right(const char *item, const char *needle)
 int jbc_locate(const char *needle, const char *source, int mark, const char *start,
                const char *order, jbc_variable *position, const char *file, int line, int column)
 {
-    if (*order && (strlen(order) != 2 || !strchr("AD", order[0]) || !strchr("LRN", order[1])))
-        numeric_error(file, line, column, "unsupported LOCATE order");
+    /* TAFC PB201214 reads two characters of the order: A or D, in upper
+       case, orders the list, and R or N after it compares right-justified;
+       anything else there compares left-justified ('A' and 'AS' are 'AL').
+       An order that starts otherwise is no order
+       (tests/tafc/locate-order-codes.b). */
+    (void)file, (void)line, (void)column;
+    if (*order != 'A' && *order != 'D') order = "";
     /* TAFC PB201214 searches from 1 when the start is '', 0 or below
        (tests/tafc/locate-starts.b). */
     /* TAFC PB201214 holds the start in 32 bits: 99999999999 is 1215752191
@@ -9998,6 +10003,11 @@ struct sequential_file {
     enum sequential_buffering buffering;
     enum sequential_access access;
     unsigned depth;
+    /* IOCTL commands 62 and 60: the most bytes READSEQ takes at once, and
+       whether lines have no end mark (JBC.h: SEQ_CHANGE_RECORDSIZE and
+       SEQ_NO_DELIMITER). */
+    size_t record_size;
+    int no_delimiter;
 };
 static struct sequential_file *sequential_files;
 unsigned seq_depth;
@@ -10160,6 +10170,8 @@ int jbc_openseq(const char *path, const char *name, int existing, int append,
     file->access = access;
     file->stream = stream;
     file->buffering = SEQ_PRISTINE;
+    file->record_size = 1024;
+    file->no_delimiter = 0;
     file->next = sequential_files;
     sequential_files = file;
     sequential_opened = 1;
@@ -10389,13 +10401,19 @@ int jbc_readseq(const char *token, jbc_variable *out)
         return file_result(24576);
     }
     FILE *in = sequential_stream(file);
-    char record[1024];
-    size_t length = 0;
-    int ch, cut = 0;
+    /* READSEQ takes up to the record size, 1024 bytes unless IOCTL command
+       62 changed it, and stops after a line end before that; what is left
+       of a longer line is the next read. Without delimiters (command 60)
+       a line end is data. TAFC PB201214, tests/tafc/sequential-record-size.b. */
+    char *record = allocate(file->record_size);
+    size_t length = 0, taken = 0;
+    int ch = 0, cut = 0;
     /* The line ends at byte 0, as TAFC PB201214 reads it (tests/tafc/nul-io.b). */
-    while ((ch = fgetc(in)) != EOF && ch != '\n') {
-        if (ch == 0) cut = 1;
-        if (!cut && length < sizeof record) record[length++] = (char)ch;
+    while (taken < file->record_size && (ch = fgetc(in)) != EOF) {
+        if (ch == '\n' && !file->no_delimiter) break;
+        ++taken;
+        if (ch == 0 && !file->no_delimiter) cut = 1;
+        if (!cut) record[length++] = (char)ch;
     }
     if (ferror(in)) {
         assign_value(out, "");
@@ -10403,11 +10421,9 @@ int jbc_readseq(const char *token, jbc_variable *out)
     }
     /* At the end the variable keeps its value, SETTING is 32768 and
        STATUS() 1 (TAFC PB201214, tests/tafc/sequential-status.b). */
-    if (ch == EOF && !length) return file_result(128), seq_failed(128, 32768, 1);
-    char *value = allocate(length);
-    memcpy(value, record, length);
-    value[length] = '\0';
-    assign_value(out, value);
+    if (ch == EOF && !taken) return file_result(128), seq_failed(128, 32768, 1);
+    finish_bytes(record, length);
+    assign_value(out, record);
     return file_result(0);
 }
 
@@ -10741,6 +10757,8 @@ static int write_sequential(const char *token, const char *value, int append, in
     FILE *out = sequential_stream(file);
     /* Positioning synchronizes stdio after a buffered read. */
     size_t length = jbc_size(value);
+    /* After IOCTL command 60 a line gets no end mark. */
+    if (file->no_delimiter) newline = 0;
     if (fseeko(out, 0, append ? SEEK_END : SEEK_CUR) ||
         fwrite(value, 1, length, out) != length || (newline && fputc('\n', out) == EOF) ||
         fflush(out))
@@ -10794,7 +10812,7 @@ int jbc_closeseq(jbc_variable *slot)
 #endif
 
 /* STATUS attributes use their one-based jBC positions. */
-enum { STATUS_ATTRIBUTES = 24 };
+enum { STATUS_ATTRIBUTES = 31 };
 
 #ifdef JBC_SEQUENTIAL
 static int status_timestamp(jbc_variable *attrs, time_t stamp)
@@ -10847,21 +10865,18 @@ static int sequential_status(const char *handle, jbc_variable *attrs)
     attrs[20].value = sequential_path(file->token);
     if (!attrs[20].value) return file_error(errno);
     attrs[21].value = "SEQ";
+    /* No modulo or separation: 0, as TAFC PB201214 gives a sequential file. */
+    attrs[22].value = attrs[23].value = "0";
     return 0;
 }
 #endif
 
-int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting,
-                    const char *source, int line, int column)
+/* The STATUS statement's fields of an open file, for it and for FILEINFO.
+   Fields 24 to 26, 28 and 29 are 0, 27 is the path of field 20, 30 the
+   user and 31 empty, as TAFC PB201214 gives them (tests/tafc/
+   status-fields.b). */
+static int status_fields(const char *handle, jbc_variable *attrs)
 {
-#ifndef JBC_UTF
-    /* In a unit test, STATUS of a file the target never opened (its OPF
-       stubbed) takes ELSE, as other reads of one do. */
-    if (!*handle)
-        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
-                           line, column);
-#endif
-    jbc_variable attrs[STATUS_ATTRIBUTES + 1] = {{0}};
     for (int i = 1; i <= STATUS_ATTRIBUTES; ++i) attrs[i].value = "";
     struct memory_file *file = file_for(handle);
     int status = 128;
@@ -10876,10 +10891,32 @@ int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting
 #ifdef JBC_SEQUENTIAL
     else status = sequential_status(handle, attrs);
 #endif
+    if (status) return status;
+    attrs[24].value = attrs[25].value = attrs[26].value = "0";
+    attrs[27].value = attrs[20].value;
+    attrs[28].value = attrs[29].value = "0";
+#ifdef JBC_SESSION
+    attrs[30].value = jbc_login_name();
+#endif
+    return 0;
+}
+
+int jbc_file_status(const char *handle, jbc_variable *out, jbc_variable *setting,
+                    const char *source, int line, int column)
+{
+#ifndef JBC_UTF
+    /* In a unit test, STATUS of a file the target never opened (its OPF
+       stubbed) takes ELSE, as other reads of one do. */
+    if (!*handle)
+        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
+                           line, column);
+#endif
+    jbc_variable attrs[STATUS_ATTRIBUTES + 1] = {{0}};
+    int status = status_fields(handle, attrs);
 #ifndef JBC_UTF
     /* A handle that holds neither kind of open file, a pending one among
        them, stops (TAFC PB201214, tests/tafc/runtime-errors*.b). */
-    if (!file && status == 128)
+    if (status == 128)
         tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
                            line, column);
 #endif
@@ -12655,12 +12692,19 @@ static int open_file_info(const char *handle, const char **path)
 const char *jbc_fileinfo(const char *handle, const char *key, const char *source, int line, int column)
 {
     if (!jbc_compare(key, "0", -1)) return open_file_info(handle, NULL) ? "0" : "1";
-    if (jbc_compare(key, "2", -1))
-        numeric_error(source, line, column, "FILEINFO supports keys 0 and 2");
-    const char *path = "";
-    if (open_file_info(handle, &path) == 32768)
-        numeric_error(source, line, column, "cannot resolve FILEINFO path");
-    return path;
+    /* Any other key gives the STATUS statement's fields, without the empty
+       last one, as in TAFC PB201214 (tests/tafc/status-fields.b). */
+    jbc_variable attrs[STATUS_ATTRIBUTES + 1] = {{0}};
+    if (status_fields(handle, attrs)) {
+#ifndef JBC_UTF
+        /* A variable that holds no file stops, as the STATUS statement does. */
+        tafc_runtime_error("NOT_FILE_VAR", "Variable is not an opened file descriptor", NULL, source,
+                           line, column);
+#endif
+        return "";
+    }
+    const int bounds[] = {STATUS_ATTRIBUTES - 1};
+    return matbuild(attrs, 1, bounds, NULL, NULL, "\376", "FILEINFO", 0, source, line, column);
 }
 
 const char *jbc_ioctl(const char *handle, const char *command, jbc_variable *output,
@@ -12668,6 +12712,25 @@ const char *jbc_ioctl(const char *handle, const char *command, jbc_variable *out
 {
     (void)source, (void)line, (void)column;
     const char *path;
+#ifdef JBC_SEQUENTIAL
+    /* On an open sequential file, command 60 drops the line end mark and
+       62 sets the bytes READSEQ takes at once; a size that is not a
+       positive number changes nothing. Both give 1 (TAFC PB201214,
+       tests/tafc/sequential-record-size.b). */
+    int no_delimiter = !jbc_compare(command, "60", -1);
+    if (no_delimiter || !jbc_compare(command, "62", -1)) {
+        struct sequential_file *sequential = *sequential_slot(handle);
+        if (sequential && sequential->stream) {
+            if (no_delimiter) {
+                sequential->no_delimiter = 1;
+            } else {
+                int64_t size = index_value(output->value ? output->value : "");
+                if (size > 0) sequential->record_size = (size_t)size;
+            }
+            return "1";
+        }
+    }
+#endif
     if (jbc_compare(command, "100", -1)) {
         /* A command jbcc has no backend for gives 0, as TAFC PB201214 gives
            it for one it does not know; a variable that holds no file reads

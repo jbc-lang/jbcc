@@ -1,0 +1,4 @@
+then
+fields 31 20=27 1 27 names the file 1
+24-26 [0|0|0] 28-31 [0|0|1|]
+fileinfo 1 fields 30 27=status 1

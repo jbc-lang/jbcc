@@ -116,25 +116,6 @@ def test_invalid_precision(compiler, fixture_name):
     )
 
 
-@pytest.mark.parametrize(
-    'fixture_name, message_fixture',
-    [
-        pytest.param('main_1.b', 'locate-diagnostics.stderr', id='main-1'),
-    ],
-)
-def test_locate_diagnostics(compiler, fixture_name, message_fixture):
-    message = expected_text(message_fixture)
-    main = ROOT / 'tests/programs/locate-diagnostics' / fixture_name
-    run = compiler.run_native(main)
-    assert run.returncode != 0
-    assert (
-        expected_text(
-            'locate-diagnostics_4.stderr', main=main, message=message
-        ).encode()
-        in run.stderr
-    )
-
-
 def test_locate_starts_from_one(compiler):
     # TAFC searches from 1 when the start is 0, and truncates 1.5
     # (tests/tafc/locate-starts.b).

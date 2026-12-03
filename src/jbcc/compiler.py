@@ -2461,6 +2461,8 @@ class Compiler:
             if self.word != ')':
                 while True:
                     index = len(args)
+                    if word == 'FILEINFO':
+                        self.uses_session = True  # field 30 is the user
                     if (
                         word == 'FILEINFO'
                         and index == 0
@@ -4440,6 +4442,7 @@ class Compiler:
         handle = self.expression()
         setting = self.file_setting()
         self.assigned.add(target.word)
+        self.uses_session = True  # field 30 is the user
         call = f'jbc_file_status({handle}, &{slot}, {setting}, {self.location(opening)})'
         self.conditional_arms(opening, call)
 

@@ -173,8 +173,32 @@ Found by running the programs of `tests/io`, `tests/programs` and
   ON ERROR clause when it has one; jbcc stopped with "CLOSE requires an
   open record file" (`tests/tafc/close-not-file.b`).
 
+- LOCATE takes any order as TAFC PB201214 does: `A` or `D` orders the
+  list, `R` or `N` after it compares right-justified or numerically and
+  anything else by bytes, so `BY 'A'` and `BY 'AS'`, which T24 uses, mean
+  `AL`; an order that starts otherwise is none. jbcc stopped with
+  "unsupported LOCATE order" (`tests/tafc/locate-order-codes-prime.b`).
+- `FILEINFO(F, key)` with a key other than 0 returns the STATUS
+  statement's fields, as in TAFC, and stops with NOT_FILE_VAR for a
+  variable that holds no file. Key 2 returned a path and other keys
+  stopped; `FILEINFO(F, 2)<20>` is the path now
+  (`tests/tafc/status-fields.b`, `fileinfo-not-file.b`).
+- The STATUS statement returns 31 attributes: 24 to 26, 28 and 29 are 0,
+  27 repeats the path of attribute 20 (it was empty), 30 is the user's
+  name, and a sequential file has 0 in 22 and 23.
+- READSEQ takes at most 1,024 bytes and leaves the rest of a longer line
+  for the next read, as TAFC does; jbcc dropped the rest of the line
+  (`tests/tafc/sequential-record-size.b`).
+
 ### Added
 
+- IOCTL commands 60 (`JIOCTL_COMMAND_SEQ_NO_DELIMITER`) and 62
+  (`JIOCTL_COMMAND_SEQ_CHANGE_RECORDSIZE`) on a sequential file, which T24
+  uses to read and write files without line ends: after 60, WRITESEQ adds
+  no newline and READSEQ reads the record size whatever the bytes are; 62
+  sets that size (`tests/tafc/sequential-no-delimiter.b`,
+  `sequential-record-size.b`).
+- The built-in `JBC.h` names IOCTL commands 60, 61, 63 and 74.
 - `--tafc-strict` also refuses `THEN` or `ELSE` after an IN without FOR,
   and an `IN ... FOR` with neither, and no longer refuses an `ELSE` on a
   WRITE's line that belongs to the IF around it.

@@ -69,7 +69,7 @@ DYNTOXML, XMLTODYN and XMLTOXML.
 - [x] 6. Statement options read as flags or small integers (below):
       LOCATE's order codes, the STATUS statement and FILEINFO, IOCTL
       commands and the bit functions. Five gaps that T24 code meets are
-      open for a decision; nothing was changed.
+      closed.
 - [x] 7. Limits (below): PRECISION, FOR steps, CALL and GOSUB depth,
       CHAR, STR, SPACE, DTX, XTD and RND at their edges. One difference,
       FOR with a step below 1 under prime, is open for a decision.
@@ -626,17 +626,32 @@ result is noise: `BITAND(9223372036854775807, 9223372036854775807)` is
 2048 in TAFC. BITSET, BITRESET, BITCHECK, BITCHANGE and BITLOAD were
 covered before (`tests/tafc/snippet-sweep-functions.b`).
 
-### Open: gaps that T24 code meets, for a decision
+### Changed (2026-12-03)
 
-1. LOCATE orders: take any order as TAFC does (`A` and `AS` are used).
-2. `FILEINFO(F, key)` for keys other than 0: return the STATUS fields.
-   This also changes key 2 from the path jbcc gives now.
-3. STATUS: field 27 as the path; 0 in fields 22 to 26 where TAFC has 0;
-   fields 28 to 31. Fields 1 to 4 are 0 in TAFC where jbcc follows the
-   guide.
-4. IOCTL commands 60 and 62 on sequential files, which T24 uses to read
-   and write files without line ends.
-5. The names for commands 60, 61, 63 and 74 in the built-in `JBC.h`.
+Alexander chose TAFC's behaviour for all five:
+
+1. LOCATE takes any order as TAFC reads it
+   (`tests/tafc/locate-order-codes-prime.b`, `-jbase.b`).
+2. `FILEINFO(F, key)` for a key other than 0 returns the STATUS fields,
+   and stops with NOT_FILE_VAR for a variable that holds no file
+   (`status-fields.b`, `fileinfo-not-file.b`). Key 2 no longer returns
+   a path.
+3. STATUS returns 31 fields: 0 in 24 to 26, 28 and 29, the path of field
+   20 in 27, the user in 30; a sequential file has 0 in 22 and 23
+   (`status-fields.b`, `status-fields-record.b`). Fields 1 to 4 and 20 of
+   a sequential file stay as the guide has them, and a memory file's 21
+   to 23 are its own.
+4. IOCTL commands 60 and 62 on a sequential file
+   (`sequential-no-delimiter.b`, `sequential-record-size.b`). Probing
+   them showed that READSEQ takes at most the record size, 1,024 bytes,
+   and gives the rest of a longer line at the next read; jbcc dropped
+   the rest, which the README marked provisional. That is fixed with it.
+5. The built-in `JBC.h` names commands 60, 61, 63 and 74.
+
+Seen and left: after `READBLK X FROM F, 3` a READSEQ without delimiters
+returned 3 bytes in TAFC where the record size was 4, as if READBLK set
+the size. IOCTL of a closed sequential handle traps in TAFC with
+INV_TAPE_CHANNEL; jbcc warns with TAPE_NOATT and gives 0.
 
 ### Not probed
 

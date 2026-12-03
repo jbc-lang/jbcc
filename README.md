@@ -2751,8 +2751,15 @@ That case is provisional pending a reference run. [WEOFSEQ](https://jbc-lang.org
 `READSEQ` consumes a line, strips the newline and takes `ELSE` at EOF,
 where the variable keeps its value, SETTING gets 32768 and `STATUS()` is
 1, as in TAFC PB201214 (`tests/tafc/sequential-status.b`).
-For long lines jbcc returns the first 1,024 bytes and advances to the
-following line. That advancement is provisional pending a reference run.
+A read takes at most the record size, 1,024 bytes; the rest of a longer
+line is the next read, and a line of exactly that size is followed by an
+empty read, as in TAFC PB201214 (`tests/tafc/sequential-record-size.b`).
+`IOCTL(F, JIOCTL_COMMAND_SEQ_CHANGE_RECORDSIZE, n)` (command 62) changes
+the size for that handle. After
+`IOCTL(F, JIOCTL_COMMAND_SEQ_NO_DELIMITER, '')` (command 60) the file has
+no line ends: READSEQ reads the record size whatever the bytes are, and
+WRITESEQ and WRITESEQF add no newline
+(`tests/tafc/sequential-no-delimiter.b`).
 A line ends at byte 0: the rest of it is skipped, as TAFC PB201214 reads
 it (`tests/tafc/nul-io.b`).
 [READSEQ](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/jbc2_READSEQ.htm).
@@ -2776,18 +2783,18 @@ synchronizes the file to disk. [FLUSH](https://jbc-lang.org/pages/flush.html).
 
 `FILEINFO(handle, 0)` returns 1 for a valid open handle or 0 for an
 unassigned variable, a failed open, or a pending sequential file.
-`FILEINFO(handle, 2)` follows the UniVerse pathname convention used by
-T24, provisionally returning an absolute path for a sequential handle,
-the logical name for an in-memory file, or an empty string for an
-invalid handle. Other keys produce a source-located diagnostic.
-[jBC FILEINFO](https://jbc-lang.org/pages/fileinfo.html),
-[UniVerse BASIC Reference](https://publibfp.boulder.ibm.com/epubs/pdf/c1942790.pdf).
+With any other key it returns the STATUS statement's fields, without the
+empty last one, as TAFC PB201214 does: `FILEINFO(F, 1)<20>` is the path.
+A variable that holds no file then stops with NOT_FILE_VAR
+(`tests/tafc/status-fields.b`, `fileinfo-not-file.b`).
+[jBC FILEINFO](https://jbc-lang.org/pages/fileinfo.html).
 
 `IOCTL(handle, 100, output)` retrieves the name of an open file. Use
 `-1` for the default record file. On success it returns 1 and stores
 the registered memory-file name or the absolute sequential-file path
 as text. On failure it returns 0 and preserves the output variable.
-Other command numbers return 0, as TAFC PB201214 returns for one it does
+Commands 60 and 62 on an open sequential file return 1 and change how
+it is read and written (see READSEQ). Other command numbers return 0, as TAFC PB201214 returns for one it does
 not know, after its tape warning when the handle holds no file
 (`tests/tafc/os-files.b`).
 [jBASE IOCTL](https://static.zumasys.com/jbase/r99/knowledgebase/manuals/3.0/30manpages/man/sup22_IOCTL.htm).
@@ -2825,19 +2832,24 @@ path strings literally. A host file at that path needs its own backend.
 registered file is missing. Omit the descriptor to select the default.
 [OPENPATH](https://jbc-lang.org/pages/openpath.html).
 
-`STATUS info FROM F SETTING S THEN … ELSE …` returns a dynamic array for
-an open descriptor. For memory files, attribute 6 counts the bytes in the
-current record values, attribute 20 contains the registered name or path,
-and attribute 21 contains `MEMORY`, the test backend’s type. The other
-attributes are empty. In particular, hashed-file modulo and separation
-(22 and 23) and the T24-specific lookup at 27 yield empty strings.
+`STATUS info FROM F SETTING S THEN … ELSE …` returns a dynamic array of
+31 attributes for an open descriptor, as TAFC PB201214 does
+(`tests/tafc/status-fields.b`, `status-fields-record.b`). For every
+file, attributes 24 to 26, 28 and 29 are 0, attribute 27 repeats the
+name or path of attribute 20, attribute 30 is the user's name and 31 is
+empty. For memory files, attribute 6 counts the bytes in the current
+record values, attribute 20 contains the registered name or path, and
+attribute 21 contains `MEMORY`, the test backend's type; the hashed-file
+modulo and separation (22 and 23) are empty.
 
 For regular sequential files, attributes 1–4 give the current byte offset,
 EOF flag, stream error flag and remaining byte count. Attributes 5–12
 come from the open file’s permissions, size, link count, owner, group,
 inode and device numbers. Attributes 13–18 give access, modification and
 status-change times as local seconds since midnight and jBC dates.
-Attribute 19 is zero, 20 gives the absolute path and 21 is `SEQ`.
+Attribute 19 is zero, 20 gives the absolute path, 21 is `SEQ` and 22
+and 23 are zero. TAFC PB201214 gives 0 in attributes 1 to 4 and the name
+as it was opened in 20.
 STATUS observes the stream in place. A descriptor that holds no open file,
 empty, text or a pending handle, stops with NOT_FILE_VAR, as TAFC PB201214
 does. Success sets S to 0. The SETTING clause is
@@ -3236,7 +3248,12 @@ A match sets `pos` and takes the THEN branch. An unordered miss sets it
 one past the end, or to the starting position when that is further. With
 `BY`, a miss returns the insertion position for an already sorted array.
 jbcc supports AL/DL (byte order), AR/DR (right-justified), and AN/DN
-(numeric when both values are numbers). Under prime, AR/DR compare two
+(numeric when both values are numbers). As TAFC PB201214 does, jbcc
+reads two characters of the order: `A` or `D` in upper case orders the
+list, `R` or `N` after it gives the right-justified or numeric comparison
+and anything else the byte order, so `A` and `AS` mean `AL`; an order
+that starts with another character is no order
+(`tests/tafc/locate-order-codes-prime.b`). Under prime, AR/DR compare two
 numbers numerically, two other values right-justified and a mixed pair
 byte by byte, so `100` sorts before `B` and `b2` before `b10`. Either
 branch can use `NULL` as a no-op. These rules follow TAFC PB201214 runs

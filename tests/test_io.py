@@ -534,7 +534,7 @@ def test_fileinfo_sequential_handle(compiler):
     assert run.stderr == b''
 
 
-def test_fileinfo_unsupported_key(compiler):
+def test_fileinfo_of_a_variable_without_a_file(compiler):
     source = ROOT / 'tests/io/fileinfo-unsupported-key.b'
     run = compiler.run_native(source)
     assert run.returncode != 0
