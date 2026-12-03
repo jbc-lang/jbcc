@@ -3742,6 +3742,92 @@ static const char *convert_case(const char *text, char kind)
 
 /* The MC conversions of the guide's OCONV table, shared by FMT and OCONV.
    Returns NULL for a mask that is not one of them. */
+/* MCXB: each hex digit as four binary digits, a blank between bytes, an
+   odd count of digits taking a 0 in front: 414 is 00000100 00010100. A
+   byte that is not a hex digit ends the result where it stands, with the
+   blank before it kept (TAFC PB201214, RunConv_MCXB in TAFC-DEEP-DIVE.md,
+   tests/tafc/conversion-hex-binary.b). TAFC stops on ''; jbcc gives ''. */
+static const char *hex_to_binary(const char *text)
+{
+    size_t n = strlen(text), nibbles = n & 1;
+    char *out = allocate((n + 1) * 5), *write = out;
+    int ended = 1;
+    if (nibbles) {
+        memcpy(write, "0000", 4);
+        write += 4;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        int value = hex_value(text[i]);
+        if (value < 0) {
+            ended = 0;
+            break;
+        }
+        for (int bit = 3; bit >= 0; --bit) *write++ = (char)('0' + ((value >> bit) & 1));
+        if (++nibbles % 2 == 0) *write++ = ' ';
+    }
+    if (ended && write > out) --write;
+    *write = '\0';
+    return out;
+}
+
+/* MCBX: binary digits to hex digits, read from the right as TAFC PB201214
+   reads them (RunConv_MCBX in TAFC-DEEP-DIVE.md,
+   tests/tafc/conversion-hex-binary.b). Eight digits make a byte and take
+   one blank before them with them; a blank ends a shorter byte, taking a
+   second blank with it, and after a whole byte is a byte 00 of its own; a
+   blank before exactly four digits ends the byte too. So 101000001 is
+   0141, '1  1' is 0101 and '01000001  01000010' 410042. Any other byte
+   drops everything after it: 1x is 01 and 21 ''. */
+static const char *binary_to_hex(const char *text)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    size_t n = strlen(text), i = n;
+    char *buffer = allocate(2 * n + 2), *end = buffer + 2 * n + 2, *write = end;
+    unsigned weight = 1, value = 0;
+    while (i > 0) {
+        char c = text[--i];
+        int blank_before = i > 0 && text[i - 1] == ' ';
+        if (c == '0' || c == '1') {
+            if (c == '1') value += weight;
+            if (weight == 0x80) {
+                *--write = digits[value >> 4];
+                i -= (size_t)blank_before;
+                value = 0;
+                weight = 1;
+                continue;
+            }
+            weight <<= 1;
+            if (weight != 0x10) continue;
+            *--write = digits[value];
+            value = 0;
+            if (blank_before) {
+                --i;
+                *--write = '0';
+                weight = 1;
+            }
+        } else if (c == ' ') {
+            int low = (weight & 0xf) != 0;
+            *--write = digits[low ? value : value >> 4];
+            i -= (size_t)blank_before;
+            if (low) *--write = '0';
+            value = 0;
+            weight = 1;
+        } else {
+            end = write;
+            value = 0;
+            weight = 1;
+        }
+    }
+    if (weight > 1) {
+        *--write = digits[weight > 0x10 ? value >> 4 : value];
+        if (weight & 0xe) *--write = '0';
+    }
+    char *out = allocate((size_t)(end - write));
+    memcpy(out, write, (size_t)(end - write));
+    out[end - write] = '\0';
+    return out;
+}
+
 static const char *mc_conversion(const char *text, const char *mask, const char *file,
                                  int line, int column)
 {
@@ -3756,6 +3842,8 @@ static const char *mc_conversion(const char *text, const char *mask, const char 
     if (!strcmp(code, "A") || !strcmp(code, "N") || !strcmp(code, "B")) return keep_class(text, *code, 0);
     if (!strcmp(code, "/A") || !strcmp(code, "/N") || !strcmp(code, "/B")) return keep_class(text, code[1], 1);
     if (!strcmp(code, "L") || !strcmp(code, "U") || !strcmp(code, "T")) return convert_case(text, *code);
+    if (!strcmp(code, "XB")) return hex_to_binary(text);
+    if (!strcmp(code, "BX")) return binary_to_hex(text);
     if (*code == 'C' && code[1]) {
         /* MCC;s1;s2, with the character after MCC as the separator. */
         char separator[2] = {code[1], '\0'};

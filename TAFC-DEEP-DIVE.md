@@ -309,9 +309,14 @@ the same in OCONV and ICONV. Text that is not hex gives `''` for `MCXB`
 
 ### Open
 
-- Add `MCXB` and `MCBX`? They are the only unknown codes the corpora use,
-  11 calls in R19. Alexander's rule is to add none without a count; the
-  count is above and the decision is theirs.
+- `MCXB` and `MCBX` are added (Alexander, 2026-12-03), from their
+  handlers, `RunConv_MCXB` and `RunConv_MCBX`, and a recorded probe
+  (`tests/tafc/conversion-hex-binary.b`). MCBX could not be worked out
+  from results alone: it reads the digits from the right, a blank means
+  different things after four, eight or other counts of digits, and a
+  byte that is neither drops what was converted so far. Reading the 183
+  lines of the handler gave the rule, and the probe's 37 values then
+  agreed at the first run. `SYSTEM(17)` stays as it is (same day).
 - `MCNP` of `1.2.3`, and the four cases under "Seen on the way".
 - Read `ConvControlBlock::Compile` for the code texts of the handlers
   that the guesses above did not reach: Dalpha, Dnumeric, DAW, DYMD,

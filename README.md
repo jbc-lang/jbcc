@@ -1430,7 +1430,13 @@ the character after `MCC` as the separator. `MCDX` (or `MCD`) writes a
 32-bit integer in hexadecimal and `MCXD` (or `MCX`) reads it back, so
 `OCONV('FB', 'MCXD')` returns `251`; they read what leads the text, so
 `'1.5'` is 1 and -5 is `FFFFFFFB`, ICONV turns them round, and they leave
-`STATUS()` alone (TAFC PB201214, `tests/tafc/hex-codes.b`). `MCP` replaces each non-printable
+`STATUS()` alone (TAFC PB201214, `tests/tafc/hex-codes.b`). `MCXB` writes
+each hex digit as four binary digits with a blank between bytes, so
+`OCONV('CAFE', 'MCXB')` is `11001010 11111110`, and `MCBX` reads binary
+digits back as hex digits; both follow TAFC's handlers for text that is
+not such digits, do the same in ICONV and leave `STATUS()` alone
+(`tests/tafc/conversion-hex-binary.b`). TAFC stops on `MCXB` of `''`;
+jbcc gives `''`. `MCP` replaces each non-printable
 byte, anything outside ASCII 32 to 126 as `ISPRINT` classifies it, with
 `.`, or with the character `c` in `MCPc`, but shows field, value and
 subvalue marks as `^`, `]` and `\`, and byte 255 as `_`, as TAFC

@@ -38,6 +38,9 @@ Found by reading TAFC's runtime in disassembly and probing what it showed
 - OCONV with an MT code leaves STATUS() alone for text that starts with
   digits, such as `12abc`, and for a lone sign or point; jbcc set 1
   (`tests/tafc/conversion-time-status.b`).
+- The `MCXB` and `MCBX` codes, hex digits to binary digits and back, which
+  T24 R19 uses with ICONV; jbcc warned of an unknown code and gave `''`
+  (`tests/tafc/conversion-hex-binary.b`).
 
 - An `ELSE` after a WRITE, CLOSESEQ, OSCLOSE, RECORDLOCKU or an IN without
   FOR, inside a one-line `THEN` arm, belongs to the statement around it, as
