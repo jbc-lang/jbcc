@@ -108,3 +108,24 @@ On a branch such as `runnable-X.Y.Z`:
 
 In `profile/README.md`, update the link to `jbcc X.Y.Z` and, if they
 changed, the tested corpora. Open a pull request and merge it.
+
+## Releasing jfiles
+
+[`jfiles/`](jfiles/README.md) is a separate PyPI package with its own
+version and its own tags, `jfiles-vX.Y.Z`. A jbcc release does not
+publish it, and the steps above do not apply to it.
+
+1. If the format models changed in jbc-internals, run `just jfiles-sync
+   PATH-TO-JBC-INTERNALS`. It copies the models and the test fixtures.
+2. Run `just jfiles-version patch` (or `minor`, `major`), then `just
+   jfiles-test` and `just check`.
+3. Open a pull request and merge it.
+4. On a clean, synced `main`, run `just jfiles-publish`. It pushes the
+   tag `jfiles-vX.Y.Z`, which starts
+   [`publish-jfiles.yml`](.github/workflows/publish-jfiles.yml): tests,
+   build, TestPyPI, a check of the TestPyPI release, then PyPI.
+
+The workflow uploads with Trusted Publishing. PyPI and TestPyPI each
+need a publisher for project `jfiles`: owner `jbc-lang`, repository
+`jbcc`, workflow `publish-jfiles.yml`, and environment `pypi` or
+`testpypi`.

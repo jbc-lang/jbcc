@@ -227,6 +227,9 @@ XML, ciphers or a JVM, with how often T24 uses each.
 [RELEASING.md](RELEASING.md) lists the steps of a release, from the
 version bump to the playground, the guide and the organisation page.
 
+[jfiles/](jfiles/README.md) is a separate package, `jfiles` on PyPI: a
+command that reads jBASE hashed files (J3, J4, JP and JR) without jBASE.
+
 Run `just` to list the optional shortcuts. Build recipes accept the output
 path first, followed by one or more source files.
 
