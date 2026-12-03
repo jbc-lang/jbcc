@@ -56,8 +56,8 @@ between values and 0xfc between subvalues.
 The formats were taken from the file drivers of TAFC PB201214 on x86-64
 Linux. For each type, files were made by TAFC under scripted writes,
 deletes and clears, and jfiles must list each one in the order of TAFC's
-`SELECT`. For J4 and JR the same code also writes files, and they are the
-same as TAFC's byte for byte.
+`SELECT`. The same code also writes files of the four types, and they are
+the same as TAFC's byte for byte.
 
 ## Limits
 
