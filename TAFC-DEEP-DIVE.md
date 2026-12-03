@@ -65,7 +65,7 @@ DYNTOXML, XMLTODYN and XMLTOXML.
       (`tests/tafc/at-minus-codes.b`).
 - [x] 5. The runtime error messages (below): the ids the runtime names,
       each reachable one raised in TAFC and jbcc. Three differences are
-      open for a decision; nothing was changed.
+      changed to TAFC's behaviour.
 - [x] 6. Statement options read as flags or small integers (below):
       LOCATE's order codes, the STATUS statement and FILEINFO, IOCTL
       commands and the bit functions. Five gaps that T24 code meets are
@@ -515,27 +515,28 @@ NOT_FILE_VAR, STDIN, WRITE_ERROR and TAPE_NOATT
 | (none) | EXECUTE of a missing program | system's message on standard error, goes on | same |
 | SUBROUTINE_CALL_FAIL | CALL of a missing subroutine | message, status 99 | compile-time error, or status 1 for `CALL @name` (kept, TAFC-PROBES.md) |
 | COMPUTED_LESS, COMPUTED_MORE | `ON n GOSUB` out of range | message, status 99 | warning, takes the first or last label (kept, TAFC-CROSSCHECK.md) |
-| (none) | `ON n GOTO` out of range | **no message: goes on at the next statement** | warning, jumps to the first or last label |
-| PERFORM_NULL | `EXECUTE ''` or `EXECUTE ' '` | **message on standard error, ends with status 7** | goes on |
-| (none) | `CLOSE F`, F a number, `''` or unassigned | **does nothing** | stops: "CLOSE requires an open record file" |
+| (none) | `ON n GOTO` out of range | **no message: goes on at the next statement** | was: warning, jumps to the first or last label |
+| PERFORM_NULL | `EXECUTE ''` or `EXECUTE ' '` | **message on standard error, ends with status 7** | was: goes on |
+| (none) | `CLOSE F`, F a number, `''` or unassigned | **does nothing** | was: stops, "CLOSE requires an open record file" |
 | STACK_FULL | nested GOSUB | 512 levels; the 513th stops with status 99 | no limit |
 
 ON takes the whole part of the selector (2.9 is 2, 0.5 is 0) and under
 prime takes text as 0; both as jbcc. Under jbase a text selector traps
 with NON_NUMERIC.
 
-### Open: three differences for a decision
+### Changed (2026-12-03)
 
-Each changes what a program does, so none was changed.
+Alexander chose TAFC's behaviour for all three:
 
-1. `ON n GOTO` out of range. TAFC goes on at the next statement in both
-   emulations, with no message. jbcc jumps to the nearest label and
-   warns; the guide's behaviour is behind `-DJBCC_ON_FALLTHROUGH`. The
-   note in TAFC-CROSSCHECK.md that TAFC "branches to the first or last
-   label" holds for ON GOSUB only: there TAFC stops in the debugger and
-   its message names the label it would take.
-2. `EXECUTE ''`: TAFC ends the program with status 7.
-3. `CLOSE` of a variable that holds no file: TAFC does nothing.
+1. `ON n GOTO` out of range goes on at the next statement, with no
+   message (`tests/tafc/on-goto-range.b`, `on-goto-range-jbase.b`). ON
+   GOSUB is as before: TAFC stops in the debugger and its message names
+   the label it would take; jbcc warns and takes it.
+2. An empty or blank command in EXECUTE, PERFORM or CHAIN ends the
+   program with PERFORM_NULL on standard error and status 7
+   (`tests/tafc/execute-null*.b`).
+3. CLOSE of a variable that holds no file does nothing; with ON ERROR
+   the clause is taken (`tests/tafc/close-not-file.b`).
 
 ### Not reached
 

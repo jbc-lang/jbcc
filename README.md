@@ -761,6 +761,9 @@ with its original stdin. This one-shot handoff is jbcc's native convention.
 the native host's default Bourne shell on POSIX. `EXEC` is an alias with
 the same clauses, following the reference grammar's Prime and UniVerse
 spelling.
+A command that is empty or only blanks, in EXECUTE, PERFORM or CHAIN,
+ends the program as in TAFC PB201214: PERFORM_NULL on standard error and
+status 7 (`tests/tafc/execute-null.b`).
 
 The default streams are inherited from the parent. The caller waits for the
 child and continues even if the command exits with a nonzero status. For
@@ -1904,11 +1907,13 @@ callee reads the status field, selects a CASE arm, and updates the output.
   delegates NEXT to its runtime macro. [FOR](https://jbc-lang.org/pages/for.html)
 - `ON n GOTO a, b` and `ON n GOSUB a, b` evaluate the integer selector
   once. Label positions start at 1. A plain RETURN from the selected
-  GOSUB resumes at the next statement. By default an out-of-range selector
-  produces a warning and selects the nearest end of the list. For the
-  guide's generic Pick behavior, compile the generated C with
-  `-DJBCC_ON_FALLTHROUGH` (or pass it in `CC_FLAGS` with `--exe`).
-  Out-of-range selectors then continue at the next statement silently.
+  GOSUB resumes at the next statement. With a selector out of range,
+  `ON n GOTO` continues at the next statement silently, as TAFC PB201214
+  does (`tests/tafc/on-goto-range.b`). `ON n GOSUB` stops TAFC in its
+  debugger with COMPUTED_LESS or COMPUTED_MORE; jbcc warns and takes the
+  first or last label, the one TAFC's message names. Compile the
+  generated C with `-DJBCC_ON_FALLTHROUGH` (or pass it in `CC_FLAGS` with
+  `--exe`) to make ON GOSUB continue silently too.
   [ON GOTO and ON GOSUB](https://jbc-lang.org/pages/ongoto.html)
 - `RETURN TO label` unwinds one local GOSUB and resumes at the label in
   its caller. With no outstanding GOSUB it returns from an external
@@ -2900,8 +2905,9 @@ Stored records survive reassignment and loop temporary cleanup.
 
 `CLOSE F` unassigns the named record descriptor, so `ASSIGNED(F)`
 returns 0. `CLOSE F,G` processes the variables from left to right. A
-single descriptor accepts `ON ERROR`; an unhandled invalid descriptor
-produces a source-located runtime error. The reference grammar requires
+single descriptor accepts `ON ERROR`, taken for a variable that holds no
+file; without it CLOSE of such a variable does nothing, as in TAFC
+PB201214 (`tests/tafc/close-not-file.b`). The reference grammar requires
 a variable. Other variables and the default descriptor can still access
 the same records, and reopening the file preserves its contents.
 [CLOSE](https://jbc-lang.org/pages/close.html).

@@ -455,9 +455,11 @@ Done for section 3 (2026-11-27):
   that of 0; OCONV of a date past 9999 writes the year's last four digits
   (`OCONV("20091224", 'D-')` is `11-25-6975`, of year 56975). LOCATE holds
   its start in 32 bits: `X<1, 99999999999>` starts at 1215752191
-  (`tests/tafc/locate-starts.b`). ON out of range branches to the first
-  or last label in TAFC too, which traps (COMPUTED_LESS, COMPUTED_MORE);
-  jbcc warns and continues, as before.
+  (`tests/tafc/locate-starts.b`). ON GOSUB out of range traps in TAFC
+  (COMPUTED_LESS, COMPUTED_MORE) with a message that names the first or
+  last label; jbcc warns and takes that label, as before. ON GOTO out of
+  range goes on at the next statement in TAFC, and since the deep dive
+  in jbcc too (`tests/tafc/on-goto-range.b`).
 - ENCRYPT with JBASE_SECUREHASH_SHA256 (32) gives the SHA-256 digest of
   the value, ignoring the key, and its Base64 form with the BASE64 mask
   (`tests/tafc/encrypt-sha256.b`); jbcc required a backend.

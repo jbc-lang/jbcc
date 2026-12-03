@@ -161,6 +161,18 @@ Found by running the programs of `tests/io`, `tests/programs` and
   counted and passed over, and names registered while the subroutines
   run are counted from 1 again and not called.
 
+- `ON n GOTO` with a selector out of range continues at the next
+  statement with no message, as TAFC PB201214 does in both emulations;
+  jbcc warned and jumped to the first or last label. `ON n GOSUB` is
+  unchanged: it warns and takes that label, where TAFC stops in its
+  debugger (`tests/tafc/on-goto-range.b`).
+- EXECUTE, PERFORM or CHAIN of an empty or blank command ends the program
+  with TAFC's PERFORM_NULL message on standard error and status 7; jbcc
+  went on (`tests/tafc/execute-null.b`).
+- CLOSE of a variable that holds no file does nothing, and takes its
+  ON ERROR clause when it has one; jbcc stopped with "CLOSE requires an
+  open record file" (`tests/tafc/close-not-file.b`).
+
 ### Added
 
 - `--tafc-strict` also refuses `THEN` or `ELSE` after an IN without FOR,

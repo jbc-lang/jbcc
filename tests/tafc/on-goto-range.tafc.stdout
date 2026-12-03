@@ -1,0 +1,12 @@
+[0] next statement
+[3] next statement
+[-1] next statement
+Non-numeric value -- ZERO USED ,
+Variable 'X' , Line     8 , Source on-goto-range.b
+[abc] next statement
+[] next statement
+[0.5] next statement
+[2.9] two
+[1] one
+[99999999999999999999] next statement
+go to: next statement

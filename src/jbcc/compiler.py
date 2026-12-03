@@ -4423,9 +4423,9 @@ class Compiler:
                 self.assigned &= before
                 self.emit("}")
                 return
-            self.emit(
-                f'if (!{call}) jbc_numeric_error({self.location(target)}, "CLOSE requires an open record file");'
-            )
+            # CLOSE of a variable that holds no file does nothing, as in
+            # TAFC PB201214 (tests/tafc/close-not-file.b).
+            self.emit(f'{call};')
             if self.word != ',':
                 return
             self.advance()
@@ -5422,7 +5422,8 @@ class Compiler:
             self.advance()
             targets.append(self.local_label())
         self.emit(
-            f"switch (jbc_jump_index({index}, {len(targets)}, {self.location(opening)})) {{"
+            f"switch (jbc_jump_index({index}, {len(targets)}, {0 if jump else 1}, "
+            f"{self.location(opening)})) {{"
         )
         for position, target in enumerate(targets, 1):
             self.emit(f"case {position}:")

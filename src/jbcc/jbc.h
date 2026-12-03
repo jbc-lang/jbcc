@@ -152,7 +152,8 @@ int jbc_transaction(int sync, const char *note, const char *file, int line, int 
                     const char *message);
 const char *jbc_get_argument(const char *position, const char *file, int line, int column);
 const char *jbc_sentence(const char *position, const char *file, int line, int column);
-int jbc_jump_index(const char *value, int count, const char *file, int line, int column);
+int jbc_jump_index(const char *value, int count, int gosub, const char *file, int line,
+                   int column);
 void jbc_set_precision(const char *value, const char *file, int line, int column);
 const char *jbc_arithmetic(char op, const char *left, const char *right,
                            const char *file, int line, int column);

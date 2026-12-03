@@ -672,7 +672,7 @@ static int64_t integer(const char *s, const char *file, int line, int column)
     return (int64_t)n;
 }
 
-int jbc_jump_index(const char *value, int count, const char *file, int line, int column)
+int jbc_jump_index(const char *value, int count, int gosub, const char *file, int line, int column)
 {
     struct decimal n;
     /* TAFC PB201214 truncates a fraction (ON 2.7 is ON 2), and takes text
@@ -683,6 +683,11 @@ int jbc_jump_index(const char *value, int count, const char *file, int line, int
         uintmax_t index = strtoumax(n.whole, NULL, 10);
         if (!errno && index <= (uintmax_t)count) return (int)index;
     }
+    /* Out of range, ON GOTO goes on at the next statement, as TAFC PB201214
+       does without a message (tests/tafc/on-goto-range.b). ON GOSUB stops
+       TAFC in its debugger, whose message names the first or last label;
+       jbcc warns and takes that label. */
+    if (!gosub) return 0;
 #ifdef JBCC_ON_FALLTHROUGH
     return 0;
 #else
@@ -8781,6 +8786,18 @@ void jbc_execute(const char *command, jbc_variable *capture, jbc_variable *retur
         if (command[1] != 's')
             numeric_error(file, line, column, "unsupported EXECUTE shell selector");
         command += 2;
+    }
+    /* A command of nothing but blanks, or with an empty first field, ends
+       the program: TAFC PB201214 writes PERFORM_NULL to standard error and
+       exits with status 7 (tests/tafc/execute-null.b). */
+    if (!command[strspn(command, " \t")] || (unsigned char)command[strspn(command, " \t")] == 254) {
+        const char *source = strrchr(file, '/');
+        fflush(stdout);
+        fprintf(stderr,
+                " ** Error [ PERFORM_NULL ] **\n"
+                "Attempt to PERFORM a NULL command line , Line %5d , Source %s\n",
+                line, source ? source + 1 : file);
+        jbc_terminate(7);
     }
     if (strchr(command, 254))
         numeric_error(file, line, column, "field-mark-separated EXECUTE commands are unsupported");
