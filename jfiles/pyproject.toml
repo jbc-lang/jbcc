@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jfiles"
-version = "0.1.0"
+version = "0.2.0"
 description = "Read jBASE hashed files (J3, J4, JP and JR) without jBASE"
 readme = "README.md"
 requires-python = ">=3.8"

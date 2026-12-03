@@ -360,6 +360,14 @@ class J4File:
             self._write_group(group)
 
 
+def threshold(frame_size, secondary):
+    """The secondary size CREATE-FILE puts in a header: so many frames, at
+    least 32 bytes. TAFC multiplies in 32 bits with a sign, so a product
+    that comes out negative gives 32 too."""
+    size = (frame_size * secondary) & 0xFFFFFFFF
+    return 0x20 if size < 0x20 or size > 0x7FFFFFFF else size
+
+
 def create(
     path,
     modulo,
@@ -384,7 +392,7 @@ def create(
         head,
         8,
         frame_size,
-        max(frame_size * secondary, 0x20),
+        threshold(frame_size, secondary),
         groups,
         1,
         stamp,
