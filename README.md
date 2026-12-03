@@ -1455,13 +1455,23 @@ groups delimited by `c` after skipping `n`, so
 [FMT](https://jbc-lang.org/pages/fmt.html).
 
 `FMT` also accepts pattern masks: `L(pattern)`, `R(pattern)` or a bare
-pattern starting with `#`. In the pattern, `#` takes one character of the
-value and `#n` takes n; everything else is literal. `R` fills the slots
-from the value's rightmost characters and `L` from its leftmost, and
-missing characters become spaces. So `FMT(1234567890, 'R((###) ###-###)')`
-returns `(234) 567-890` and `FMT('202203241105', '####-##-##_##:##')`
-returns `2022-03-24_11:05`. The guide never combines a pattern with a
-decimal precision, so jbcc rejects `R2(...)`.
+pattern. In the pattern, `#` takes one character of the value and `#n`
+takes n; everything else is literal. `R` fills the slots from the value's
+rightmost characters and `L` from its leftmost, and missing characters
+become spaces. So `FMT(1234567890, 'R((###) ###-###)')` returns
+`(234) 567-890` and `FMT('202203241105', '####-##-##_##:##')` returns
+`2022-03-24_11:05`. The rest is as TAFC PB201214 reads a pattern
+(`tests/tafc/fmt-patterns.b`): `%n` and `*n` are slots too, padded with
+zeros and asterisks, so `FMT('abc', 'R#3 %3 *3')` is `"    000 abc"`; a
+backslash makes the next byte text; the first parenthesis opens a group
+and is not text, the one that closes it ends the pattern, and parentheses
+inside the group are text, so `'L(#3) #3-#4'` gives three characters;
+`#0` is no slot. A pattern may follow a precision and options, a width or
+digits: the value is formatted first and a width then justifies the
+result, so `FMT(1234567, 'R2,#3-#4')` is `,56-7.00` and
+`FMT(1234567, '10R#5')` `"     34567"`. `T` before a pattern cuts the
+value into runs of as many characters as the pattern has slots, each run
+fills the pattern, and text marks join them.
 
 Numeric `FMT` masks follow the guide's table: after `L` or `R` and the
 precision, a scaling digit, `Z` (zero prints as
@@ -1473,17 +1483,29 @@ negative value in `<>`, `M` puts the minus sign after it, `N` drops it),
 `FMT(-123456.78, 'R2,C&*$#15')` returns `"**$123,456.78CR"`. `&x` makes
 `x` the fill character, overriding the `#`, `%` or `*` fill, and `x` itself
 is not shown, so `'R2,&$#15'` gives `"$$$$$123,456.78"`, as in TAFC
-PB201214; the guide's comments show blanks. A value wider than the field is
-not cut. The options come in any order, as TAFC reads them
+PB201214; the guide's comments show blanks. A value wider than a `#n`,
+`%n` or `*n` field keeps its start under `L` and its end under `R`, a
+number and text alike. The options come in any order, as TAFC reads them
 (`tests/tafc/fmt-options.b`): `T` cuts the decimals where the mask would
 round, so `FMT(1234.567, 'R2T')` is `1234.56`; `Z`, `T`, `C`, `D` and `E`
 may be lower case, `M` and `N` not; of several credit indicators the last
 wins; the precision may follow any option, as in `'25R,2'` and `'R$2'`;
 `Z` leaves nothing of a zero, no `$` and no `CR` or `DB` either; and `$`
-comes before the minus sign and before `E`'s bracket (`$<7.00>`). TAFC
-also reads `F` (as `$`), `B`, `<` (as `E`) and `P` here and `U` and `Q`
-as justifications; jbcc does not, and no T24 release uses them
-(TAFC-DEEP-DIVE.md, "FMT"). `FMT` sets `STATUS()`: 0 for a mask that
+comes before the minus sign and before `E`'s bracket (`$<7.00>`). The
+elements TAFC reads that no T24 release uses are there too
+(`tests/tafc/fmt-rare-elements.b`): `F`, `f` and the pound sign
+(`tests/tafc/fmt-pound.b`) are a second `$`, `<` is
+`E`, `B` and `b` add `DB` after a negative value and two blanks after
+another, and `P` and `p` change nothing; `U` after a width justifies to
+the left and neither cuts nor wraps, `Q` and `QR` are `R` and `QL` is
+`L`, and the justification may be in lower case; a fill character may
+stand between the width and `T`, or before options, as in `'12*R2$,'`;
+digits with options and no justification, as `'10D'` and `'2,'`, format
+the number as the digits do alone and then mark it; and text after the
+options is the result, so `'R1,5'` gives `5`. A blank value under `L`,
+`T`, `U` or `Q` with decimals is `''` with no width, blank in a width of
+two digits and 0 in a width of one: `FMT('', '12L2')` is 12 blanks and
+`FMT('', '4L2')` `0.00`. `FMT` sets `STATUS()`: 0 for a mask that
 starts with a width, `L`, `R`, `T` or a pattern and for an MD, MR or ML
 code, and 1 for any other mask before converting as OCONV does, so
 `STATUS()` is 1 after `FMT(X, 'MCU')` (`tests/tafc/fmt-status.b`). The
@@ -2514,6 +2536,11 @@ probes in `tests/tafc/` record its output.
   missing record gives `''` with code X, the key with C (also for an empty
   field), and a warning with V. Keys separated by value marks give one result
   each.
+- `@CR`, `@LF`, `@TAB`, `@ESC` and `@FF` are `CHAR(13)`, `CHAR(10)`,
+  `CHAR(9)`, `CHAR(27)` and `CHAR(12)`; `@USER.RETURN.CODE`, 0 at the
+  start, and `@APPLICATION.ID`, `''` at the start, are values a program
+  assigns and reads back, kept across CALL; `@USER.TYPE` is `@TTY`
+  (`tests/tafc/at-rare-names.b`).
 - `@DAY`, `@MONTH` and `@YEAR` are the day, month and two-digit year of
   `@DATE`; `@UID` is the process's user id; `@EOF` is `CHAR(4)`; `@LEVEL`
   is 0; `@CODEPAGE`, `@LOCALE`, `@USER.THREAD` and `@CALLSTACK` are

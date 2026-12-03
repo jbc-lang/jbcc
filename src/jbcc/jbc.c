@@ -1436,6 +1436,8 @@ jbc_variable jbc_record_id = {"", 0, 0};
 jbc_variable jbc_record = {"", 0, 0};
 jbc_variable jbc_filename = {"", 0, 0};
 jbc_variable jbc_company_no = {"", 0, 0};
+jbc_variable jbc_user_return_code = {"0", 0, 0};
+jbc_variable jbc_application_id = {"", 0, 0};
 
 void assign_value(jbc_variable *slot, const char *value)
 {
@@ -1737,7 +1739,8 @@ static int value_set_has(const struct value_set *set, const char *value)
 static int held_in_storage(const char *value, const struct value_set *set)
 {
     if (jbc_record_id.value == value || jbc_record.value == value || jbc_filename.value == value
-        || jbc_company_no.value == value) return 1;
+        || jbc_company_no.value == value || jbc_user_return_code.value == value
+        || jbc_application_id.value == value) return 1;
     for (size_t i = 0; i < sizeof select_lists / sizeof select_lists[0]; ++i)
         if (select_lists[i].value == value) return 1;
 #ifdef JBC_UTF
@@ -3897,82 +3900,143 @@ static const char *mc_conversion(const char *text, const char *mask, const char 
     return NULL;
 }
 
+static int ascii_alpha(unsigned char c);
+
+struct fmt_piece {
+    int slot;     /* a slot of count characters, or the literal fill */
+    char fill;
+    size_t count;
+};
+
+/* An FMT pattern as TAFC PB201214 reads it (tests/tafc/fmt-patterns.b):
+   #n, %n and *n are slots of n characters padded with blanks, zeros and
+   asterisks, one character with no n; a backslash makes the byte after
+   it text; the first parenthesis opens a group and is not text, the one
+   that closes the group ends the pattern, and parentheses inside the
+   group are text; anything else is text. The caller frees the pieces. */
+static size_t fmt_pattern_pieces(const char *q, const char *end, struct fmt_piece **out)
+{
+    struct fmt_piece *pieces = malloc((size_t)(end - q + 1) * sizeof *pieces);
+    if (!pieces) fail("out of memory");
+    size_t n = 0, depth = 0;
+    while (q < end) {
+        char c = *q++;
+        struct fmt_piece piece = {0, c, 0};
+        if (c == '\\' && q < end) {
+            piece.fill = *q++;
+        } else if (c == '(') {
+            if (!depth++) continue;
+        } else if (c == ')') {
+            if (depth == 1) break;
+            if (depth) --depth;
+        } else if (c == '#' || c == '%' || c == '*') {
+            piece.slot = 1;
+            piece.fill = c == '#' ? ' ' : c == '%' ? '0' : '*';
+            piece.count = 1;
+            if (q < end && ascii_digit((unsigned char)*q)) {
+                piece.count = 0;
+                while (q < end && ascii_digit((unsigned char)*q)) {
+                    if (piece.count > (SIZE_MAX / 4 - 9) / 10) fail("FMT pattern too large");
+                    piece.count = piece.count * 10 + (size_t)(*q++ - '0');
+                }
+            }
+        }
+        pieces[n++] = piece;
+    }
+    *out = pieces;
+    return n;
+}
+
+/* Fill the slots from length bytes of text: R from its rightmost
+   characters and L from its leftmost; slots the value does not reach
+   take their own padding, so FMT('abc', 'R#3 %3 *3') is "    000 abc". */
+static char *fmt_pattern_fill(char *write, const struct fmt_piece *pieces, size_t n, size_t slots,
+                              const char *text, size_t length, char align)
+{
+    size_t pad = length < slots ? slots - length : 0, taken = 0;
+    const char *source = text + (align == 'R' && length > slots ? length - slots : 0);
+    for (size_t k = 0; k < n; ++k) {
+        if (!pieces[k].slot) { *write++ = pieces[k].fill; continue; }
+        for (size_t i = 0; i < pieces[k].count; ++i, ++taken) {
+            int blank = align == 'R' ? taken < pad : taken >= slots - pad;
+            *write++ = blank ? pieces[k].fill : *source++;
+        }
+    }
+    return write;
+}
+
+/* Under T the value is cut into runs of as many characters as the
+   pattern has slots, each run fills the pattern from the left, and text
+   marks join them: FMT('Hello World', 'T#5') is Hello, " Worl" and
+   "d    ". A pattern with no slot and no text leaves the value. */
+static const char *fmt_pattern_apply(const char *text, const char *pattern, const char *end, char align)
+{
+    struct fmt_piece *pieces;
+    size_t n = fmt_pattern_pieces(pattern, end, &pieces), slots = 0, literals = 0;
+    for (size_t k = 0; k < n; ++k) {
+        if (!pieces[k].slot) { ++literals; continue; }
+        if (pieces[k].count > SIZE_MAX / 4 - slots) fail("FMT pattern too large");
+        slots += pieces[k].count;
+    }
+    if (!slots && !literals) {
+        free(pieces);
+        return text;
+    }
+    size_t length = strlen(text);
+    /* TAFC counts the runs by the pattern's whole length, so text in the
+       pattern loses the value's end: 'T#3-#2' of Hello World is two runs. */
+    size_t runs = align == 'T' && slots && length > slots ? 1 + (length - 1) / (slots + literals) : 1;
+    if (runs > (SIZE_MAX / 4) / (slots + literals + 1)) fail("FMT pattern too large");
+    char *out = allocate(runs * (slots + literals + 1)), *write = out;
+    for (size_t r = 0; r < runs; ++r) {
+        size_t used = runs > 1 ? (length < slots ? length : slots) : length;
+        if (r) *write++ = (char)251;
+        write = fmt_pattern_fill(write, pieces, n, slots, text, used, align == 'T' ? 'L' : align);
+        text += used;
+        length -= used;
+    }
+    *write = '\0';
+    free(pieces);
+    return out;
+}
+
 /* FMT pattern masks: L(...) or R(...), or a bare pattern that starts
-   with #. A precision digit before the pattern, as in R2(##.##), first
-   formats a number to that many places (rounding half away from zero), so
-   12.345 becomes 12.35 and fills the slots as 2..35, as TAFC PB201214 does
-   (tests/tafc/pattern-mask-decimals.b). In the
-   pattern, # takes one character of the value and #n takes n; anything
-   else is literal. R fills the slots from the value's rightmost characters
-   and L from its leftmost, as in the guide's FMT(1234567890,
-   'R((###) ###-###)') = (234) 567-890 and its UNIQUEKEY example; missing
-   characters become spaces. Returns NULL when the mask is not a pattern. */
+   with #, %, * or a parenthesis. A precision digit before the pattern, as
+   in R2(##.##), first formats a number to that many places (rounding half
+   away from zero), so 12.345 becomes 12.35 and fills the slots as 2..35,
+   as TAFC PB201214 does (tests/tafc/pattern-mask-decimals.b). R fills the
+   slots from the value's rightmost characters and L from its leftmost, as
+   in the guide's FMT(1234567890, 'R((###) ###-###)') = (234) 567-890 and
+   its UNIQUEKEY example; T before a pattern cuts the value into runs.
+   Returns NULL when the mask is not a pattern. */
 static const char *pattern_format(const char *text, const char *mask)
 {
     char align = 'L';
-    const char *pattern, *end;
-    if (*mask == '#') {
-        pattern = mask;
-        end = mask + strlen(mask);
-    } else {
-        const char *p = mask;
-        if (*p != 'L' && *p != 'R') return NULL;
+    const char *p = mask;
+    if (*p == 'L' || *p == 'R' || (*p == 'T' && p[1] && strchr("#%*(", p[1]))) {
         align = *p++;
         if (ascii_digit((unsigned char)*p) && p[1] == '(') {
             size_t places = (size_t)(*p++ - '0');
             struct decimal check;
             struct exact n;
+            /* R makes '' a 0 here too: FMT('', 'R2(#3-#2)') is " 0.-00". */
+            if (align == 'R' && !text[strspn(text, " ")]) text = "0";
             if (parse_decimal(text, &check) && exact_parse(text, places, &n)) {
                 const char *digits = fixed_digits(n, places, 0);
                 text = n.negative ? jbc_concat("-", digits) : digits;
             }
         }
-        size_t length = strlen(p);
-        if (*p == '#' && p[1 + strspn(p + 1, "0123456789")]) {
-            /* Without parentheses, as TAFC PB201214 takes 'R###/###'
-               (tests/tafc/fmt-masks.b); 'R#10' is a fill and a width. */
-            pattern = p;
-            end = p + length;
-        } else {
-            if (*p != '(' || length < 2 || p[length - 1] != ')') return NULL;
-            pattern = p + 1;
-            end = p + length - 1;
-        }
     }
-    size_t slots = 0, literals = 0;
-    for (const char *q = pattern; q < end;) {
-        if (*q++ != '#') { ++literals; continue; }
-        size_t count = 1;
-        if (q < end && ascii_digit((unsigned char)*q)) {
-            count = 0;
-            while (q < end && ascii_digit((unsigned char)*q)) {
-                if (count > (SIZE_MAX - 9) / 10) fail("FMT pattern too large");
-                count = count * 10 + (size_t)(*q++ - '0');
-            }
-        }
-        if (count > SIZE_MAX - slots - literals - 1) fail("FMT pattern too large");
-        slots += count;
+    const char *end = p + strlen(p);
+    if (*p == '#' || *p == '%' || *p == '*') {
+        /* Without parentheses, as TAFC PB201214 takes 'R###/###'
+           (tests/tafc/fmt-masks.b); 'R#10' is a fill and a width. */
+        const char *after = p + 1 + strspn(p + 1, "0123456789");
+        if (!*after && p > mask && align != 'T') return NULL;
+    } else if (*p != '(' && (*p != '\\' || p == mask)) {
+        return NULL;
     }
-    size_t length = strlen(text);
-    size_t pad = length < slots ? slots - length : 0;
-    const char *source = text + (align == 'R' && length > slots ? length - slots : 0);
-    char *out = allocate(slots + literals), *write = out;
-    size_t taken = 0;
-    for (const char *q = pattern; q < end;) {
-        if (*q != '#') { *write++ = *q++; continue; }
-        ++q;
-        size_t count = 1;
-        if (q < end && ascii_digit((unsigned char)*q)) {
-            count = 0;
-            while (q < end && ascii_digit((unsigned char)*q)) count = count * 10 + (size_t)(*q++ - '0');
-        }
-        for (size_t i = 0; i < count; ++i, ++taken) {
-            int blank = align == 'R' ? taken < pad : taken >= slots - pad;
-            *write++ = blank ? ' ' : *source++;
-        }
-    }
-    *write = '\0';
-    return out;
+    return fmt_pattern_apply(text, p, end, align);
 }
 
 /* A width before the justification ('6R0,', "2'0'R", '30L') wraps a value
@@ -4019,10 +4083,20 @@ static const char *numeric_format(const char *text, const char *mask)
         if (leading > (SIZE_MAX - 9) / 10) return NULL;
         leading = leading * 10 + (size_t)(*p++ - '0');
     }
+    size_t leading_digits = (size_t)(p - mask);
+    /* A fill character between the width and the justification, as in
+       '12*R2$,' (tests/tafc/fmt-rare-elements.b). */
+    char leading_fill = 0;
+    if (leading && (*p == '\'' || *p == '"') && p[1] && p[2] == *p) {
+        leading_fill = p[1];
+        p += 3;
+    } else if (leading && *p && !ascii_alpha((unsigned char)*p) && (p[1] == 'L' || p[1] == 'R')) {
+        leading_fill = *p++;
+    }
     if (*p != 'L' && *p != 'R') return NULL;
     char align = *p++;
-    int precision = -1, scale = -1, zero = 0, thousands = 0, dollar = 0, extended = 0, cut = 0;
-    char credit = 0, fill = ' ', ampersand_fill = 0;
+    int precision = -1, scale = -1, zero = 0, thousands = 0, dollar = 0, franc = 0, extended = 0, cut = 0;
+    char credit = 0, fill = leading_fill ? leading_fill : ' ', ampersand_fill = 0;
     if (ascii_digit((unsigned char)*p)) precision = *p++ - '0';
     if (precision >= 0 && ascii_digit((unsigned char)*p)) { scale = *p++ - '0'; extended = 1; }
     /* The options, in any order, as FormatString::CompileFormat reads them
@@ -4043,7 +4117,8 @@ static const char *numeric_format(const char *text, const char *mask)
         else if (*p == 'Z' || *p == 'z') zero = 1;
         else if (*p == ',') thousands = 1;
         else if (*p == '$') dollar = 1;
-        else if (strchr("CDEMN", *p)) credit = *p;
+        else if (*p == 'F') franc = 1; /* a second $: 'R2F$' gives $$1234.57 */
+        else if (strchr("BCDEMN", *p)) credit = *p;
         else if (strchr("cde", *p)) credit = (char)(*p - 'a' + 'A');
         else if (*p == '&' && p[1]) ampersand_fill = *++p;
         else return NULL;
@@ -4052,7 +4127,7 @@ static const char *numeric_format(const char *text, const char *mask)
     if (*p) {
         fill = *p == '%' ? '0' : *p == '*' ? '*' : ' ';
         ++p;
-        if (!ascii_digit((unsigned char)*p)) return NULL;
+        if (!ascii_digit((unsigned char)*p) || leading_fill) return NULL;
         while (ascii_digit((unsigned char)*p)) {
             if (width > (SIZE_MAX - 9) / 10) fail("FMT width too large");
             width = width * 10 + (size_t)(*p++ - '0');
@@ -4071,7 +4146,16 @@ static const char *numeric_format(const char *text, const char *mask)
        FMT(' ', 'R2') is 0.00, FMT('1,234', 'R2') 1234.00 (TAFC PB201214,
        tests/tafc/conversion-text.b). */
     int empty = !text[strspn(text, " ")];
-    if (empty && align == 'L') return "";
+    if (empty && align == 'L' && leading_digits != 1) {
+        /* '' stays '' under L with no width and is the fill in a width,
+           but in a leading width of one digit it is 0, as under R:
+           FMT('', '12L2,') is 12 blanks, FMT('', 'L2,#8') 8 blanks and
+           FMT('', '6L2,') "0.00  " (tests/tafc/fmt-rare-elements.b). */
+        char *blank = allocate(width);
+        memset(blank, fill, width);
+        blank[width] = '\0';
+        return blank;
+    }
     const char *original = text;
     text = empty ? "0" : lone_number(without_commas(text));
     /* Z gives '' for zero and drops leading zeros; otherwise the number
@@ -4086,7 +4170,15 @@ static const char *numeric_format(const char *text, const char *mask)
         /* Text that is not a number is only justified in the width. */
         size_t length = strlen(text);
         if (leading) return wrap_blocks(text, width, align, fill);
-        if (length >= width) return text;
+        if (length == width || !width) return text;
+        if (length > width) {
+            /* A #, % or * width cuts text as it cuts a number:
+               FMT('Hello World', 'L2,#8') is "Hello Wo". */
+            char *kept = allocate(width);
+            memcpy(kept, align == 'R' ? text + (length - width) : text, width);
+            kept[width] = '\0';
+            return kept;
+        }
         char *out = allocate(width);
         memset(out, fill, width);
         memcpy(out + (align == 'R' ? width - length : 0), text, length);
@@ -4127,7 +4219,7 @@ static const char *numeric_format(const char *text, const char *mask)
     if (precision < 0 && n.places) number = fmt_decimal(n, n.places);
     int is_zero = number[strspn(number, "0.")] == '\0';
     /* Z leaves nothing of a zero, no $ and no sign code either. */
-    if (zero && is_zero) { negative = 0; number = ""; dollar = 0; credit = 'N'; }
+    if (zero && is_zero) { negative = 0; number = ""; dollar = 0; franc = 0; credit = 'N'; }
     /* Group the whole digits in threes. */
     size_t len = strlen(number), whole = strcspn(number, ".");
     size_t commas = thousands && whole > 3 ? (whole - 1) / 3 : 0;
@@ -4142,14 +4234,15 @@ static const char *numeric_format(const char *text, const char *mask)
     switch (credit) {
     case 'C': after = negative ? "CR" : "  "; break;
     case 'D': after = negative ? "  " : "DB"; break;
+    case 'B': after = negative ? "DB" : "  "; break;
     case 'M': after = negative ? "-" : " "; break;
     case 'E': before = negative ? "<" : " "; after = negative ? ">" : " "; break;
     default: break; /* N: no minus sign at all */
     }
     /* $ comes before the minus sign and before E's bracket: $-7.00, $<7.00>. */
-    size_t used = strlen(before) + (dollar ? 1 : 0) + strlen(body) + strlen(after);
+    size_t used = strlen(before) + (dollar ? 1 : 0) + (franc ? 1 : 0) + strlen(body) + strlen(after);
     char *joined = allocate(used);
-    sprintf(joined, "%s%s%s%s", dollar ? "$" : "", before, body, after);
+    sprintf(joined, "%s%s%s%s%s", dollar ? "$" : "", franc ? "$" : "", before, body, after);
     if (leading && used > width) return wrap_blocks(joined, width, align, fill);
     /* A #, % or * width keeps the end of a longer result under R and its
        start under L: FMT('0001234', 'R2,$#12') is 0,001,234.00. */
@@ -4272,10 +4365,153 @@ const char *jbc_fmt(const char *text, const char *mask, const char *file, int li
     return fmt_mask(text, mask, file, line, column);
 }
 
+static int fmt_justification(char c)
+{
+    return c && strchr("LRTUQlrtuq", c) != NULL;
+}
+
+/* The end of the options at p, which FormatString::CompileFormat reads in
+   any order: the decimals and the scaling once, as one or two digits, and
+   the letters and signs. */
+static const char *fmt_options_end(const char *p)
+{
+    int digits = 0;
+    for (;; ++p) {
+        if (ascii_digit((unsigned char)*p)) {
+            if (digits++) break;
+            if (ascii_digit((unsigned char)p[1])) ++p;
+        } else if (*p == '&' && p[1]) {
+            ++p;
+        } else if (!*p || !strchr(",$FZzTtNMDdCcBEe", *p)) {
+            break;
+        }
+    }
+    return p;
+}
+
+/* Rewrite the options at p to w: f and the pound sign, as byte 163 or
+   as its two UTF-8 bytes, are F, a second $ (tests/tafc/fmt-pound.b); <
+   is E; b is B; P and p change nothing and go. Returns the end of what
+   was read. */
+static const char *fmt_canonical_options(const char *p, char **w)
+{
+    for (; *p; ++p) {
+        if ((unsigned char)*p == 0xC2 && (unsigned char)p[1] == 0xA3) ++p;
+        if (*p == 'f' || (unsigned char)*p == 0xA3) *(*w)++ = 'F';
+        else if (*p == '<') *(*w)++ = 'E';
+        else if (*p == 'b') *(*w)++ = 'B';
+        else if (*p == 'P' || *p == 'p') continue;
+        else if (*p == '&' && p[1]) { *(*w)++ = *p++; *(*w)++ = *p; }
+        else if (ascii_digit((unsigned char)*p) || strchr(",$FZzTtNMDdCcBEe", *p)) *(*w)++ = *p;
+        else break;
+    }
+    return p;
+}
+
+/* The spellings FormatString::CompileFormat reads in TAFC PB201214 that
+   mean what another one does, rewritten to that one
+   (TAFC-DEEP-DIVE.md, section 3; tests/tafc/fmt-rare-elements.b): the
+   justification in lower case; Q and QR, which are R, and QL, which is L,
+   after a width; and the options fmt_canonical_options names. U stays:
+   fmt_mask pads for it. The mask itself comes back when nothing changes. */
+static const char *fmt_canonical(const char *mask)
+{
+    const char *p = mask + strspn(mask, "0123456789");
+    size_t digits = (size_t)(p - mask);
+    if ((*p == '\'' || *p == '"') && p[1] && p[2] == *p) p += 3;
+    else if (digits && *p && !ascii_alpha((unsigned char)*p) && !ascii_digit((unsigned char)*p)
+             && fmt_justification(p[1]))
+        ++p;
+    if (!fmt_justification(*p) || (!digits && strchr("UQuq", *p))) return mask;
+    char *out = allocate(strlen(mask) + 1), *w = out;
+    memcpy(w, mask, (size_t)(p - mask));
+    w += p - mask;
+    char align = (char)(*p >= 'a' ? *p - 'a' + 'A' : *p);
+    ++p;
+    if (align == 'Q') {
+        align = *p == 'L' ? 'L' : 'R';
+        if (*p == 'L' || *p == 'R') ++p;
+    }
+    *w++ = align;
+    p = fmt_canonical_options(p, &w);
+    strcpy(w, p);
+    return strcmp(out, mask) ? out : mask;
+}
+
+static const char *fmt_blanks(size_t width, char fill)
+{
+    if (width == SIZE_MAX) fail("FMT width too large");
+    char *out = allocate(width);
+    memset(out, fill, width);
+    out[width] = '\0';
+    return out;
+}
+
 static const char *fmt_mask(const char *text, const char *mask, const char *file, int line, int column)
 {
     /* An empty mask returns the value unchanged (TAFC PB201214). */
     if (!*mask) return text;
+    /* U alone is no format: the value comes back, with STATUS() 1. */
+    if (!strcmp(mask, "U") || !strcmp(mask, "u")) return text;
+    size_t width_digits = strspn(mask, "0123456789");
+    int blank_value = !text[strspn(text, " ")];
+    if (width_digits) {
+        const char *u = mask + width_digits, *q = mask;
+        size_t width = read_decimal_count(&q, u);
+        char fill = ' ';
+        if ((*u == '\'' || *u == '"') && u[1] && u[2] == *u) { fill = u[1]; u += 3; }
+        else if (*u && fmt_justification(u[1]) && !ascii_alpha((unsigned char)*u)) fill = *u++;
+        /* Under Q a blank value is blank in a width of two digits and 0
+           in any other: FMT('', '10Q') is 10 blanks, FMT('', '4Q') "   0". */
+        if ((*u == 'Q' || *u == 'q') && blank_value) {
+            if (width_digits == 2) return fmt_blanks(width, fill);
+            text = "0";
+        }
+        if (*u == 'U' || *u == 'u') {
+            /* U justifies to the left and neither cuts nor wraps:
+               FMT('Hello World', '10U') is the text. A blank value with
+               decimals is 0 but in a width of two digits, as under L. */
+            char *options = allocate(strlen(u) + 1), *w = options;
+            *w++ = 'L';
+            const char *rest = fmt_canonical_options(u + 1, &w);
+            int decimals = 0;
+            for (const char *d = options + 1; d < w; ++d) decimals |= ascii_digit((unsigned char)*d);
+            strcpy(w, rest);
+            if (blank_value && decimals && width_digits != 2) text = "0";
+            const char *inner = fmt_mask(text, options, file, line, column);
+            size_t length = strlen(inner);
+            if (length >= width) return inner;
+            char *out = (char *)fmt_blanks(width, fill);
+            memcpy(out, inner, length);
+            return out;
+        }
+    }
+    const char *canonical = fmt_canonical(mask);
+    int justified = canonical != mask || fmt_justification(mask[width_digits])
+                    || (mask[width_digits] && fmt_justification(mask[width_digits + 1]));
+    mask = canonical;
+    if (width_digits && width_digits <= 2 && mask[width_digits] && !justified) {
+        /* Digits and options with no justification, as '10D' and '2,':
+           the digits format the number as they do alone and the options
+           then mark it; text stays as it is. */
+        char *options = allocate(strlen(mask) + 1), *w = options;
+        *w++ = 'R';
+        const char *rest = fmt_canonical_options(mask + width_digits, &w);
+        *w = '\0';
+        int letters = 1;
+        for (const char *d = mask + width_digits; *d; ++d) letters &= !ascii_digit((unsigned char)*d);
+        if (!*rest && letters) {
+            char *digits = allocate(width_digits);
+            memcpy(digits, mask, width_digits);
+            digits[width_digits] = '\0';
+            if (blank_value && width_digits == 2) return "";
+            const char *number = fmt_mask(text, digits, file, line, column);
+            struct decimal n;
+            if (!*number || !parse_decimal(number, &n) || !options[1]) return number;
+            const char *marked = numeric_format(number, options);
+            return marked ? marked : number;
+        }
+    }
     struct md_mask md;
     if (md_parse(mask, &md)) return md_output(text, &md);
     const char *converted = mc_conversion(text, mask, file, line, column);
@@ -4308,7 +4544,7 @@ static const char *fmt_mask(const char *text, const char *mask, const char *file
             fill = p[1];
             p += 3;
         } else if (*p && !ascii_alpha((unsigned char)*p) && !ascii_digit((unsigned char)*p)
-                   && (p[1] == 'L' || p[1] == 'R')) {
+                   && (p[1] == 'L' || p[1] == 'R' || p[1] == 'T')) {
             /* A fill character before the justification: '40=L', '18.L'. */
             fill = *p++;
         }
@@ -4338,16 +4574,18 @@ static const char *fmt_mask(const char *text, const char *mask, const char *file
     /* '' is 0 to a precision and blank in a width: FMT('', 'R6') is
        0.000000 and FMT('', '30L') 30 spaces (tests/tafc/fmt-t24-masks.b). */
     if (precision >= 0) {
-        /* Blanks alone are as '', 0 but in L without a width, and commas
-           in a number are dropped: FMT(' ', 'R2') is 0.00, FMT('', 'L2')
-           '' and FMT('1,234', 'L2') 1234.00 (TAFC PB201214,
-           tests/tafc/conversion-text.b). */
-        if (!text[strspn(text, " ")]) {
-            if (align == 'L' && !width) return "";
-            text = "0";
-        }
-        const char *number = lone_number(without_commas(text));
-        if (fmt_number(&number, &n)) text = fmt_number_text(n, (size_t)precision);
+        /* Blanks alone are as '', and commas in a number are dropped:
+           FMT(' ', 'R2') is 0.00, FMT('', 'L2') '' and FMT('1,234', 'L2')
+           1234.00 (TAFC PB201214, tests/tafc/conversion-text.b).
+           A blank value is 0 under R; under L and T it is '' with no
+           width, the fill in a width and 0 in a leading width of one
+           digit: FMT('', '12T2') is 12 blanks, FMT('', 'L2%5') 00000 and
+           FMT('', '4L2') 0.00 (tests/tafc/fmt-rare-elements.b). */
+        int stays = blank_value && align != 'R' && width_digits != 1;
+        if (stays && !width) return "";
+        if (blank_value) text = stays ? "" : "0";
+        const char *number = stays ? "" : lone_number(without_commas(text));
+        if (*number && fmt_number(&number, &n)) text = fmt_number_text(n, (size_t)precision);
     }
     if (!width) return text;
     size_t length = strlen(text);
@@ -4385,6 +4623,45 @@ static const char *fmt_mask(const char *text, const char *mask, const char *file
     return out;
 
 unsupported:
+    {
+        /* A pattern after options, or after a width or digits: the value
+           is formatted by what stands before the pattern, the pattern
+           takes that, and a width then justifies the result:
+           FMT(1234567, 'R2,#3-#4') is ",56-7.00", FMT(1234567, '10R#5')
+           "     34567" and FMT('abc', '10**R') "abR"
+           (tests/tafc/fmt-patterns.b). */
+        const char *q = mask + width_digits, *just;
+        if ((*q == '\'' || *q == '"') && q[1] && q[2] == *q && (q[3] == 'L' || q[3] == 'R')) q += 3;
+        else if (width_digits && *q && !ascii_alpha((unsigned char)*q) && (q[1] == 'L' || q[1] == 'R')) ++q;
+        just = q;
+        char side = 'L';
+        if (*q == 'L' || *q == 'R' || (*q == 'T' && !width_digits)) {
+            side = *q++;
+            q = fmt_options_end(q);
+        }
+        if (*q && strchr("#%*(\\", *q) && (q > just || width_digits)) {
+            const char *from = q > just ? just : mask;
+            size_t head = (size_t)(q - from);
+            char *before = allocate(head);
+            memcpy(before, from, head);
+            before[head] = '\0';
+            /* T with options before a pattern formats as L does. */
+            if (side == 'T') before[0] = 'L';
+            const char *value = q == just && blank_value ? "" : text;
+            if (head > 1 || q == just) value = fmt_mask(value, before, file, line, column);
+            value = fmt_pattern_apply(value, q, q + strlen(q), side);
+            if (q == just || !width_digits) return value;
+            size_t outer_length = (size_t)(just - mask);
+            char *outer = allocate(outer_length + 1);
+            memcpy(outer, mask, outer_length);
+            outer[outer_length] = side;
+            outer[outer_length + 1] = '\0';
+            return fmt_mask(value, outer, file, line, column);
+        }
+        /* Text after the options is the result: 'R1,5' gives 5 and
+           'R2$,ab' ab. */
+        if (just == mask && q > mask && *q) return q;
+    }
     /* TAFC PB201214 formats with a mask that starts with no FMT code, such
        as '|', '@ID' or INTEREST from T24's X 'text' typos, as ''
        (tests/tafc/fmt-masks.b). */

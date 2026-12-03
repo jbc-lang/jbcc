@@ -216,6 +216,23 @@ Found by running the programs of `tests/io`, `tests/programs` and
 
 ### Added
 
+- The `@` names TAFC PB201214 knows and T24 does not use: `@CR`, `@LF`,
+  `@TAB`, `@ESC`, `@FF`, `@USER.RETURN.CODE`, `@APPLICATION.ID` and
+  `@USER.TYPE` (`tests/tafc/at-rare-names.b`). jbcc rejected them as
+  unsupported system variables.
+- The FMT elements TAFC PB201214 reads and T24 does not use
+  (`tests/tafc/fmt-rare-elements.b`, `fmt-patterns.b`, `fmt-pound.b`):
+  the `U` and `Q`
+  justifications and the justification in lower case; the options `F`,
+  the pound sign, `<`, `B` and `P`; a fill character before `T` and before options;
+  digits with options and no justification (`'10D'`); `%n` and `*n`
+  slots, a backslash and groups in parentheses in a pattern; a pattern
+  after options, a width or digits; `T` before a pattern; and text after
+  the options as the result. jbcc gave the mask's text for most of them.
+  Two results that jbcc had change with them: a blank value under `L` or
+  `T` with decimals in a width of two digits is blank, where jbcc gave 0
+  (`FMT('', '12L2')`), and `'L(#3)(#4)'` and `'L#3\\##2'` follow the
+  group and backslash rules.
 - IOCTL commands 60 (`JIOCTL_COMMAND_SEQ_NO_DELIMITER`) and 62
   (`JIOCTL_COMMAND_SEQ_CHANGE_RECORDSIZE`) on a sequential file, which T24
   uses to read and write files without line ends: after 60, WRITESEQ adds

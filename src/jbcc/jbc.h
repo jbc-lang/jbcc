@@ -124,6 +124,8 @@ extern jbc_variable jbc_record_id;
 extern jbc_variable jbc_record;
 extern jbc_variable jbc_filename;
 extern jbc_variable jbc_company_no;
+extern jbc_variable jbc_user_return_code;
+extern jbc_variable jbc_application_id;
 extern jbc_variable jbc_default_file;
 
 /* Runtime helpers the generated code calls by their jbc.c names. */

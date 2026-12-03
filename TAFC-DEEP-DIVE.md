@@ -58,9 +58,10 @@ DYNTOXML, XMLTODYN and XMLTOXML.
       each run in TAFC and jbcc (below). The plain faults are fixed, each
       with a recorded probe; the unknown codes are counted, none added.
 - [x] 3. FMT: the mask characters (below). The elements T24 uses are
-      fixed; the ones it does not use are listed and not added.
+      fixed; the ones it does not use were added on request.
 - [x] 4. The `@` variables (below). jbcc agrees on every name it has;
-      eight names TAFC knows are not in jbcc and no release uses them.
+      the eight names TAFC knows that no release uses were added on
+      request.
       The `@(-n)` cursor codes were probed earlier
       (`tests/tafc/at-minus-codes.b`).
 - [x] 5. The runtime error messages (below): the ids the runtime names,
@@ -384,30 +385,63 @@ Literal masks in `FMT`, `FMTS` and after a value (`X 'mask'`), about
 | lower-case option | 1: `'Rc#9'` in R19 |
 | `U`, `Q`, `F`, `B`, `<`, `P`, `\`, several `%` or `*`, text after `)` | none |
 
-### Not added: TAFC reads them, T24 does not use them
+### Added on request (2026-12-03, `tests/tafc/fmt-rare-elements.b`, `fmt-patterns.b`)
 
-- `U` justifies to the left and never cuts or wraps: `10U` of
-  `Hello World` is the text. `Q` and `QR` are `R`, `QL` is `L`; `4Q` of
-  `''` is `   0`.
-- Lower-case `l`, `r`, `t`, `u`, `q` as the justification.
-- `F` and `f` are `$`. `<` is `E`. `B` adds `DB` after a negative value
-  and two blanks after another. `P` changed nothing in the values
-  probed, so what it does is not known.
-- `T` after a fill character (`10*T`) and before a pattern (`T#10`).
-- A width and options together with a fill (`12*R2$,`), and a width with
-  a pattern (`10R#5`).
-- `%n` and `*n` with no letter before them, several `%` and `*` slots in
-  one pattern (`L%3-%4`), `\` before a byte to take it as text, and a
-  pattern in parentheses with text after it, which TAFC drops
-  (`L(#3) #3-#4` gives three characters).
-- Decimals with a pattern of several slots (`R2,#3-#4`).
-- `FMT(X, 'R1,5')` is `5` in TAFC: the text after the options is the
-  result. jbcc gives `''`.
+T24 uses none of these. Two more sweeps (2,777 results with the first)
+gave the rules; jbcc now agrees on all but the cases under "Left".
+
+- `U` after a width justifies to the left and never cuts or wraps: `10U`
+  of `Hello World` is the text. `Q` and `QR` are `R`, `QL` is `L`. The
+  justification may be in lower case; after `Q` only an upper-case `R` or
+  `L` is read.
+- `F`, `f` and the pound sign (byte 163, or its two UTF-8 bytes) are a
+  second `$` (`R2F$` gives `$$1234.57`; `tests/tafc/fmt-pound.b`), `<` is `E`,
+  `B` and `b` add `DB` after a negative value and two blanks after
+  another, and `P` and `p` change nothing in any value probed.
+- A fill character between the width and `T` (`10*T`, which still pads
+  with blanks) and before options (`12*R2$,`).
+- Digits and options with no justification (`10D`, `2,`, `22C`): the
+  digits format the number as they do alone and the options mark it.
+- A blank value under `L`, `T`, `U` and `Q` with decimals is `''` with no
+  width, blank in a width of two digits and 0 in a width of one
+  (`12L2` and `4L2`). Under `Q` it is so without decimals too (`4Q` gives
+  `   0`). Under `R` it is 0.
+- Patterns: `%n` and `*n` are slots with their own padding, also several
+  in one pattern and with no letter before them; `\` before a byte makes
+  it text; the first parenthesis opens a group and is not text, the one
+  that closes the group ends the pattern (`L(#3) #3-#4` gives three
+  characters, `L#3(#2)` five) and parentheses inside the group are text;
+  `#0` is no slot.
+- A pattern after options (`R2,#3-#4`), after a width (`10R#5`,
+  `10*R#3-#2`) and after digits (`10**R`, `4#3`): the value is formatted
+  by what stands before the pattern and a width justifies the result.
+- `T` before a pattern cuts the value into runs of as many characters as
+  the pattern has slots; each run fills the pattern and text marks join
+  them. TAFC counts the runs by the pattern's whole length, so text in
+  the pattern loses the end of the value.
+- Text after the options is the result: `R1,5` gives `5`, `R2$,ab` `ab`.
 - `FMT(X, 'U')` is X with STATUS() 1 and `FMT(X, 'Q')` is `''`.
+
+### Left
+
+- A width, a justification and a pattern with no decimals (`10R#5`,
+  `10L#5`, `10U#5`, `4R#5`) give the right result in TAFC and spoil the
+  variable passed: its length becomes twice the width and 1, and it holds
+  the value, a NUL, bytes left from earlier calls and the result
+  (`1234567` becomes 21 bytes, `31323334353637 00 6C64 2020202020
+  3334353637 00`). A copy made before the call keeps the value. With
+  decimals (`10R2#5`) or without the width (`R#5`) the variable is left
+  alone. It is a fault in TAFC's formatter, which works in the
+  variable's buffer, and what it leaves depends on earlier calls, so
+  jbcc does not copy it: the variable keeps its value.
+- After `Q` a lower-case letter is text with odd results: `10ql` gives
+  nine blanks and `l`, `10ql2` eight and `ll`. jbcc gives `Rl`.
+- `5T#3`, a width with `T` and a pattern, and three digits with options
+  (`100D`), where TAFC makes `''` a 0 again.
+- `10U2#5` of `''` is blank in TAFC and `0.00` in jbcc.
 
 ### Open
 
-- Whether to add any of the above is Alexander's call; none is used.
 - `RunConv_Format` (960 lines) was not read: the probes covered what the
   compiler accepts, not every path of the formatter.
 
@@ -464,21 +498,19 @@ far as a container without a terminal shows). `@PARASENTENCE` equals
 `@COMMAND`, `@LOGNAME` equals `@ACCOUNT` and `@UDTNO` equals `@USERNO`
 in both. Nothing was changed.
 
-### Not added: TAFC knows them, T24 does not use them
+### Added on request (2026-12-03, `tests/tafc/at-rare-names.b`)
 
-jbcc rejects these eight names ("unsupported system variable"). No
-release from R07 to R19 uses any of them.
+No release from R07 to R19 uses any of these eight.
 
-| Name | TAFC |
+| Name | TAFC and jbcc |
 | --- | --- |
 | `@CR`, `@LF`, `@TAB`, `@ESC`, `@FF` | `CHAR(13)`, `CHAR(10)`, `CHAR(9)`, `CHAR(27)`, `CHAR(12)` |
-| `@USER.RETURN.CODE` | `0` at start; can be assigned and read back |
-| `@APPLICATION.ID` | `''` at start; can be assigned and read back |
-| `@USER.TYPE` | `''` in the container; shares its number with `@TTY` |
+| `@USER.RETURN.CODE` | `0` at start; assigned and read back, also across CALL |
+| `@APPLICATION.ID` | `''` at start; assigned and read back, also across CALL |
+| `@USER.TYPE` | `@TTY`: it shares its number |
 
 ### Open
 
-- Whether to add the eight names is Alexander's call.
 - `@USER.TYPE` against `@TTY` on a real terminal was not probed.
 - Which statement sets `@USER.RETURN.CODE` besides an assignment was not
   looked for.
