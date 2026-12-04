@@ -1,0 +1,5 @@
+CRT @(-1):@(5,3):"jBC"
+CRT SYSTEM(2):"x":SYSTEM(3):" ":SYSTEM(14)
+SLEEP 0
+MSLEEP 1
+RQM 0

@@ -2569,7 +2569,7 @@ void jbc_assign_system(const char *value, const char *key, const char *file, int
     (void)file, (void)line, (void)column;
 }
 
-#if defined(JBC_SESSION) && defined(JBC_TERMINAL) && !defined(__wasi__)
+#if defined(JBC_SESSION) && defined(JBC_TERMINAL)
 static const char *assigned_system_key(const char *key)
 {
     for (struct assigned_key *a = assigned_keys; a; a = a->next)
@@ -12147,13 +12147,42 @@ void jbc_wake(const char *port)
 #ifdef JBC_TERMINAL
 #ifdef __wasi__
 /* The playground provides a finite byte stream in place of a terminal. */
+static unsigned char *stream_held;
+static size_t stream_held_length, stream_held_offset;
+
 static int stream_input_byte(void)
 {
-    if (!input_data) return fgetc(stdin);
-    int c = input_data->bytes[input_data->offset++];
-    if (input_data->offset == input_data->length) drop_input_chunk();
-    return c;
+    if (input_data) {
+        int c = input_data->bytes[input_data->offset++];
+        if (input_data->offset == input_data->length) drop_input_chunk();
+        return c;
+    }
+    if (stream_held_offset < stream_held_length) return stream_held[stream_held_offset++];
+    return fgetc(stdin);
 }
+
+#ifdef JBC_SESSION
+/* SYSTEM(14) counts the bytes still to read. The stream is finite, so the
+   rest of it is read and held for the INPUT statements that follow. */
+static const char *pending_stdin_bytes(uintmax_t *bytes)
+{
+    size_t capacity = stream_held_length;
+    int c;
+    while ((c = fgetc(stdin)) != EOF) {
+        if (stream_held_length == capacity) {
+            if (capacity > SIZE_MAX / 2) return "pending input too long";
+            capacity = capacity ? 2 * capacity : 128;
+            unsigned char *grown = realloc(stream_held, capacity);
+            if (!grown) return "out of memory";
+            stream_held = grown;
+        }
+        stream_held[stream_held_length++] = (unsigned char)c;
+    }
+    if (ferror(stdin)) return "cannot query pending input bytes";
+    *bytes = stream_held_length - stream_held_offset;
+    return NULL;
+}
+#endif
 
 int jbc_input(jbc_variable *out, const char *cursor, const char *limit_text, int suppress_newline, int discard_excess,
               const char *timeout_text, const char *file, int line, int column)
@@ -12163,7 +12192,7 @@ int jbc_input(jbc_variable *out, const char *cursor, const char *limit_text, int
     if (limit < -1) numeric_error(file, line, column, "negative INPUT length");
     if (timeout_text) numeric_error(file, line, column, "timed INPUT is unavailable in the browser");
     if (limit == -1) {
-        int ready = input_data != NULL;
+        int ready = input_data != NULL || stream_held_offset < stream_held_length;
         if (!ready) {
             int c = fgetc(stdin);
             ready = c != EOF && ungetc(c, stdin) != EOF;
@@ -12547,6 +12576,7 @@ int jbc_input(jbc_variable *out, const char *cursor, const char *limit_text, int
     if (!timed_out) count_userstat(&input_count);
     return !timed_out;
 }
+#endif
 
 #ifdef JBC_SESSION
 const char *jbc_system(const char *code, const char *file, int line, int column)
@@ -12558,10 +12588,15 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
         return jbc_port_number(file, line, column);
     if (!jbc_compare(code, "19", -1)) return jbc_login_name();
     if (!jbc_compare(code, "24", -1)) {
+#ifdef __wasi__
+        /* The playground's input is a byte stream, which echoes nothing. */
+        return "0";
+#else
         if (jbc_hushed) return "0";
         if (input_echo >= 0) return input_echo ? "1" : "0";
         struct termios mode;
         return !tcgetattr(STDIN_FILENO, &mode) && (mode.c_lflag & ECHO) ? "1" : "0";
+#endif
     }
     /* 1036: blocked record locks and a second count, 0 here, as TAFC
        PB201214 gives 0^0 (tests/tafc/system-clock-t24.b). */
@@ -12652,11 +12687,17 @@ const char *jbc_system(const char *code, const char *file, int line, int column)
         return "0";
     }
     fflush(stdout);
+#ifdef __wasi__
+    uintmax_t pending;
+    const char *error = pending_stdin_bytes(&pending);
+    if (error) numeric_error(file, line, column, error);
+#else
     int bytes;
     const char *error = pending_stdin_bytes(&bytes);
     if (error) numeric_error(file, line, column, error);
 
     uintmax_t pending = bytes > 0 ? (unsigned)bytes : 0;
+#endif
     for (const struct input_chunk *chunk = input_data; chunk; chunk = chunk->next)
         pending += chunk->length - chunk->offset;
     return pending ? size_value(pending) : "0";
@@ -12710,7 +12751,6 @@ const char *jbc_cursor(const char *col, const char *row, const char *file, int l
              (int32_t)((uint32_t)x + 1));
     return out;
 }
-#endif
 #endif
 
 #ifdef JBC_REPORT
