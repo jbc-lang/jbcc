@@ -1,0 +1,7 @@
+C=** Error [ JEDI_FILEOP_FORMAT_ERROR ] **^File operation command format error R=JEDI_FILEOP_FORMAT_ERR]JEDI_FILEOP_FORMAT_ERR
+C=Account Name ^ ** Error [ 201 ] ** ^Unable to open file nosuchaccount R=201]nosuchaccount]201
+C=[ 417 ] File H3]D created , type = J4^[ 417 ] File H3 created , type = J4 R=417]H3]D]J4]]JEDI_FILEOP_CREATE_OK^417]H3]J4]]JEDI_FILEOP_CREATE_OK
+C=[ 417 ] File H4]D created , type = J4^[ 417 ] File H4 created , type = J4 R=417]H4]D]J4]]JEDI_FILEOP_CREATE_OK^417]H4]J4]]JEDI_FILEOP_CREATE_OK
+C=Account Name ^ ** Error [ 201 ] ** ^Unable to open file  R=201]]201
+H3
+H4

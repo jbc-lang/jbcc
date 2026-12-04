@@ -1,0 +1,32 @@
+CREATE.FILE A1 1 1 C=[ 417 ] File A1]D created , type = J4^[ 417 ] File A1 created , type = J4 R=417]A1]D]J4]]JEDI_FILEOP_CREATE_OK^417]A1]J4]]JEDI_FILEOP_CREATE_OK
+    A1
+create.file A2 1 1 C=[ 417 ] File A2]D created , type = J4^[ 417 ] File A2 created , type = J4 R=417]A2]D]J4]]JEDI_FILEOP_CREATE_OK^417]A2]J4]]JEDI_FILEOP_CREATE_OK
+    A1 A2
+Create-File A3 1 1 C= R=(shell)
+    A1 A2
+CREATE.file A4 1 1 C= R=(shell)
+    A1 A2
+create-FILE A5 1 1 C= R=(shell)
+    A1 A2
+CREATE-FILE A6 1 1 C=[ 417 ] File A6]D created , type = J4^[ 417 ] File A6 created , type = J4 R=417]A6]D]J4]]JEDI_FILEOP_CREATE_OK^417]A6]J4]]JEDI_FILEOP_CREATE_OK
+    A1 A2 A6
+CREATE-FILE A7 1 1 C=[ 417 ] File A7]D created , type = J4^[ 417 ] File A7 created , type = J4 R=417]A7]D]J4]]JEDI_FILEOP_CREATE_OK^417]A7]J4]]JEDI_FILEOP_CREATE_OK
+    A1 A2 A6 A7
+CREATE-FILE A8 1 1 C=[ 417 ] File A8]D created , type = J4^[ 417 ] File A8 created , type = J4 R=417]A8]D]J4]]JEDI_FILEOP_CREATE_OK^417]A8]J4]]JEDI_FILEOP_CREATE_OK
+    A1 A2 A6 A7 A8
+CLEAR.FILE A6 C= R=
+    A1 A2 A6 A7 A8
+clear.file A7 C= R=
+    A1 A2 A6 A7 A8
+Clear-File A8 C= R=(shell)
+    A1 A2 A6 A7 A8=rec
+CLEAR.file A6 C= R=(shell)
+    A1 A2 A6=rec A7 A8=rec
+DELETE.FILE A6 C= R=
+    A1 A2 A7 A8=rec
+delete.file A7 C= R=
+    A1 A2 A8=rec
+Delete-File A8 C= R=(shell)
+    A1 A2 A8=rec
+DELETE.file A1 C= R=(shell)
+    A1 A2 A8=rec

@@ -9513,6 +9513,58 @@ struct create_options {
     uint64_t stamp;
 };
 
+/* The names TAFC PB201214 runs a file command by (the aliases of its bin
+   programs, observed 2026-12-04, tests/tafc/file-command-names.b): the
+   name, its lower case, and both with a full stop for the hyphen. Other
+   spellings go to the shell, as in TAFC. */
+static int file_command_name(const char *word, const char *name)
+{
+    char lower[16], dotted[16], dotted_lower[16];
+    size_t length = strlen(name);
+    if (length >= sizeof lower) return 0;
+    for (size_t i = 0; i <= length; ++i) {
+        char c = name[i];
+        lower[i] = (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+        dotted[i] = c == '-' ? '.' : c;
+        dotted_lower[i] = lower[i] == '-' ? '.' : lower[i];
+    }
+    return !strcmp(word, name) || !strcmp(word, lower) || !strcmp(word, dotted)
+           || !strcmp(word, dotted_lower);
+}
+
+/* The words of a CREATE-FILE or DELETE-FILE command as TAFC PB201214's
+   JBASEParseCommandLine1 leaves them (observed 2026-12-04, tests/tafc/
+   file-command-*.b): the words that start with a hyphen before any
+   other are options, and so is the last word from its first `(`. The
+   letters of the first kind go to dashes and those of the second to
+   parens. Another word that starts with `(` loses it and a `)` at its end.
+   words[0] stays the command's name. Returns the number of words left. */
+static int command_options(char **words, int count, struct hashed_bytes *dashes,
+                           struct hashed_bytes *parens)
+{
+    int first = 1;
+    while (first < count && words[first][0] == '-') {
+        hashed_add(dashes, words[first] + 1, strlen(words[first] + 1));
+        ++first;
+    }
+    memmove(words + 1, words + first, (size_t)(count - first) * sizeof *words);
+    count -= first - 1;
+    char *open = count > 1 ? strchr(words[count - 1], '(') : NULL;
+    if (open) {
+        hashed_add(parens, open + 1, strlen(open + 1));
+        *open = '\0';
+        if (!*words[count - 1]) --count;
+    }
+    for (int i = 1; i < count; ++i) {
+        if (words[i][0] != '(') continue;
+        size_t length = strlen(++words[i]);
+        if (length && words[i][length - 1] == ')') words[i][length - 1] = '\0';
+    }
+    hashed_add(dashes, "", 1);
+    hashed_add(parens, "", 1);
+    return count;
+}
+
 static void create_text(struct hashed_bytes *out, const char *a, const char *b, const char *c)
 {
     hashed_add(out, a, strlen(a));
@@ -9595,6 +9647,28 @@ static int create_section(const struct create_options *o, const char *name, int 
     return 0;
 }
 
+/* A line of input for CREATE-FILE's question: what DATA stacked, or else
+   the terminal. */
+static const char *account_answer(void)
+{
+    struct hashed_bytes b = {0};
+    for (;;) {
+        int c;
+        if (input_data) {
+            c = input_data->bytes[input_data->offset++];
+            if (input_data->offset == input_data->length) drop_input_chunk();
+        } else {
+            c = fgetc(stdin);
+        }
+        if (c == EOF || c == '\n') break;
+        if (c != '\r') hashed_add(&b, &(char){(char)c}, 1);
+    }
+    hashed_add(&b, "", 1);
+    const char *answer = jbc_concat((char *)b.data, "");
+    free(b.data);
+    return answer;
+}
+
 /* Run a CREATE-FILE command. Returns its exit status, or -1 when the
    command is another one. out[0] gets what it prints and out[1] the
    RETURNING value. */
@@ -9605,10 +9679,20 @@ static int hashed_create_file(const char *command, struct hashed_bytes out[2])
     int count = 0;
     for (char *word = strtok(text, " \t"); word && count < 64; word = strtok(NULL, " \t"))
         words[count++] = word;
-    if (!count || (strcmp(words[0], "CREATE-FILE") && strcmp(words[0], "create-file"))) {
+    if (!count || !file_command_name(words[0], "CREATE-FILE")) {
         free(text);
         return -1;
     }
+    struct hashed_bytes dashes = {0}, parens = {0};
+    count = command_options(words, count, &dashes, &parens);
+    /* -S: nothing is printed, and RETURNING gets the exit status and 0
+       when it is not 0. (I): the file goes into an account's directory,
+       the home directory of the user of that name. TAFC looks the name up
+       in the MD file first; jbcc has none. */
+    int silent = strchr((char *)dashes.data, 'S') != NULL;
+    int account = strchr((char *)parens.data, 'I') != NULL;
+    free(dashes.data);
+    free(parens.data);
     struct create_options o = {0};
     o.type = '4';
     o.method = 5;
@@ -9673,6 +9757,23 @@ static int hashed_create_file(const char *command, struct hashed_bytes out[2])
         }
     }
     int status = 0;
+    size_t asked = 0;
+    if (account) {
+        hashed_add(&out[0], "Account Name ", 13);
+        fflush(stdout);
+        const char *answer = account_answer();
+        hashed_add(&out[0], "\n", 1);
+        asked = out[0].length;
+        struct passwd *user = *answer ? getpwnam(answer) : NULL;
+        if (!user) {
+            create_report(out, jbc_concat(" ** Error [ 201 ] ** \nUnable to open file ", answer),
+                          jbc_concat("201\375", jbc_concat(answer, "\375201")));
+            free(text);
+            return 1;
+        }
+        const char *base = name ? strrchr(name, '/') : NULL;
+        if (name) name = jbc_concat(jbc_concat(user->pw_dir, "/"), base ? base + 1 : name);
+    }
     if (!name) {
         create_report(out, "[ 200 ] No file name specified", "200\375JEDI_FILEOP_NO_FILE_NAME");
         status = 1;
@@ -9694,6 +9795,11 @@ static int hashed_create_file(const char *command, struct hashed_bytes out[2])
         if (section != 'A') status = create_section(&o, name, 1, sizes[0], out);
         if (!status && section != 'D')
             status = create_section(&o, name, 0, sizes[section ? 0 : 1], out);
+    }
+    if (silent) {
+        out[0].length = asked;
+        out[1].length = 0;
+        if (status) create_text(&out[1], size_value((size_t)status), "\376", "0");
     }
     free(text);
     return status;
@@ -10053,24 +10159,72 @@ static void remove_disk_file(struct memory_file *f)
     f->disk = NULL;
 }
 
+/* DELETE-FILE -r or (R): each word names one file, which goes alone, its
+   dictionary or data section staying (TAFC PB201214, observed 2026-12-04,
+   tests/tafc/file-command-delete.b). TAFC walks into a directory and
+   never comes back: the loop that skips `.` and `..` reads no further
+   entry (delete-fileC.c's DeleteSingleFile in jbc-internals' asm/bin), so
+   it does not end. jbcc leaves a directory and says it is not a file. */
+static void delete_named_file(const char *name, struct hashed_bytes out[2])
+{
+    struct memory_file *f = disk_section("", name);
+    if (!f || f->disk->type == 'U') {
+        create_report(out, jbc_concat(jbc_concat("[ 201 ] ", name), " is not a file name"),
+                      jbc_concat("201\375", jbc_concat(name, "\375JEDI_FILEOP_NO_SUCH_FILE")));
+        return;
+    }
+    remove_disk_file(f);
+    create_report(out, jbc_concat(jbc_concat("FILE ", name), " DELETED"),
+                  jbc_concat("JEDI_FILEOP_DELETEFILE_OK\375",
+                             jbc_concat(name, "\375JEDI_FILEOP_DELETEFILE_OK")));
+}
+
 /* Run a CLEAR-FILE or DELETE-FILE command. Returns its exit status, or -1
    when the command is another one. out[0] gets what it prints and out[1]
    the RETURNING value. */
 static int file_command(const char *command, struct hashed_bytes out[2])
 {
-    char *text = hashed_memory(strlen(command) + 1), *words[4] = {NULL, NULL, NULL, NULL};
+    while (*command == ' ' || *command == '\t') ++command;
+    size_t length = strcspn(command, " \t");
+    char *verb = hashed_memory(length + 1);
+    memcpy(verb, command, length);
+    verb[length] = '\0';
+    int clear = file_command_name(verb, "CLEAR-FILE");
+    int known = clear || file_command_name(verb, "DELETE-FILE");
+    free(verb);
+    if (!known) return -1;
+    char *text = hashed_memory(strlen(command) + 1), *words[64];
     strcpy(text, command);
+    if (clear) {
+        /* CLEAR-FILE takes no options: TAFC's JBASEParseCommandLine3 only
+           drops a `(` that the words start with and a `)` they end with
+           (observed 2026-12-04, tests/tafc/file-command-option-rules.b). */
+        char *rest = text + length;
+        while (*rest == ' ' || *rest == '\t') ++rest;
+        size_t end = strlen(rest);
+        while (end && (rest[end - 1] == ' ' || rest[end - 1] == '\t')) rest[--end] = '\0';
+        if (end && rest[end - 1] == ')') rest[--end] = '\0';
+        if (*rest == '(') *rest = ' ';
+    }
     int count = 0, status = 0;
-    for (char *word = strtok(text, " \t"); word && count < 4; word = strtok(NULL, " \t"))
+    for (char *word = strtok(text, " \t"); word && count < 64; word = strtok(NULL, " \t"))
         words[count++] = word;
-    int clear = count && (!strcmp(words[0], "CLEAR-FILE") || !strcmp(words[0], "clear-file"));
-    if (!clear && (!count || (strcmp(words[0], "DELETE-FILE") && strcmp(words[0], "delete-file")))) {
+    int recursive = 0;
+    if (!clear) {
+        struct hashed_bytes dashes = {0}, parens = {0};
+        count = command_options(words, count, &dashes, &parens);
+        recursive = strchr((char *)dashes.data, 'r') || strchr((char *)parens.data, 'R');
+        free(dashes.data);
+        free(parens.data);
+    }
+    if (recursive) {
+        for (int i = 1; i < count; ++i) delete_named_file(words[i], out);
         free(text);
-        return -1;
+        return 0;
     }
     const char *word = count > 1 ? words[1] : "";
     int section = !strcmp(word, "DICT") ? 'D' : !strcmp(word, "DATA") ? 'A' : 0;
-    const char *name = words[section ? 2 : 1];
+    const char *name = count > (section ? 2 : 1) ? words[section ? 2 : 1] : NULL;
     if (name) name = jbc_concat(name, "");
     free(text);
     const char *base = name ? strrchr(name, '/') : NULL;

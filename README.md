@@ -2894,7 +2894,19 @@ describes the formats ([J4](https://jbc-lang.org/pages/j4_file_format.html),
   `EXECUTE "DELETE-FILE [DICT|DATA] name"` removes both sections or one,
   with TAFC's messages and RETURNING values. DELETE-FILE removes a UD
   directory with all it holds. The runtime runs the three commands
-  itself, also through PERFORM and CHAIN.
+  itself, also through PERFORM and CHAIN, by the names TAFC's programs
+  have: `CREATE-FILE`, `create-file`, `CREATE.FILE` and `create.file`, and
+  the same for the other two.
+- Options as TAFC takes them: for CREATE-FILE and DELETE-FILE, words
+  that start with `-` before the others, and the last word from its `(`.
+  `CREATE-FILE -S` prints nothing and leaves RETURNING empty, or the exit
+  status and 0 after an error; `CREATE-FILE ... (I)` asks `Account Name`
+  and makes the file in the home directory of that user (TAFC looks in
+  the MD file first; jbcc has none). `DELETE-FILE -r` or `(R)` deletes
+  each word's file alone, the other section staying; TAFC never returns
+  from a directory there, and jbcc reports one as no file. CLEAR-FILE
+  takes no options, only dropping a `(` at the start of its words and a
+  `)` at the end (`tests/tafc/file-command-*.b`).
 - Every statement reads its group from the file and writes it back, so
   nothing is held between statements, and locks what it works on as TAFC
   does, so processes of jbcc and of TAFC can read and write one file

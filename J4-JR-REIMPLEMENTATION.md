@@ -264,7 +264,21 @@ recorded output and file checksums (`create.tafc.stdout`,
     DELETE-FILE [DICT|DATA] name
 
 - Words after the name are ignored. The commands are also taken in
-  lower case.
+  lower case, and with a full stop for the hyphen (`CLEAR.FILE`,
+  `delete.file`), the names TAFC's programs have in its `bin`.
+- Options (observed 2026-12-04, `tests/tafc/file-command-*.b`): DELETE-FILE
+  takes words that start with `-` before the others and the last word
+  from its `(` as options, and drops a `(` that starts another word with
+  the `)` at its end. `-r` or `R` in brackets deletes each word's file
+  alone: `FILE name DELETED` (`JEDI_FILEOP_DELETEFILE_OK]name]
+  JEDI_FILEOP_DELETEFILE_OK`) or `[ 201 ] name is not a file name` for
+  every word, `DICT` included, the other section staying and no `Q`
+  written. On a directory TAFC loops for ever (its loop over the entries
+  skips `.` without reading on); jbcc reports the directory as no file.
+  CLEAR-FILE takes no options: a `-x` is the file name, and a `(` that
+  its words start with and a `)` they end with are dropped, so
+  `CLEAR-FILE (DICT name)` clears the dictionary. With a select list
+  active, CLEAR-FILE keeps it.
 - CLEAR-FILE clears the data section, and the dictionary after DICT. It
   prints nothing when it works. A name that does not open gives
   ` ** Error [ 201 ] ** ` and `Unable to open file name` (with `DICT `
@@ -414,7 +428,9 @@ fails; TAFC has the same order.
 | DELETE-FILE of an open UD file | not probed | decision 16 |
 | DELETE-FILE and JEDIFILEPATH | not probed | each section is looked up by itself, so they can come from different directories |
 | Multiple data sections | `CREATE-FILE A,B` makes `A]MB` | not supported: `A,B` is taken as a file name |
-| CREATE-FILE options | `(S` and other option letters, `NETWORK`, `FRAMESIZE=` | not supported: a word without `=` is read as a size, and `FRAMESIZE=` is ignored |
+| CREATE-FILE options | `-S` (silent) and `(I)` (an account), observed; `NETWORK`, `FRAMESIZE=` | `-S` and `(I)` as TAFC, with the account found by its user's home directory only (TAFC reads the MD file first); other letters are ignored as in TAFC; `FRAMESIZE=` is ignored |
+| CREATE-FILE sizes | `1)` taken as 1, so probably anything after the digits; not probed further | only digits and commas |
+| DELETE-FILE -r of a directory | walks in and never returns | the directory stays, reported as no file |
 | CREATE-FILE with descending `INTMODS` | also prints a `HASHR: Error` line and blank lines to the terminal | prints only the 416 message |
 | CREATE-FILE on a path that cannot be written | not probed | `CREATE-FILE: cannot create ...` on standard error, exit status 1 |
 | JR limits in CREATE-FILE | not probed | `INTMODS` must fit the header's 485 slots; an `EXTMODS` modulo is at most 509 |
