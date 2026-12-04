@@ -1,5 +1,15 @@
 # News
 
+## 2026-12-04 · Cursor control in the playground (0.17.0)
+
+[jbcc 0.17.0](https://pypi.org/project/jbcc/0.17.0/) lets programs in the
+browser draw on a screen. `@(col, row)` and the one-argument `@(n)` codes,
+`SYSTEM()`, `SLEEP`, `MSLEEP` and `RQM` now translate for the playground,
+which gains a terminal for its output: `SYSTEM(2)` and `SYSTEM(3)` give
+its size and `SYSTEM(14)` counts the standard input not yet read. `KEYIN`,
+`IN`, `ECHO` and timed `INPUT` stay unavailable there. Native programs
+are unchanged.
+
 ## 2026-12-03 · jBASE files on disk (0.16.0)
 
 [jbcc 0.16.0](https://pypi.org/project/jbcc/0.16.0/) reads, writes and

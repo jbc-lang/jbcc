@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 (2026-12-04)
 
-### Features
+### Added
 
 - In the browser (`jbcc.browser`, the playground), `@(col, row)` and the
   one-argument `@(n)` codes, `SYSTEM()`, `SLEEP`, `MSLEEP` and `RQM` are
