@@ -95,3 +95,26 @@ def test_browser_translation_lowers_cache_declarations(tmp_path):
     )
     assert run.returncode == 0, run.stderr
     assert run.stdout == 'True\n'
+
+
+def test_browser_translation_takes_the_terminal_statements(tmp_path):
+    """The playground's terminal shows @(col, row) and SYSTEM(2) and (3) give
+    its size; SLEEP, MSLEEP and RQM wait there as natively."""
+    source = ROOT / 'tests/programs/browser-terminal.b'
+    (tmp_path / 'main.b').write_bytes(source.read_bytes())
+    script = (
+        'from pathlib import Path\n'
+        'from jbcc.browser import translate\n'
+        "c = translate([Path('main.b')], include_resolver=lambda *_: None)\n"
+        "print(all(call in c for call in ('jbc_cursor(', 'jbc_system(', "
+        "'jbc_sleep(', 'jbc_msleep(')))\n"
+    )
+    run = subprocess.run(
+        [sys.executable, '-c', script],
+        cwd=tmp_path,
+        env={'PYTHONPATH': str(ROOT / 'src')},
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout == 'True\n'

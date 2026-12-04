@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- In the browser (`jbcc.browser`, the playground), `@(col, row)` and the
+  one-argument `@(n)` codes, `SYSTEM()`, `SLEEP`, `MSLEEP` and `RQM` are
+  taken; they were refused as unavailable. The cursor codes are the vt100
+  ones written natively. `SYSTEM(2)` and `SYSTEM(3)` read `COLUMNS` and
+  `LINES`, `SYSTEM(14)` counts the bytes of standard input not yet read
+  and `SYSTEM(24)` is 0, since the input is a byte stream that echoes
+  nothing. `KEYIN`, `IN`, `ECHO` and timed `INPUT` stay unavailable there
+  (`tests/programs/browser-terminal.b`).
+
 ## 0.16.0 (2026-12-03)
 
 ### Behaviour changes

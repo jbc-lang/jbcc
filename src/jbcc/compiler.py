@@ -2128,7 +2128,6 @@ class Compiler:
             self.api_call(token, arity, kind, form)
 
     def cursor_expression(self, opening):
-        self.host_only(opening, 'terminal cursor operations')
         self.terminal = True
         self.expect('(')
         col = self.expression()
@@ -2613,7 +2612,6 @@ class Compiler:
             ):
                 self.uses_timestamp = True
             if word == "SYSTEM":
-                self.host_only(target)
                 self.terminal = True
                 self.uses_session = True
                 self.needs_arguments = True
@@ -6321,7 +6319,6 @@ class Compiler:
             and not (self.word in self.matrices and self.following.word == '(')
         ):
             opening = self.current
-            self.host_only(opening)
             self.advance()
             self.uses_sleep = True
             duration = (
@@ -6333,7 +6330,6 @@ class Compiler:
         elif self.statement_word('RQM'):
             # RQM is SLEEP under another name (guide, RQM).
             opening = self.current
-            self.host_only(opening)
             self.advance()
             self.uses_sleep = True
             duration = (
@@ -6460,7 +6456,6 @@ class Compiler:
             and not (self.word in self.matrices and self.following.word == '(')
         ):
             opening = self.current
-            self.host_only(opening)
             self.advance()
             self.uses_sleep = True
             duration = (
