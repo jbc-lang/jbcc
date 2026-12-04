@@ -326,6 +326,34 @@ def test_q_pointer_opens_another_file(compiler):
     assert run.stdout.decode() == 'Q\nnuts\nno alias\n'
 
 
+def test_recursive_delete_leaves_a_directory(compiler):
+    """DELETE-FILE -r of a directory: TAFC PB201214 walks into it and does
+    not come back (observed 2026-12-04; its loop over the entries skips `.`
+    without reading on). jbcc's own decision: the directory and what is in
+    it stay, and the word is reported as no file."""
+    source = compiler.work / 'recursive.b'
+    source.write_text(
+        """    EXECUTE "CREATE-FILE NOTES TYPE=UD" CAPTURING C
+    EXECUTE "CREATE-FILE PLACE/STOCK 1 1" CAPTURING C
+    EXECUTE "DELETE-FILE -r NOTES PLACE PLACE/STOCK" CAPTURING C RETURNING R
+    CRT CHANGE(C, @FM, "|")
+    CRT CHANGE(CHANGE(R, @FM, "|"), @VM, "]")
+    OPEN "NOTES" TO F THEN CRT "NOTES opens"
+    OPEN "PLACE/STOCK" TO F ELSE CRT "PLACE/STOCK is gone"
+    OPEN "DICT", "PLACE/STOCK" TO F THEN CRT "its dictionary stays"
+"""
+    )
+    run = compiler.run_native(source, cwd=compiler.work, env=ENV)
+    assert (run.returncode, run.stderr) == (0, b'')
+    assert run.stdout.decode() == (
+        '[ 201 ] NOTES is not a file name|[ 201 ] PLACE is not a file name'
+        '|FILE PLACE/STOCK DELETED\n'
+        '201]NOTES]JEDI_FILEOP_NO_SUCH_FILE|201]PLACE]JEDI_FILEOP_NO_SUCH_FILE'
+        '|JEDI_FILEOP_DELETEFILE_OK]PLACE/STOCK]JEDI_FILEOP_DELETEFILE_OK\n'
+        'NOTES opens\nPLACE/STOCK is gone\nits dictionary stays\n'
+    )
+
+
 @pytest.mark.parametrize('type', ['J4', 'JR', 'J3', 'JP', 'UD'])
 def test_created_file_takes_records(compiler, type):
     source = compiler.work / 'made.b'

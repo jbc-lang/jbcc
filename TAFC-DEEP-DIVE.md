@@ -12,7 +12,7 @@ what TAFC does. Nothing here changes jbcc without a recorded probe.
 
 ## What is there
 
-`../jbc-internals/asm/<library>/asm/` holds, for each `libTAFC*` library,
+`../jbc-internals/asm/lib/<library>/asm/` holds, for each `libTAFC*` library,
 `index.tsv` (address, section, file, symbol), one listing per function in
 `functions/`, `symbols.txt` and `data-sections.txt` (the strings).
 
@@ -76,6 +76,8 @@ DYNTOXML, XMLTODYN and XMLTOXML.
       FOR with a step below 1 under prime, is changed to TAFC's.
 - [x] 8. The XML functions (below). DYNTOXML's empty elements and
       XMLTODYN without a stylesheet follow TAFC now.
+- [x] 9. The file commands, from the `bin` programs (below): their other
+      names and their options follow TAFC now.
 
 ## 1. SYSTEM(n)
 
@@ -813,3 +815,48 @@ text and plain XML output. They differ in:
 - The white space and error text with a stylesheet follow the XSLT
   engine; matching Xalan there would mean writing its serializer.
 - DYNTOXMLEXT, which R19 calls and PB201214 does not have, still stops.
+
+## 9. The file commands (`asm/bin`)
+
+`../jbc-internals/asm/bin/` holds TAFC's `bin` programs the same way,
+with `aliases.tsv` for the names that are links to another program.
+CREATE-FILE, CLEAR-FILE and DELETE-FILE are small jBC programs
+(`create-file.b`, `clear-file.b`, `delete-file.b`) with C helpers
+(`CreateFileSection`, `DeleteFile`, `DeleteSingleFile`). They parse the
+command line and call `JediFileOp` in `libTAFCjbase`, which jbcc had
+followed by observation (J4-JR-REIMPLEMENTATION.md). What they showed,
+each point probed (`tests/tafc/file-command-*.b`):
+
+1. Names: each program also answers to its lower case and to a full stop
+   for the hyphen (`CREATE.FILE`, `clear.file`). Other spellings are not
+   programs. jbcc took only the hyphenated names.
+2. CREATE-FILE and DELETE-FILE parse with `JBASEParseCommandLine1`:
+   leading `-` words and the last word from its `(` are options; another
+   word that starts with `(` loses it and a `)` at its end.
+3. CREATE-FILE: `S` among the `-` options leaves out the messages
+   (RETURNING is empty, or the exit status and 0); `I` in brackets asks
+   `Account Name ` and puts the file, by its last name part, in the
+   account's directory: the user's home directory (`JBASEgetpwnam`),
+   probed. The code reads the MD file first and follows a `D` or `Q`
+   record there; not probed, as the image has no MD. An answer that is
+   no account gives 201, `Unable to open file`. The code drops
+   `JEDI_FILEOP_NO_CREATE_SPEC` from `JediFileOp` without a message; not
+   met.
+4. DELETE-FILE: `r` among the `-` options or `R` in brackets deletes each
+   word with `JediOpen` and `JediDeleteFile`, one section, and prints
+   `JEDI_FILEOP_DELETEFILE_OK` or `JEDI_FILEOP_NO_SUCH_FILE` for each.
+   For a directory it reads the entries, and its loop skips `.` and `..`
+   by jumping back without reading the next one, so it never ends: kept
+   as a difference. `JEDI_FILEOP_DELETEFILE_FAIL` (with the error number)
+   was not met.
+5. CLEAR-FILE parses with `JBASEParseCommandLine3`, which has no options:
+   it drops a `(` at the start of the words and a `)` at the end. The
+   program also selects to a variable and writes a list after clearing,
+   which looked like keeping the active select list; probed, the list
+   stays as it was and RTNLIST gets none, as jbcc already did.
+
+The other commands that T24 runs through EXECUTE (`COMO`, `SELECT`,
+`SSELECT`, `HUSH`, `COPY`, `DELETE`, `CLEARSELECT`, `GET.LIST`,
+`SAVE.LIST`) are in `asm/bin` too, except SELECT and SSELECT, which are
+jQL in `libTAFCjql`. jbcc passes them to the shell; implementing them
+would be a new line of work.

@@ -1,0 +1,8 @@
+C= R= sel=0
+keys [k1 k2 ]
+C= R=
+rtn []
+pass [k1 k2 ]
+CLEAR-FILE C1 (S) C= R= k1=- m1=c
+CLEAR-FILE C1 C2 C= R= k1=- m1=c
+CLEAR-FILE DATA C1 (X) C= R= k1=- m1=c

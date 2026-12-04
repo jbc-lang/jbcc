@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+Found by reading the disassembly of TAFC PB201214's `bin` programs
+(jbc-internals' `asm/bin`) and probing what it showed
+(`tests/tafc/file-command-*.b`, TAFC-DEEP-DIVE.md section 9):
+
+- `EXECUTE "CREATE.FILE ..."`, `create.file`, `CLEAR.FILE`, `clear.file`,
+  `DELETE.FILE` and `delete.file` run the file commands, as in TAFC,
+  where they are names of the same programs. They went to the shell,
+  which had no such command; R19 runs them 83 times.
+- The options of the file commands: words that start with `-` before the
+  others and the last word from its `(` are options of CREATE-FILE and
+  DELETE-FILE, and a `(` that starts another word is dropped with the `)`
+  at its end. jbcc took them as names or sizes and gave a format error.
+  `CREATE-FILE -S` is silent, `CREATE-FILE ... (I)` asks for an account
+  and makes the file in its user's home directory, and `DELETE-FILE -r`
+  or `(R)` deletes each word's file alone. CLEAR-FILE takes no options,
+  as in TAFC: it only drops a `(` that its words start with and a `)` at
+  their end.
+
 ## 0.17.0 (2026-12-04)
 
 ### Added
