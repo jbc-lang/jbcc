@@ -1,5 +1,16 @@
 # News
 
+## 2026-12-04 · TAFC's file commands by all their names (0.18.0)
+
+[jbcc 0.18.0](https://pypi.org/project/jbcc/0.18.0/) runs `CREATE.FILE`,
+`CLEAR.FILE` and `DELETE.FILE`, and their lower-case forms, as the file
+commands they are in TAFC, where they went to the shell before; T24 R19
+runs them 83 times. The commands also take TAFC's options:
+`CREATE-FILE -S` is silent, `CREATE-FILE ... (I)` makes the file in an
+account's home directory, and `DELETE-FILE -r` deletes each named file
+alone. Each rule comes from reading TAFC's own programs in disassembly
+and probing what they showed.
+
 ## 2026-12-04 · Cursor control in the playground (0.17.0)
 
 [jbcc 0.17.0](https://pypi.org/project/jbcc/0.17.0/) lets programs in the
