@@ -22,7 +22,8 @@ maintains the programmer’s guide, grammar, and function catalogue.
 
 Open the [online jBC playground](https://online.jbc-lang.org/) to edit a
 multi-file project. The browser compiles and runs your code and saves
-projects locally.
+projects locally. The playground has terminal support: a program can
+position the cursor with `@(col, row)` and draw on a screen of 80 by 24.
 
 The [jbc-playground repository](https://github.com/jbc-lang/jbc-playground)
 maintains the site, browser tests, and local development commands.
