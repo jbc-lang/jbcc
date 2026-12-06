@@ -76,8 +76,25 @@ def is_file(self):
     return JOB['probes'][key]
 
 
+UNPACKED = {}
+
+
+def unpacked(value):
+    """jobs.unpack, parsed once per worker: R19's 30 MB component
+    catalogue comes with every job."""
+    if isinstance(value, dict) and set(value) == {'blob_json'}:
+        name = value['blob_json']
+        if name not in UNPACKED:
+            UNPACKED[name] = unpack(STORE, value)
+        return UNPACKED[name]
+    return value
+
+
+MEMBERS = {}
+
+
 def callbacks(described, collected):
-    kwargs = {name: unpack(STORE, value) for name, value in described.items()}
+    kwargs = {name: unpacked(value) for name, value in described.items()}
     if kwargs.get('source_filter') == 'recorded':
 
         def source_filter(path, source):
@@ -252,10 +269,12 @@ def replay_unit(job, collected):
     if isinstance(package_directives, list) and package_directives:
         raise Miss('package_directives given with tokens')
     if 'component_members' in kwargs and kwargs['component_members']:
-        kwargs['component_members'] = {
-            name: tuple(value)
-            for name, value in kwargs['component_members'].items()
-        }
+        members = kwargs['component_members']
+        if id(members) not in MEMBERS:
+            MEMBERS[id(members)] = {
+                name: tuple(value) for name, value in members.items()
+            }
+        kwargs['component_members'] = MEMBERS[id(members)]
     try:
         unit = compiler.compile_unit(
             Path(inputs['path']),
