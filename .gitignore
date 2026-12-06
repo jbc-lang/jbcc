@@ -9,3 +9,5 @@
 /playground/test-results/
 /.cache/
 uv.lock
+
+/node_modules/

@@ -1,0 +1,1201 @@
+{
+ "compiler_fields": {
+  "in_init": [
+   "api_call",
+   "argument_positions",
+   "assigned",
+   "assignment_facts",
+   "body",
+   "browser",
+   "c_functions",
+   "calls",
+   "clear_assignments",
+   "common_scalars",
+   "commons",
+   "component_members",
+   "continued_loops",
+   "default_precision",
+   "defer_unassigned_reads",
+   "depth",
+   "emulation",
+   "encoding",
+   "for_assignments",
+   "for_candidates",
+   "for_stack",
+   "formals",
+   "functions",
+   "gosub_sites",
+   "goto_sites",
+   "has_goto",
+   "has_indirect_call",
+   "has_unstructured_jumps",
+   "is_function",
+   "labels",
+   "local_arrays",
+   "loop_exit_assignments",
+   "loop_stack",
+   "loops",
+   "mat_parameter_storage",
+   "matrices",
+   "maybe_assigned",
+   "names",
+   "needs_arguments",
+   "next_warning",
+   "omitted_concatenations",
+   "opens_local_files",
+   "package",
+   "path",
+   "pending_matrices",
+   "prime",
+   "recording",
+   "references",
+   "relax_access",
+   "return_targets",
+   "routine",
+   "saved_steps",
+   "scalar_fields",
+   "separate_external_arities",
+   "sets_precision",
+   "statement_stops",
+   "stub_c_functions",
+   "stub_void_results",
+   "tafc_strict",
+   "tafj_literals",
+   "tafj_syntax",
+   "targets",
+   "temporaries",
+   "terminal",
+   "undeclared_accessors",
+   "undeclared_tables",
+   "unit",
+   "uses_cache",
+   "uses_callonexit",
+   "uses_chdir",
+   "uses_execute",
+   "uses_hashed_files",
+   "uses_host_info",
+   "uses_hush",
+   "uses_math",
+   "uses_putenv",
+   "uses_regexp",
+   "uses_report",
+   "uses_saved_lists",
+   "uses_sequential",
+   "uses_session",
+   "uses_sleep",
+   "uses_startup_clock",
+   "uses_subroutine_exists",
+   "uses_timestamp",
+   "uses_userstats",
+   "uses_utf",
+   "uses_xml",
+   "warned_tables",
+   "warnings"
+  ],
+  "outside_init": {
+   "current": 1986,
+   "file_handle_name": 3583,
+   "has_expression_writes": 6774,
+   "pending_assignment_error": 6807,
+   "possible_go": 6802,
+   "previous": 1985,
+   "tokens": 6808
+  }
+ },
+ "compiler_methods": {
+  "__init__": {
+   "line": 1848,
+   "module": "compiler/core"
+  },
+  "advance": {
+   "line": 1982,
+   "module": "compiler/core"
+  },
+  "arithmetic": {
+   "line": 3126,
+   "module": "compiler/part-c"
+  },
+  "array_indices": {
+   "line": 2868,
+   "module": "compiler/core"
+  },
+  "array_update_function": {
+   "line": 3262,
+   "module": "compiler/part-c"
+  },
+  "assignment_error": {
+   "line": 2076,
+   "module": "compiler/core"
+  },
+  "assignment_indices": {
+   "line": 2836,
+   "module": "compiler/core"
+  },
+  "at_program_end": {
+   "line": 3652,
+   "module": "compiler/part-c"
+  },
+  "begin_loop": {
+   "line": 4686,
+   "module": "compiler/part-d"
+  },
+  "bracket_arguments": {
+   "line": 2815,
+   "module": "compiler/core"
+  },
+  "c_function_call": {
+   "line": 5227,
+   "module": "compiler/part-e"
+  },
+  "c_function_declaration": {
+   "line": 5204,
+   "module": "compiler/part-e"
+  },
+  "call_arguments": {
+   "line": 5319,
+   "module": "compiler/part-e"
+  },
+  "call_statement": {
+   "line": 5368,
+   "module": "compiler/part-e"
+  },
+  "call_symbol": {
+   "line": 5196,
+   "module": "compiler/part-e"
+  },
+  "callj_statement": {
+   "line": 3682,
+   "module": "compiler/part-c"
+  },
+  "case_statement": {
+   "line": 4550,
+   "module": "compiler/part-d"
+  },
+  "change_or_convert_statement": {
+   "line": 3218,
+   "module": "compiler/part-c"
+  },
+  "check_component_access": {
+   "line": 5056,
+   "module": "compiler/part-d"
+  },
+  "checked_matrix": {
+   "line": 5675,
+   "module": "compiler/part-e"
+  },
+  "checked_read": {
+   "line": 2114,
+   "module": "compiler/core"
+  },
+  "clause": {
+   "line": 3132,
+   "module": "compiler/part-c"
+  },
+  "clear_statement": {
+   "line": 4733,
+   "module": "compiler/part-d"
+  },
+  "clearfile_statement": {
+   "line": 3547,
+   "module": "compiler/part-c"
+  },
+  "clearselect_statement": {
+   "line": 4319,
+   "module": "compiler/part-d"
+  },
+  "close_statement": {
+   "line": 4440,
+   "module": "compiler/part-d"
+  },
+  "component_call": {
+   "line": 5128,
+   "module": "compiler/part-d"
+  },
+  "component_call_member": {
+   "line": 5009,
+   "module": "compiler/part-d"
+  },
+  "component_constant": {
+   "line": 5048,
+   "module": "compiler/part-d"
+  },
+  "conditional": {
+   "line": 3150,
+   "module": "compiler/part-c"
+  },
+  "conditional_arms": {
+   "line": 3156,
+   "module": "compiler/part-c"
+  },
+  "conditional_expression": {
+   "line": 3082,
+   "module": "compiler/part-c"
+  },
+  "continue_statement": {
+   "line": 4697,
+   "module": "compiler/part-d"
+  },
+  "cursor_expression": {
+   "line": 2130,
+   "module": "compiler/core"
+  },
+  "declaration": {
+   "line": 5500,
+   "module": "compiler/part-e"
+  },
+  "declaration_member": {
+   "line": 5530,
+   "module": "compiler/part-e"
+  },
+  "del_statement": {
+   "line": 3301,
+   "module": "compiler/part-c"
+  },
+  "delete_statement": {
+   "line": 3538,
+   "module": "compiler/part-c"
+  },
+  "dimension_bounds": {
+   "line": 5470,
+   "module": "compiler/part-e"
+  },
+  "dimension_common_scalar": {
+   "line": 5610,
+   "module": "compiler/part-e"
+  },
+  "emit": {
+   "line": 2043,
+   "module": "compiler/core"
+  },
+  "emit_direct_call": {
+   "line": 4998,
+   "module": "compiler/part-d"
+  },
+  "emit_jump": {
+   "line": 5418,
+   "module": "compiler/part-e"
+  },
+  "end_loop": {
+   "line": 4760,
+   "module": "compiler/part-d"
+  },
+  "end_loop_body": {
+   "line": 4692,
+   "module": "compiler/part-d"
+  },
+  "error": {
+   "line": 2011,
+   "module": "compiler/core"
+  },
+  "execute_statement": {
+   "line": 3720,
+   "module": "compiler/part-c"
+  },
+  "exit_statement": {
+   "line": 4710,
+   "module": "compiler/part-d"
+  },
+  "expect": {
+   "line": 2006,
+   "module": "compiler/core"
+  },
+  "expression": {
+   "line": 2896,
+   "module": "compiler/part-c"
+  },
+  "expression_tail": {
+   "line": 2961,
+   "module": "compiler/part-c"
+  },
+  "field_file_key": {
+   "line": 4151,
+   "module": "compiler/part-d"
+  },
+  "file_error_and_lock_arms": {
+   "line": 3605,
+   "module": "compiler/part-c"
+  },
+  "file_error_arm": {
+   "line": 3638,
+   "module": "compiler/part-c"
+  },
+  "file_failed": {
+   "line": 3661,
+   "module": "compiler/part-c"
+  },
+  "file_failure_arguments": {
+   "line": 3667,
+   "module": "compiler/part-c"
+  },
+  "file_handle_expression": {
+   "line": 3568,
+   "module": "compiler/part-c"
+  },
+  "file_key": {
+   "line": 4123,
+   "module": "compiler/part-d"
+  },
+  "file_lock_statement": {
+   "line": 3593,
+   "module": "compiler/part-c"
+  },
+  "file_setting": {
+   "line": 3673,
+   "module": "compiler/part-c"
+  },
+  "find_statement": {
+   "line": 3374,
+   "module": "compiler/part-c"
+  },
+  "following": {
+   "line": 1979,
+   "module": "compiler/core"
+  },
+  "for_statement": {
+   "line": 4784,
+   "module": "compiler/part-d"
+  },
+  "function_call": {
+   "line": 4984,
+   "module": "compiler/part-d"
+  },
+  "get_argument_statement": {
+   "line": 5834,
+   "module": "compiler/part-e"
+  },
+  "groupstore_statement": {
+   "line": 3421,
+   "module": "compiler/part-c"
+  },
+  "guard": {
+   "line": 4771,
+   "module": "compiler/part-d"
+  },
+  "guarded_body": {
+   "line": 4885,
+   "module": "compiler/part-d"
+  },
+  "handle_name": {
+   "line": 3556,
+   "module": "compiler/part-c"
+  },
+  "host_only": {
+   "line": 2036,
+   "module": "compiler/core"
+  },
+  "identifier": {
+   "line": 4913,
+   "module": "compiler/part-d"
+  },
+  "ignored_expression": {
+   "line": 3799,
+   "module": "compiler/part-c"
+  },
+  "index_expressions": {
+   "line": 2824,
+   "module": "compiler/core"
+  },
+  "indexed_jump": {
+   "line": 5446,
+   "module": "compiler/part-e"
+  },
+  "ins_statement": {
+   "line": 3286,
+   "module": "compiler/part-c"
+  },
+  "ioctl_expression": {
+   "line": 4942,
+   "module": "compiler/part-d"
+  },
+  "is_format_mask": {
+   "line": 2915,
+   "module": "compiler/part-c"
+  },
+  "is_reuse_call": {
+   "line": 2872,
+   "module": "compiler/core"
+  },
+  "is_utf_call": {
+   "line": 5074,
+   "module": "compiler/part-d"
+  },
+  "jump_operator": {
+   "line": 5435,
+   "module": "compiler/part-e"
+  },
+  "known_system_name": {
+   "line": 2054,
+   "module": "compiler/core"
+  },
+  "label_number": {
+   "line": 5406,
+   "module": "compiler/part-e"
+  },
+  "list_operand": {
+   "line": 4292,
+   "module": "compiler/part-d"
+  },
+  "local_label": {
+   "line": 5409,
+   "module": "compiler/part-e"
+  },
+  "locate_call": {
+   "line": 3517,
+   "module": "compiler/part-c"
+  },
+  "locate_function": {
+   "line": 3493,
+   "module": "compiler/part-c"
+  },
+  "locate_function_ahead": {
+   "line": 3475,
+   "module": "compiler/part-c"
+  },
+  "locate_statement": {
+   "line": 3445,
+   "module": "compiler/part-c"
+  },
+  "location": {
+   "line": 2123,
+   "module": "compiler/core"
+  },
+  "logical_expression": {
+   "line": 3058,
+   "module": "compiler/part-c"
+  },
+  "loop_statement": {
+   "line": 4896,
+   "module": "compiler/part-d"
+  },
+  "matbuild_statement": {
+   "line": 5722,
+   "module": "compiler/part-e"
+  },
+  "matparse_statement": {
+   "line": 5741,
+   "module": "compiler/part-e"
+  },
+  "matrix_assignment": {
+   "line": 5761,
+   "module": "compiler/part-e"
+  },
+  "matrix_delimiter": {
+   "line": 5715,
+   "module": "compiler/part-e"
+  },
+  "matrix_file_statement": {
+   "line": 4081,
+   "module": "compiler/part-d"
+  },
+  "matrix_name": {
+   "line": 5669,
+   "module": "compiler/part-e"
+  },
+  "matrix_range": {
+   "line": 5705,
+   "module": "compiler/part-e"
+  },
+  "matrix_slot": {
+   "line": 5780,
+   "module": "compiler/part-e"
+  },
+  "matrix_storage_call": {
+   "line": 5633,
+   "module": "compiler/part-e"
+  },
+  "missing_concat_operand": {
+   "line": 2924,
+   "module": "compiler/part-c"
+  },
+  "open_statement": {
+   "line": 4478,
+   "module": "compiler/part-d"
+  },
+  "optional_file_handle": {
+   "line": 3574,
+   "module": "compiler/part-c"
+  },
+  "parameter": {
+   "line": 6767,
+   "module": "compiler/part-f"
+  },
+  "parse": {
+   "line": 6773,
+   "module": "compiler/part-f"
+  },
+  "postfix": {
+   "line": 2790,
+   "module": "compiler/core"
+  },
+  "prefix_step": {
+   "line": 5823,
+   "module": "compiler/part-e"
+  },
+  "primary": {
+   "line": 2144,
+   "module": "compiler/core"
+  },
+  "print_statement": {
+   "line": 4647,
+   "module": "compiler/part-d"
+  },
+  "printer_statement": {
+   "line": 4632,
+   "module": "compiler/part-d"
+  },
+  "read_record_statement": {
+   "line": 4169,
+   "module": "compiler/part-d"
+  },
+  "read_variable": {
+   "line": 2100,
+   "module": "compiler/core"
+  },
+  "readnext_call": {
+   "line": 4417,
+   "module": "compiler/part-d"
+  },
+  "readv_statement": {
+   "line": 4063,
+   "module": "compiler/part-d"
+  },
+  "record_api_call": {
+   "line": 2126,
+   "module": "compiler/core"
+  },
+  "record_read_arms": {
+   "line": 4208,
+   "module": "compiler/part-d"
+  },
+  "record_read_destination": {
+   "line": 4050,
+   "module": "compiler/part-d"
+  },
+  "recorded_expression": {
+   "line": 1988,
+   "module": "compiler/core"
+  },
+  "redeclare_matrix": {
+   "line": 5641,
+   "module": "compiler/part-e"
+  },
+  "remove_expression": {
+   "line": 3328,
+   "module": "compiler/part-c"
+  },
+  "remove_source_slot": {
+   "line": 3318,
+   "module": "compiler/part-c"
+  },
+  "remove_statement": {
+   "line": 3358,
+   "module": "compiler/part-c"
+  },
+  "render": {
+   "line": 6921,
+   "module": "compiler/part-f"
+  },
+  "replayed_expression": {
+   "line": 1997,
+   "module": "compiler/core"
+  },
+  "report_statement": {
+   "line": 4607,
+   "module": "compiler/part-d"
+  },
+  "reserved_name": {
+   "line": 2059,
+   "module": "compiler/core"
+  },
+  "reset_skipped_steps": {
+   "line": 6898,
+   "module": "compiler/part-f"
+  },
+  "reuse_scalar": {
+   "line": 2880,
+   "module": "compiler/core"
+  },
+  "runtime_c_function_call": {
+   "line": 5277,
+   "module": "compiler/part-e"
+  },
+  "saved_list_statement": {
+   "line": 4333,
+   "module": "compiler/part-d"
+  },
+  "scalar_argument": {
+   "line": 4925,
+   "module": "compiler/part-d"
+  },
+  "select_list": {
+   "line": 4284,
+   "module": "compiler/part-d"
+  },
+  "select_statement": {
+   "line": 4381,
+   "module": "compiler/part-d"
+  },
+  "sequence": {
+   "line": 6730,
+   "module": "compiler/part-f"
+  },
+  "sequential_statement": {
+   "line": 3832,
+   "module": "compiler/part-c"
+  },
+  "signature": {
+   "line": 6908,
+   "module": "compiler/part-f"
+  },
+  "statement": {
+   "line": 5884,
+   "module": "compiler/part-f"
+  },
+  "statement_boundary_is_target": {
+   "line": 6722,
+   "module": "compiler/part-f"
+  },
+  "statement_word": {
+   "line": 3408,
+   "module": "compiler/part-c"
+  },
+  "status_statement": {
+   "line": 4465,
+   "module": "compiler/part-d"
+  },
+  "step_value": {
+   "line": 5869,
+   "module": "compiler/part-e"
+  },
+  "subroutine_exists_call": {
+   "line": 4967,
+   "module": "compiler/part-d"
+  },
+  "subroutine_name": {
+   "line": 5355,
+   "module": "compiler/part-e"
+  },
+  "tafc_arm": {
+   "line": 2015,
+   "module": "compiler/core"
+  },
+  "tafc_rejects": {
+   "line": 2030,
+   "module": "compiler/core"
+  },
+  "tape_channel": {
+   "line": 3789,
+   "module": "compiler/part-c"
+  },
+  "tape_statement": {
+   "line": 3808,
+   "module": "compiler/part-c"
+  },
+  "tape_unit": {
+   "line": 3780,
+   "module": "compiler/part-c"
+  },
+  "temporary": {
+   "line": 3120,
+   "module": "compiler/part-c"
+  },
+  "termination_statement": {
+   "line": 4746,
+   "module": "compiler/part-d"
+  },
+  "transaction_statement": {
+   "line": 3697,
+   "module": "compiler/part-c"
+  },
+  "unassigned_read": {
+   "line": 2090,
+   "module": "compiler/core"
+  },
+  "uses_matrix": {
+   "line": 2046,
+   "module": "compiler/core"
+  },
+  "utf_arguments": {
+   "line": 5099,
+   "module": "compiler/part-d"
+  },
+  "utf_call": {
+   "line": 5084,
+   "module": "compiler/part-d"
+  },
+  "value_argument": {
+   "line": 4920,
+   "module": "compiler/part-d"
+  },
+  "variable": {
+   "line": 2067,
+   "module": "compiler/core"
+  },
+  "variable_expression": {
+   "line": 2781,
+   "module": "compiler/core"
+  },
+  "variable_slot": {
+   "line": 3213,
+   "module": "compiler/part-c"
+  },
+  "word": {
+   "line": 1975,
+   "module": "compiler/core"
+  },
+  "write_statement": {
+   "line": 4523,
+   "module": "compiler/part-d"
+  },
+  "xml_transform_expression": {
+   "line": 5293,
+   "module": "compiler/part-e"
+  }
+ },
+ "names": {
+  "ASSIGNMENTS": {
+   "line": 33,
+   "module": "tables"
+  },
+  "ASSIGNMENT_PREFIXES": {
+   "line": 35,
+   "module": "tables"
+  },
+  "BARE_ROUTINE_NAME": {
+   "line": 19,
+   "module": "tables"
+  },
+  "BUILTINS": {
+   "line": 105,
+   "module": "tables"
+  },
+  "BUILTIN_INCLUDES": {
+   "line": 7486,
+   "module": "linker"
+  },
+  "BlockHelpFormatter": {
+   "line": 7911,
+   "module": "cli"
+  },
+  "COMPARISONS": {
+   "line": 56,
+   "module": "tables"
+  },
+  "CONCATENATION": {
+   "line": 80,
+   "module": "tables"
+  },
+  "C_FUNCTION_TYPES": {
+   "line": 37,
+   "module": "tables"
+  },
+  "C_LITERAL_LIMIT": {
+   "line": 1650,
+   "module": "text"
+  },
+  "CommonBlock": {
+   "line": 1682,
+   "module": "matrix"
+  },
+  "Compiler": {
+   "line": 1847,
+   "module": "compiler/core"
+  },
+  "ConditionalDirective": {
+   "line": 1222,
+   "module": "lexer"
+  },
+  "DEFAULT_PRECISION": {
+   "line": 102,
+   "module": "tables"
+  },
+  "DIRECTIVE": {
+   "line": 1198,
+   "module": "lexer"
+  },
+  "DIRECTIVE_SYMBOL": {
+   "line": 1202,
+   "module": "lexer"
+  },
+  "DOTS_LINE": {
+   "line": 1214,
+   "module": "lexer"
+  },
+  "Diagnostic": {
+   "line": 1636,
+   "module": "core"
+  },
+  "EMPTY_SCALAR_ARGUMENT": {
+   "line": 7137,
+   "module": "render"
+  },
+  "EMULATIONS": {
+   "line": 99,
+   "module": "tables"
+  },
+  "EQUATE_OPERATORS": {
+   "line": 36,
+   "module": "tables"
+  },
+  "EXPRESSION_WRITES": {
+   "line": 55,
+   "module": "tables"
+  },
+  "FORMAT_BOUNDARIES": {
+   "line": 909,
+   "module": "tables"
+  },
+  "FORMAT_PRECEDENCE": {
+   "line": 86,
+   "module": "tables"
+  },
+  "ForAssignments": {
+   "line": 1842,
+   "module": "matrix"
+  },
+  "HELP_EPILOG": {
+   "line": 7927,
+   "module": "cli"
+  },
+  "INCLUDE": {
+   "line": 1195,
+   "module": "lexer"
+  },
+  "INDIRECT_CALL_DECLARATIONS": {
+   "line": 7768,
+   "module": "linker"
+  },
+  "LOGICAL": {
+   "line": 79,
+   "module": "tables"
+  },
+  "LOOP_BOUNDARIES": {
+   "line": 362,
+   "module": "tables"
+  },
+  "LinkedParts": {
+   "line": 7616,
+   "module": "linker"
+  },
+  "Matrix": {
+   "line": 1692,
+   "module": "matrix"
+  },
+  "NAME_PATTERN": {
+   "line": 23,
+   "module": "tables"
+  },
+  "NumericConstant": {
+   "line": 868,
+   "module": "core"
+  },
+  "OUTPUT_END": {
+   "line": 908,
+   "module": "tables"
+  },
+  "PACKAGE_ARGUMENT": {
+   "line": 1215,
+   "module": "lexer"
+  },
+  "PACKAGE_DIRECTIVE": {
+   "line": 1203,
+   "module": "lexer"
+  },
+  "PRECEDENCE": {
+   "line": 76,
+   "module": "tables"
+  },
+  "PROGRAM_NAME": {
+   "line": 30,
+   "module": "tables"
+  },
+  "Preprocessor": {
+   "line": 1272,
+   "module": "preprocessor"
+  },
+  "QUOTED_ROUTINE_NAME": {
+   "line": 20,
+   "module": "tables"
+  },
+  "RECORD_READS": {
+   "line": 842,
+   "module": "tables"
+  },
+  "RECORD_VARIABLES": {
+   "line": 297,
+   "module": "tables"
+  },
+  "RESERVED_WORDS": {
+   "line": 379,
+   "module": "tables"
+  },
+  "REUSE_OPERATORS": {
+   "line": 87,
+   "module": "tables"
+  },
+  "REUSE_POSITIONS": {
+   "line": 281,
+   "module": "tables"
+  },
+  "RUNTIME_C_FUNCTIONS": {
+   "line": 41,
+   "module": "tables"
+  },
+  "RUNTIME_INCLUDE": {
+   "line": 7497,
+   "module": "linker"
+  },
+  "SELECT_WORDS": {
+   "line": 353,
+   "module": "tables"
+  },
+  "SEPARATE_HOOKS": {
+   "line": 7777,
+   "module": "linker"
+  },
+  "SEQUENTIAL_CHECKED": {
+   "line": 853,
+   "module": "tables"
+  },
+  "SESSION_VARIABLES": {
+   "line": 309,
+   "module": "tables"
+  },
+  "SOURCE_CONTINUATION": {
+   "line": 27,
+   "module": "tables"
+  },
+  "SOURCE_ENCODINGS": {
+   "line": 18,
+   "module": "tables"
+  },
+  "STEP_OPERATORS": {
+   "line": 34,
+   "module": "tables"
+  },
+  "SUBROUTINE_EXISTS_DECLARATION": {
+   "line": 7774,
+   "module": "linker"
+  },
+  "SYSTEM_CONSTANTS": {
+   "line": 320,
+   "module": "tables"
+  },
+  "SourceEncodingError": {
+   "line": 1644,
+   "module": "core"
+  },
+  "SourceLimitError": {
+   "line": 1640,
+   "module": "core"
+  },
+  "TAFC_FILE_VARIABLE_STATEMENTS": {
+   "line": 375,
+   "module": "tables"
+  },
+  "TAFC_MISSING_FUNCTIONS": {
+   "line": 370,
+   "module": "tables"
+  },
+  "TAFJ_SYSTEM_NAMES": {
+   "line": 317,
+   "module": "tables"
+  },
+  "TOKEN": {
+   "line": 24,
+   "module": "tables"
+  },
+  "Token": {
+   "line": 939,
+   "module": "core"
+  },
+  "UNKNOWN_DOLLAR_DIRECTIVE": {
+   "line": 1209,
+   "module": "lexer"
+  },
+  "XML_TRANSFORMS": {
+   "line": 38,
+   "module": "tables"
+  },
+  "angle_tokens": {
+   "line": 947,
+   "module": "lexer"
+  },
+  "argument_fields": {
+   "line": 7133,
+   "module": "render"
+  },
+  "branch_continuations": {
+   "line": 1228,
+   "module": "lexer"
+  },
+  "build_executable": {
+   "line": 7883,
+   "module": "linker"
+  },
+  "builtin_include_note": {
+   "line": 7489,
+   "module": "linker"
+  },
+  "c_string": {
+   "line": 1669,
+   "module": "text"
+  },
+  "compatible_call_kinds": {
+   "line": 7151,
+   "module": "render"
+  },
+  "compatible_dimensions": {
+   "line": 1731,
+   "module": "matrix"
+  },
+  "compile_program": {
+   "line": 7515,
+   "module": "linker"
+  },
+  "compile_unit": {
+   "line": 7418,
+   "module": "linker"
+  },
+  "constant_dimension": {
+   "line": 1737,
+   "module": "matrix"
+  },
+  "dimension_shape": {
+   "line": 1749,
+   "module": "matrix"
+  },
+  "direct_arguments": {
+   "line": 7144,
+   "module": "render"
+  },
+  "directive_error": {
+   "line": 1242,
+   "module": "lexer"
+  },
+  "empty_argument_name": {
+   "line": 7140,
+   "module": "render"
+  },
+  "fold_constants": {
+   "line": 880,
+   "module": "tables"
+  },
+  "is_common_block_name": {
+   "line": 1773,
+   "module": "matrix"
+  },
+  "is_equate": {
+   "line": 1263,
+   "module": "lexer"
+  },
+  "is_label": {
+   "line": 1011,
+   "module": "lexer"
+  },
+  "kind_string": {
+   "line": 7173,
+   "module": "render"
+  },
+  "lex_line": {
+   "line": 1047,
+   "module": "lexer"
+  },
+  "link_parts": {
+   "line": 7625,
+   "module": "linker"
+  },
+  "link_units": {
+   "line": 7602,
+   "module": "linker"
+  },
+  "long_string": {
+   "line": 1653,
+   "module": "text"
+  },
+  "main": {
+   "line": 7945,
+   "module": "cli"
+  },
+  "matrix_declarations": {
+   "line": 1779,
+   "module": "matrix"
+  },
+  "option_help": {
+   "line": 7922,
+   "module": "cli"
+  },
+  "read_header": {
+   "line": 7500,
+   "module": "linker"
+  },
+  "read_runtime": {
+   "line": 7506,
+   "module": "linker"
+  },
+  "render_common_sizes": {
+   "line": 7357,
+   "module": "render"
+  },
+  "render_empty_arguments": {
+   "line": 7157,
+   "module": "render"
+  },
+  "render_exit_callbacks": {
+   "line": 7375,
+   "module": "render"
+  },
+  "render_indirect_calls": {
+   "line": 7182,
+   "module": "render"
+  },
+  "render_subroutine_exists": {
+   "line": 7401,
+   "module": "render"
+  },
+  "render_utf_stub": {
+   "line": 7813,
+   "module": "linker"
+  },
+  "render_utf_targets": {
+   "line": 7251,
+   "module": "render"
+  },
+  "routine_name_at": {
+   "line": 1021,
+   "module": "lexer"
+  },
+  "routine_parameters": {
+   "line": 7120,
+   "module": "render"
+  },
+  "routine_signature": {
+   "line": 7127,
+   "module": "render"
+  },
+  "routine_symbol": {
+   "line": 7116,
+   "module": "render"
+  },
+  "run_driver_command": {
+   "line": 7877,
+   "module": "linker"
+  },
+  "runtime_features": {
+   "line": 7832,
+   "module": "linker"
+  },
+  "source_nul_error": {
+   "line": 1246,
+   "module": "lexer"
+  },
+  "split_statements": {
+   "line": 1252,
+   "module": "lexer"
+  },
+  "unit_declarations": {
+   "line": 7780,
+   "module": "linker"
+  }
+ }
+}
