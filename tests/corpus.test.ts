@@ -113,24 +113,29 @@ test.concurrent('test_dyntoxmlext_requires_a_backend_when_reached', async () => 
 });
 
 /** ctypes.util.find_library('xml2') and find_library('xslt'): the
- * libraries load. */
+ * libraries load, under any of the names the runtime tries (jbc.c):
+ * libxml2.so.16 from libxml2 2.14 on Linux, .so.2 before. */
 function _xml_libraries(): boolean {
-  const names =
+  const candidates: [string[], string][] =
     process.platform === 'darwin'
       ? [
-          ['libxml2.dylib', 'xmlInitParser'],
-          ['libxslt.dylib', 'xsltInit'],
+          [['libxml2.dylib', 'libxml2.2.dylib'], 'xmlInitParser'],
+          [['libxslt.dylib', 'libxslt.1.dylib'], 'xsltInit'],
         ]
       : [
-          ['libxml2.so.2', 'xmlInitParser'],
-          ['libxslt.so.1', 'xsltInit'],
+          [['libxml2.so.2', 'libxml2.so.16'], 'xmlInitParser'],
+          [['libxslt.so.1'], 'xsltInit'],
         ];
-  try {
-    for (const [library, symbol] of names) dlopen(library!, { [symbol!]: { args: [], returns: 'void' } }).close();
-    return true;
-  } catch {
-    return false;
-  }
+  return candidates.every(([libraries, symbol]) =>
+    libraries.some((library) => {
+      try {
+        dlopen(library, { [symbol]: { args: [], returns: 'void' } }).close();
+        return true;
+      } catch {
+        return false;
+      }
+    }),
+  );
 }
 
 const XML_LIBRARIES = _xml_libraries();

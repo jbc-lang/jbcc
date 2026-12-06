@@ -56,6 +56,14 @@ const libc = dlopen(LIBC, {
   ioctl: { args: ['i32', 'u64', 'u64'], returns: 'i32' },
 });
 
+// glibc 2.42 and later take baud rates as speed_t (B9600 is 9600, as
+// Python's termios.B9600 then says); earlier ones take the codes, and
+// reject cfsetispeed(9600) with EINVAL.
+if (!DARWIN) {
+  const probe = Buffer.alloc(TERMIOS_SIZE);
+  (T as { B9600: number }).B9600 = libc.symbols.cfsetispeed(ptr(probe), 9600 as never) === 0 ? 9600 : 0o15;
+}
+
 function openptyLib() {
   const spec = { openpty: { args: ['ptr', 'ptr', 'ptr', 'ptr', 'ptr'], returns: 'i32' } } as const;
   if (DARWIN) return dlopen(LIBC, spec);
