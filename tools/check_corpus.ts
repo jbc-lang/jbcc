@@ -1524,19 +1524,22 @@ function from_json(value: any): TaskResult { // any: the JSON a worker wrote
   return value as TaskResult;
 }
 
-/** Lines from a stream, as an async iterator. */
+/** Lines from a stream, as an async iterator. Only each new chunk is
+ * searched for newlines, so long lines cost linear time. */
 async function* lines_of(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for await (const chunk of stream) {
-    buffer += decoder.decode(chunk, { stream: true });
+  let pending: Buffer[] = [];
+  for await (const data of stream) {
+    let chunk = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     let newline: number;
-    while ((newline = buffer.indexOf('\n')) >= 0) {
-      yield buffer.slice(0, newline);
-      buffer = buffer.slice(newline + 1);
+    while ((newline = chunk.indexOf(10)) >= 0) {
+      pending.push(chunk.subarray(0, newline));
+      yield Buffer.concat(pending).toString('utf8');
+      pending = [];
+      chunk = chunk.subarray(newline + 1);
     }
+    if (chunk.length) pending.push(Buffer.from(chunk));
   }
-  if (buffer) yield buffer;
+  if (pending.length) yield Buffer.concat(pending).toString('utf8');
 }
 
 /** pool.map over the tasks with JOBS worker processes: each takes the
@@ -1546,7 +1549,7 @@ async function run_pool(tasks: readonly Task[], jobs: number, argv: readonly str
   const results: TaskResult[] = Array(tasks.length);
   let next = 0;
   const workers = Array.from({ length: Math.min(jobs, tasks.length) }, () =>
-    Bun.spawn([process.execPath, import.meta.path, '--worker'], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }),
+    Bun.spawn([process.execPath, ...(process.env.JBCC_PROF ? ['--cpu-prof', '--cpu-prof-dir', process.env.JBCC_PROF] : []), import.meta.path, '--worker'], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }),
   );
   await Promise.all(
     workers.map(async (worker) => {
@@ -1569,18 +1572,13 @@ async function run_pool(tasks: readonly Task[], jobs: number, argv: readonly str
   return results;
 }
 
-/** Write all of text to stdout, synchronously. */
-function write_stdout(text: string): void {
-  const data = Buffer.from(text, 'utf8');
-  let offset = 0;
-  while (offset < data.length) {
-    try {
-      offset += writeSync(1, data, offset, data.length - offset);
-    } catch (error) {
-      if ((error as { code?: string }).code === 'EAGAIN') continue;
-      throw error;
-    }
-  }
+/** stdout as a sink that waits for the reader instead of spinning. */
+const stdout_sink = Bun.stdout.writer();
+
+/** Write all of text to stdout. */
+async function write_stdout(text: string): Promise<void> {
+  stdout_sink.write(text);
+  await stdout_sink.flush();
 }
 
 /** A pool worker: the parent's arguments, then tasks, one JSON line each. */
@@ -1596,7 +1594,7 @@ async function worker_main(): Promise<number> {
       continue;
     }
     const result = run_task(message.task, state);
-    write_stdout(JSON.stringify({ id: message.id, result: to_json(result) }) + '\n');
+    await write_stdout(JSON.stringify({ id: message.id, result: to_json(result) }) + '\n');
   }
   return 0;
 }
