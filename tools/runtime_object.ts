@@ -130,6 +130,20 @@ export function precompile(directory: string, flags: readonly string[]): void {
   }
 }
 
+/** The length of the longest proper prefix of data that is also its
+ * suffix: data repeats itself with period data.length minus it, and with
+ * no shorter one. */
+function longest_border(data: Uint8Array): number {
+  const border = new Int32Array(data.length + 1);
+  border[0] = -1;
+  let k = -1;
+  for (let i = 0; i < data.length; i++) {
+    while (k >= 0 && data[k] !== data[i]) k = border[k]!;
+    border[i + 1] = ++k;
+  }
+  return border[data.length]!;
+}
+
 /** Rename the directory work to target, unless another process did. */
 function publish(work: string, target: string): void {
   try {
@@ -148,11 +162,15 @@ export class RuntimeObjects {
   readonly digest: string;
   readonly root: string;
   private readonly built = new Map<string, [string, Set<string>]>();
+  /** The runtime as text, and split_joined's bound (see there). */
+  private readonly runtime_string: string;
+  private period = -1;
 
   constructor(directory: string, flags: readonly string[]) {
     this.directory = directory;
     this.flags = [...flags];
     this.runtime = runtime_text();
+    this.runtime_string = read_runtime();
     this.digest = createHash('sha256')
       .update(this.runtime)
       .update(JSON.stringify(this.flags))
@@ -167,6 +185,34 @@ export class RuntimeObjects {
     const i = source.indexOf(this.runtime);
     if (i < 0) return null;
     return [source.subarray(0, i), source.subarray(i + this.runtime.length)];
+  }
+
+  /** split(encode([features, runtime, program].join("\n"))) without
+   * building or encoding that text, which holds the whole runtime: the
+   * encoded features + "\n" and "\n" + program. encode is UTF-8 (Buffer.from
+   * or core's encodeUtf8), which encodes each character on its own, so
+   * the text's bytes are those of its three parts, the joins being newlines
+   * that no surrogate pairs across, and the runtime's bytes are this.runtime
+   * when it is the runtime text, without surrogates. split takes their first
+   * occurrence: one d bytes before the runtime's place would overlap it,
+   * which needs the runtime to repeat itself with period d. So when the
+   * features' bytes are shorter than the runtime's shortest period, the
+   * runtime's place is the first; otherwise this encodes and splits the
+   * whole text. The program's part is given when asked for, as a caller
+   * may need only the features. */
+  split_joined(
+    features: string,
+    runtime: string,
+    program: () => string,
+    encode: (text: string) => Buffer,
+  ): [Buffer, () => Buffer] | null {
+    if (this.period < 0) {
+      this.period = /\p{Cs}/u.test(this.runtime_string) ? 0 : this.runtime.length - longest_border(this.runtime);
+    }
+    const head = encode(features + '\n');
+    if (runtime === this.runtime_string && head.length < this.period) return [head, () => encode('\n' + program())];
+    const parts = this.split(encode([features, runtime, program()].join('\n')));
+    return parts && [parts[0], () => parts[1]];
   }
 
   /** The runtime object, with every feature and JBC_UTF or not. */

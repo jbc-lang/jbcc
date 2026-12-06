@@ -4,11 +4,13 @@
  *   bun tools/check_corpus.ts CORPUS [options] > report.json
  *
  * Python's ProcessPoolExecutor is a pool of worker processes running this
- * script with --worker: each reads the parent's arguments, sets itself up
- * as initialize_worker does, then takes tasks (a chunk of entries) one at
- * a time from its stdin and answers each with one JSON line. Tasks are cut
- * as pool.map cuts them (16 entries, or 4 batches with --c-batch) and their
- * results are put back in order, so the report is Python's. With -j 1 the
+ * script with --worker: each reads the parent's arguments and the include
+ * index and component members the parent built (from a file, where Python
+ * pickles them), sets itself up as initialize_worker does, then takes
+ * tasks (a chunk of entries) one at a time from its stdin and answers each
+ * with one JSON line. Tasks are cut as pool.map cuts them (16 entries, or
+ * 4 batches with --c-batch) and their results are put back in order, so
+ * the report is Python's. With -j 1 the
  * units are checked in this process. Python's dicts are Maps or plain
  * objects with fixed keys, tuples arrays; the report is written as
  * json.dumps writes it (tools/corpus_py.ts). */
@@ -17,14 +19,17 @@ import { Database, SQLiteError } from 'bun:sqlite';
 import {
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 
 import {
@@ -510,6 +515,15 @@ export function domain_insert_text(
 /** An include lookup as the report lists it. */
 export type Lookup = Record<string, unknown>;
 
+/** An IncludeIndex as JSON. */
+export type IncludeIndexState = {
+  root: string;
+  domain_inserts: string | null;
+  scopes: [string, string | null, string | null][];
+  includes: [string, string[]][];
+  domain_classes: [string, [string, string[]][]][];
+};
+
 export class IncludeIndex {
   readonly scopes = new Map<string, readonly [string | null, string | null]>();
   readonly includes = new Map<string, PyPath[]>();
@@ -517,11 +531,12 @@ export class IncludeIndex {
   domain_classes: DomainClasses = new Map();
 
   constructor(
-    catalogue: PyPath,
+    catalogue: PyPath | null,
     readonly root: PyPath,
     domain_inserts: PyPath | null = null,
   ) {
     this.domain_inserts = domain_inserts ? host().resolve(domain_inserts) : null;
+    if (catalogue === null) return; // from_state fills it
     const db = connect(catalogue);
     try {
       if (domain_inserts !== null) this.domain_classes = read_domain_classes(db, root.name);
@@ -542,6 +557,26 @@ export class IncludeIndex {
     } finally {
       db.close();
     }
+  }
+
+  /** The index as JSON can carry it to the workers (Python pickles it). */
+  to_state(): IncludeIndexState {
+    return {
+      root: String(this.root),
+      domain_inserts: this.domain_inserts === null ? null : String(this.domain_inserts),
+      scopes: [...this.scopes].map(([path, [module, component]]) => [path, module, component]),
+      includes: [...this.includes].map(([name, paths]) => [name, paths.map(String)]),
+      domain_classes: [...this.domain_classes].map(([key, models]) => [key, [...models]]),
+    };
+  }
+
+  static from_state(state: IncludeIndexState): IncludeIndex {
+    const domain_inserts = state.domain_inserts === null ? null : new PyPath(state.domain_inserts);
+    const index = new IncludeIndex(null, new PyPath(state.root), domain_inserts);
+    for (const [path, module, component] of state.scopes) index.scopes.set(path, [module, component]);
+    for (const [name, paths] of state.includes) index.includes.set(name, paths.map((p) => new PyPath(p)));
+    index.domain_classes = new Map(state.domain_classes.map(([key, models]) => [key, new Map(models)]));
+    return index;
   }
 
   resolve(path: PyPath, name: string, directories: readonly PyPath[], token: Token, lookups: Lookup[]): PyPath | null {
@@ -625,6 +660,143 @@ function read_text(path: PyPath): string {
   return text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
 }
 
+/** component_members as JSON: each distinct member once, its access,
+ * kind and owner as indices into strings, so that a worker holds one copy
+ * of each. */
+export type MembersState = {
+  strings: string[];
+  values: [number, number, unknown, number][];
+  keys: string[];
+  index: number[];
+};
+
+export function members_to_state(members: Map<string, OwnedMember>): MembersState {
+  const strings: string[] = [];
+  const string_ids = new Map<string, number>();
+  const intern = (text: string): number => {
+    let id = string_ids.get(text);
+    if (id === undefined) string_ids.set(text, (id = strings.push(text) - 1));
+    return id;
+  };
+  const values: MembersState['values'] = [];
+  const value_ids = new Map<string, number>();
+  const index: number[] = [];
+  for (const [access, kind, detail, owner] of members.values()) {
+    const value: MembersState['values'][number] = [intern(access), intern(kind), detail, intern(owner)];
+    const key = JSON.stringify(value);
+    let id = value_ids.get(key);
+    if (id === undefined) value_ids.set(key, (id = values.push(value) - 1));
+    index.push(id);
+  }
+  return { strings, values, keys: [...members.keys()], index };
+}
+
+export function members_from_state(
+  state: MembersState,
+  members: Map<string, OwnedMember> = new Map(),
+): Map<string, OwnedMember> {
+  const { strings } = state;
+  const details = new Map<string, unknown>(); // signatures, shared as the strings are
+  const values = state.values.map(([access, kind, detail, owner]): OwnedMember => {
+    if (Array.isArray(detail)) {
+      const key = JSON.stringify(detail);
+      if (!details.has(key)) details.set(key, detail);
+      detail = details.get(key);
+    }
+    return [strings[access]!, strings[kind]!, detail, strings[owner]!];
+  });
+  state.keys.forEach((key, i) => members.set(key, values[state.index[i]!]!));
+  return members;
+}
+
+/** A Map that load fills when it is first used: a worker that never
+ * looks in it never reads what it holds. */
+export class LazyMap<K, V> extends Map<K, V> {
+  #load: ((target: Map<K, V>) => void) | null;
+
+  constructor(load: (target: Map<K, V>) => void) {
+    super();
+    this.#load = load;
+  }
+
+  #filled(): this {
+    const load = this.#load;
+    if (load) {
+      this.#load = null;
+      load(this);
+    }
+    return this;
+  }
+
+  override get size(): number {
+    return this.#filled() && super.size;
+  }
+  override get(key: K): V | undefined {
+    return this.#filled() && super.get(key);
+  }
+  override has(key: K): boolean {
+    return this.#filled() && super.has(key);
+  }
+  override set(key: K, value: V): this {
+    this.#filled();
+    return super.set(key, value);
+  }
+  override delete(key: K): boolean {
+    return this.#filled() && super.delete(key);
+  }
+  override clear(): void {
+    this.#filled();
+    super.clear();
+  }
+  override forEach(fn: (value: V, key: K, map: Map<K, V>) => void, self?: unknown): void {
+    this.#filled();
+    super.forEach(fn, self);
+  }
+  override entries(): MapIterator<[K, V]> {
+    return this.#filled() && super.entries();
+  }
+  override keys(): MapIterator<K> {
+    return this.#filled() && super.keys();
+  }
+  override values(): MapIterator<V> {
+    return this.#filled() && super.values();
+  }
+  override [Symbol.iterator](): MapIterator<[K, V]> {
+    return this.#filled() && super[Symbol.iterator]();
+  }
+}
+
+/** What the parent gives each worker, as Python's pool initializer
+ * arguments: built once, written as one JSON file the workers read. */
+export type SharedState = {
+  include_index: IncludeIndexState | null;
+  component_members: MembersState | null;
+};
+
+/** A new temporary directory for write_shared's files, which the caller
+ * removes. */
+export function shared_directory(): string {
+  return mkdtempSync(nodePath.join(tmpdir(), 'jbcc-setup-'));
+}
+
+/** Write state as JSON to directory/name, and return its path. */
+export function write_shared(directory: string, name: string, state: unknown): string {
+  const path = nodePath.join(directory, name);
+  writeFileSync(path, JSON.stringify(state));
+  return path;
+}
+
+export function read_shared<T>(path: string): T {
+  return JSON.parse(readFileSync(path, 'utf8')) as T;
+}
+
+export function shared_state(include_index: IncludeIndex | null, members: Map<string, OwnedMember> | null): SharedState {
+  return {
+    include_index: include_index && include_index.to_state(),
+    component_members: members && members_to_state(members),
+  };
+}
+
 export let worker_include_index: IncludeIndex | null = null;
 export let worker_component_members: Map<string, OwnedMember> | null = null;
 
@@ -650,20 +822,55 @@ function run_cc(command: readonly string[], data: Uint8Array): [number, Buffer] 
   return [result.exitCode ?? 1, Buffer.from(result.stderr)];
 }
 
+/** A unit's generated C: its feature macros, RUNTIME and the unit's
+ * own C (program), joined by newlines. Kept in parts, as most checks
+ * need only those: the whole text holds the runtime, several MB. */
+export class GeneratedC {
+  constructor(
+    readonly features: string,
+    readonly program: string,
+  ) {}
+
+  /** The whole text, as Python's check builds it. */
+  text(): string {
+    return [this.features, RUNTIME, this.program].join('\n');
+  }
+}
+
+/** encodeUtf8 as a Buffer, without a copy. */
+function utf8(text: string): Buffer {
+  const data = encodeUtf8(text);
+  return Buffer.isBuffer(data) ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+}
+
+/** worker_runtime_objects.split(the encoded text of generated), from its
+ * parts (RuntimeObjects.split_joined). */
+function split_generated(generated: GeneratedC): [Buffer, Buffer] | null {
+  if (!worker_runtime_objects) return null;
+  const parts = worker_runtime_objects.split_joined(generated.features, RUNTIME, () => generated.program, utf8);
+  return parts && [parts[0], parts[1]()];
+}
+
 /** cc's result for a unit's generated C. The runtime part, the same for
  * every unit with the same feature macros, is compiled once into an
  * object with a precompiled header (tools/runtime_object.ts), so each
  * unit's check parses only its own code; the runtime gets the same checks
  * there once. */
-export function check_c(generated: string): [number, string] {
-  let data: Buffer = Buffer.from(encodeUtf8(generated));
+export function check_c(generated: GeneratedC): [number, string] {
+  return check_parts(split_generated(generated), generated);
+}
+
+/** check_c, given split_generated(generated); generated is needed only
+ * when parts is null. */
+function check_parts(parts: [Buffer, Buffer] | null, generated: GeneratedC | null): [number, string] {
+  let data: Buffer;
   const command = ['cc', ...C_CHECK_FLAGS, '-fsyntax-only', '-x', 'c', '-'];
-  const parts = worker_runtime_objects ? worker_runtime_objects.split(data) : null;
-  const built = parts ? worker_runtime_objects!.for_features(parts[0]) : null;
-  if (built) {
-    const [directory, hooks] = built;
-    data = runtime_object.thin_program(parts![1], hooks);
+  if (parts) {
+    const [directory, hooks] = worker_runtime_objects!.for_features(parts[0]);
+    data = runtime_object.thin_program(parts[1], hooks);
     command.splice(1, 0, ...runtime_object.include_flags(directory));
+  } else {
+    data = utf8(generated!.text());
   }
   const [returncode, stderr] = run_cc(command, data);
   return [returncode, new TextDecoder('utf-8').decode(stderr)];
@@ -731,7 +938,7 @@ export function check(
     component_members = null,
     defer_c = false,
   }: CheckOptions = {},
-): CheckResult | [string, Checked] {
+): CheckResult | [GeneratedC, Checked] {
   const path = root.join(relative);
   const fixes: Fix[] = [];
   const calls: Call[] = [];
@@ -853,7 +1060,10 @@ export function check(
         new Map([...externals].map(([name, [kinds]]) => [name, kinds as readonly boolean[]])),
       ),
     );
-    const generated = [COMPILER.runtime_features([unit]), RUNTIME, ...prototypes, String(unit.render())].join('\n');
+    // Python joins [features, RUNTIME, *prototypes, render] into one text.
+    const generated = new GeneratedC(COMPILER.runtime_features([unit]), [...prototypes, String(unit.render())].join('\n'));
+    // Read now, so that a deferred check does not keep the unit.
+    const warnings = unit.warnings.map((warning) => warning.replaceAll(String(root) + '/', ''));
 
     const checked: Checked = (returncode, stderr) => {
       if (returncode) {
@@ -870,7 +1080,6 @@ export function check(
           package_directives,
         ];
       }
-      const warnings = unit.warnings.map((warning) => warning.replaceAll(String(root) + '/', ''));
       return [
         relative,
         'translated',
@@ -1013,13 +1222,15 @@ export function check_chunk(
     worker_header_names = c_batch.identifiers(readFileSync(nodePath.join(runtime_object.SOURCE_DIRECTORY, 'jbc.h')));
   }
   const results: (CheckResult | null)[] = Array(entries.length).fill(null);
-  type Unit = [index: number, generated: string, program: Buffer, names: c_batch.Declared, checked: Checked];
+  // A unit's C is kept as its program's bytes, the runtime split off
+  // (check_c's parts), rather than the whole generated text.
+  type Unit = [index: number, program: Buffer, names: c_batch.Declared, checked: Checked];
   const batches = new Map<string, [Buffer, Unit[]]>(); // feature macros -> units
   const counts = new Counter();
 
-  const alone = (index: number, generated: string, checked: Checked): void => {
+  const alone = (index: number, parts: [Buffer, Buffer] | null, generated: GeneratedC | null, checked: Checked): void => {
     counts.add('cc runs');
-    results[index] = checked(...check_c(generated));
+    results[index] = checked(...check_parts(parts, generated));
   };
 
   const flush = (features: string): void => {
@@ -1028,16 +1239,16 @@ export function check_chunk(
     if (units.length > 1) {
       const [directory] = worker_runtime_objects!.for_features(feature_bytes);
       const command = ['cc', ...runtime_object.include_flags(directory), ...C_CHECK_FLAGS, '-fsyntax-only', '-x', 'c', '-'];
-      const data = runtime_object.thin_program(c_batch.join(units.map(([, , program, names]) => [program, names] as const)));
+      const data = runtime_object.thin_program(c_batch.join(units.map(([, program, names]) => [program, names] as const)));
       counts.add('cc runs');
       if (!run_cc(command, data)[0]) {
         counts.add('units passed in a batch', units.length);
-        for (const [index, , , , checked] of units) results[index] = checked(0, '');
+        for (const [index, , , checked] of units) results[index] = checked(0, '');
         return;
       }
       counts.add('batches rejected');
     }
-    for (const [index, generated, , , checked] of units) alone(index, generated, checked);
+    for (const [index, program, , checked] of units) alone(index, [feature_bytes, program], null, checked);
   };
 
   entries.forEach(([relative, kind], index) => {
@@ -1048,17 +1259,17 @@ export function check_chunk(
     }
     counts.add('units');
     const [generated, checked] = result;
-    const parts = worker_runtime_objects!.split(Buffer.from(encodeUtf8(generated)));
+    const parts = split_generated(generated);
     const names = parts && c_batch.declared(parts[1], worker_header_names!);
     if (!names) {
       counts.add('units not batchable');
-      alone(index, generated, checked);
+      alone(index, parts, generated, checked);
       return;
     }
     const [features, program] = parts!;
     const key = features.toString('latin1');
     if (!batches.has(key)) batches.set(key, [features, []]);
-    batches.get(key)![1].push([index, generated, program, names, checked]);
+    batches.get(key)![1].push([index, program, names, checked]);
     if (batches.get(key)![1].length === batch_size) flush(key);
   });
   for (const features of [...batches.keys()]) flush(features);
@@ -1387,9 +1598,11 @@ function is_dir(path: PyPath): boolean {
   }
 }
 
-/** The part of main that the workers repeat: Python's parent builds these
- * once and pickles them to each worker. */
-function setup(parser: ArgumentParser, options: Options, collect_apis: boolean): Setup {
+/** The part of main that the workers repeat. Python's parent builds the
+ * include index and component members once and pickles them to each
+ * worker; here a worker reads them from the parent's shared file
+ * (write_shared) instead of building them again. */
+function setup(parser: ArgumentParser, options: Options, collect_apis: boolean, shared: string | null = null): Setup {
   const root = host().resolve(options.directory);
   if (!is_dir(root) || options.j < 1) parser.error('expected a corpus directory and a positive job count');
   let c_batch_size = options.c_batch;
@@ -1410,7 +1623,12 @@ function setup(parser: ArgumentParser, options: Options, collect_apis: boolean):
   if (options.t24_component_calls && options.t24_catalog === null) {
     parser.error('--t24-component-calls requires --t24-catalog');
   }
-  if (options.t24_catalog !== null) {
+  if (shared !== null) {
+    // A worker: the parent has checked the options and built these.
+    const state = read_shared<SharedState>(shared);
+    include_index = state.include_index && IncludeIndex.from_state(state.include_index);
+    component_members = state.component_members && members_from_state(state.component_members);
+  } else if (options.t24_catalog !== null) {
     try {
       file_kinds = read_file_kinds(options.t24_catalog, root.name);
       if (options.t24_indexed_includes) {
@@ -1545,7 +1763,7 @@ async function* lines_of(stream: ReadableStream<Uint8Array>): AsyncGenerator<str
 /** pool.map over the tasks with JOBS worker processes: each takes the
  * next task when it has answered the last, and the results come back in
  * task order. */
-async function run_pool(tasks: readonly Task[], jobs: number, argv: readonly string[]): Promise<TaskResult[]> {
+async function run_pool(tasks: readonly Task[], jobs: number, argv: readonly string[], shared: string): Promise<TaskResult[]> {
   const results: TaskResult[] = Array(tasks.length);
   let next = 0;
   const workers = Array.from({ length: Math.min(jobs, tasks.length) }, () =>
@@ -1554,7 +1772,7 @@ async function run_pool(tasks: readonly Task[], jobs: number, argv: readonly str
   await Promise.all(
     workers.map(async (worker) => {
       const lines = lines_of(worker.stdout);
-      worker.stdin.write(JSON.stringify({ argv }) + '\n');
+      worker.stdin.write(JSON.stringify({ argv, shared }) + '\n');
       while (next < tasks.length) {
         const id = next++;
         worker.stdin.write(JSON.stringify({ id, task: tasks[id] }) + '\n');
@@ -1581,7 +1799,8 @@ async function write_stdout(text: string): Promise<void> {
   await stdout_sink.flush();
 }
 
-/** A pool worker: the parent's arguments, then tasks, one JSON line each. */
+/** A pool worker: the parent's arguments and shared state (write_shared),
+ * then tasks, one JSON line each. */
 async function worker_main(): Promise<number> {
   let state: Setup | null = null;
   for await (const line of lines_of(Bun.stdin.stream())) {
@@ -1589,11 +1808,15 @@ async function worker_main(): Promise<number> {
     if (state === null) {
       const parser = build_parser();
       const options = parser.parse_args(message.argv) as Options;
-      state = setup(parser, options, options.api_catalogue !== null);
+      state = setup(parser, options, options.api_catalogue !== null, message.shared);
       initialize_worker(state.include_index, state.component_members, state.runtime_directory);
       continue;
     }
     const result = run_task(message.task, state);
+    // A task's units leave more garbage than the collector clears on its
+    // own before the next task: collecting it here costs about 2% of the
+    // time and keeps a worker some 100 MB smaller (R19 on Linux).
+    Bun.gc(true);
     await write_stdout(JSON.stringify({ id: message.id, result: to_json(result) }) + '\n');
   }
   return 0;
@@ -1621,14 +1844,15 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
       throw error;
     }
   }
-  const { root, c_batch_size, file_kinds, include_index } = state;
+  const { root, c_batch_size, file_kinds } = state;
+  const indexed_includes = state.include_index !== null;
   const prefix_paths = options.source_prefix.map((prefix) => new PyPath(prefix));
   if (prefix_paths.some((prefix) => prefix.isAbsolute() || prefix.parts.includes('..'))) {
     parser.error('--source-prefix must be a path inside the corpus');
   }
   const prefixes = prefix_paths.map((prefix) => String(prefix));
   let paths: string[];
-  if (prefixes.length || include_index !== null || options.t24_component_calls) {
+  if (prefixes.length || indexed_includes || options.t24_component_calls) {
     paths = sorted(
       [...file_kinds]
         .filter(
@@ -1672,7 +1896,16 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
     initialize_worker(state.include_index, state.component_members, state.runtime_directory);
     task_results = tasks.map((task) => run_task(task, state));
   } else {
-    task_results = await run_pool(tasks, options.j, argv);
+    const directory = shared_directory();
+    try {
+      const shared = write_shared(directory, 'setup.json', shared_state(state.include_index, state.component_members));
+      // The workers read them from that file: the parent needs them no more.
+      state.include_index = state.component_members = null;
+      Bun.gc(true);
+      task_results = await run_pool(tasks, options.j, argv, shared);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   }
   for (const { results, counts: chunk_counts } of task_results) {
     c_counts.update(new Map(chunk_counts));
@@ -1721,16 +1954,16 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
     ['first_blockers', new Map(blockers.most_common())],
     ['files', files],
   ]);
-  if (prefixes.length || include_index !== null || options.t24_component_calls) {
+  if (prefixes.length || indexed_includes || options.t24_component_calls) {
     const selection: Record<string, unknown> = {
       source_prefixes: prefixes,
-      indexed_includes: include_index !== null,
+      indexed_includes,
     };
     report.set('selection', selection);
     if (options.t24_domain_inserts !== null) selection.domain_inserts = true;
     if (options.t24_component_calls) selection.component_calls = true;
   }
-  if (include_index !== null) report.set('include_lookups', include_counts);
+  if (indexed_includes) report.set('include_lookups', include_counts);
   if (coverage !== null) {
     const snippets = ROOT.join('tests/snippets');
     for (const name of sorted(readdirSync(String(snippets)).filter((n) => n.endsWith('.b')))) {

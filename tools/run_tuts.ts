@@ -30,8 +30,10 @@
  *   and the runtime objects live under .cache/ts/: the Python tool's
  *   caches (.cache/tut-units, tut-objects, tut-runtime) are never written.
  * - ProcessPoolExecutor is a pool of worker processes (this script again,
- *   with JBCC_RUN_TUTS_WORKER set) that each read the catalog themselves
- *   and take batches from the main process over stdin, one JSON line each.
+ *   with JBCC_RUN_TUTS_WORKER set to the setup file) that take batches
+ *   from the main process over stdin, one JSON line each. The main process
+ *   reads the catalog once and writes what the workers need, Python's
+ *   initializer arguments, to that file (write_setup).
  * - inspect.getsource(translate) is translate.toString().
  */
 
@@ -67,6 +69,7 @@ import {
   read_component_methods,
   read_component_properties,
   read_component_tables,
+  type OwnedMember,
 } from './t24_components.ts';
 
 const ROOT = nodePath.resolve(import.meta.dir, '..');
@@ -208,6 +211,8 @@ let disk_cache: [string, string] | null = null; // (directory, version) of the t
 let insert_files = new Map<string, string>(); // FILE.CONTROL by filecontrol, from the I_F inserts
 let runtime_objects: runtime_object.RuntimeObjects | null = null;
 let unit_objects: string | null = null; // the directory of the routines' objects (routine_objects)
+// The include index, until translate first needs it (lazy_shared).
+let include_index_loader: (() => check_corpus.IncludeIndex) | null = null;
 const C_FLAGS = ['-std=c99', '-w'];
 // A test's body is one C function, with a slot for each temporary, and
 // each GOSUB enters it again: large tests need more than the default 8 MB
@@ -221,7 +226,7 @@ function larger_stack(program: string): string[] {
 }
 
 export function initialize_worker(
-  include_index: check_corpus.IncludeIndex,
+  include_index: check_corpus.IncludeIndex | (() => check_corpus.IncludeIndex),
   members: Parameters<typeof check_corpus.initialize_worker>[1],
   accessors: Map<string, Binding>,
   table_files: Map<string, string>,
@@ -234,7 +239,12 @@ export function initialize_worker(
 ): void {
   unit_objects = objects_directory;
   insert_files = files_by_name;
-  check_corpus.initialize_worker(include_index, members);
+  if (typeof include_index === 'function') {
+    include_index_loader = include_index;
+    check_corpus.initialize_worker(null, members);
+  } else {
+    check_corpus.initialize_worker(include_index, members);
+  }
   [properties, tables, methods] = [accessors, table_files, method_routines];
   targets_by_name = routine_paths;
   disk_cache = unit_cache_setting;
@@ -338,6 +348,10 @@ function compile_cached(path: string, root: string, directories: PyPath[], { cac
     const entry = disk_cache ? disk_entry(path) : null;
     unit = entry ? load_unit(entry) : null;
     if (unit === null) {
+      if (include_index_loader) {
+        check_corpus.initialize_worker(include_index_loader(), check_corpus.worker_component_members);
+        include_index_loader = null;
+      }
       unit = translate(path, root, directories);
       if (entry) {
         if (unit instanceof Diagnostic) {
@@ -642,7 +656,15 @@ function last_line(text: string): string {
   return splitlines(text).reverse().find((line) => strip(line) !== '') ?? '';
 }
 
-type Built = [string, string[], boolean, LinkedParts];
+/** [source, libraries, links real routines, parts]: source gives the
+ * whole C text, which holds the runtime, only when it is needed. */
+type Built = [() => string, string[], boolean, LinkedParts];
+
+// A program of this many units or more leaves enough garbage, loading
+// the units and rendering them, that build collects it before the next
+// step instead of letting the worker grow by hundreds of MB: some tests
+// link several hundred units. A collection takes tens of milliseconds.
+const COLLECT_UNITS = 50;
 
 /** The C program and libraries for a test with its target. */
 function build(
@@ -654,6 +676,8 @@ function build(
   real: boolean,
 ): Built {
   const [units, real_count] = link_units(path, target_path, root, directories, real);
+  const collect = units.length >= COLLECT_UNITS;
+  if (collect) Bun.gc(true);
   const called = new Set<string>();
   for (const unit of units) for (const [call] of unit.calls) called.add(call.word);
   const used = new Set([...called].map((name) => rsplit(name, '.', 1)[0]!));
@@ -685,36 +709,45 @@ function build(
     utf_tables: bound,
     utf_routines: utf_routines,
   });
-  const source = [parts.features, parts.runtime, ...parts.prototypes, ...parts.rendered.map(([, text]) => text), ...parts.stubs].join(
-    '\n',
-  );
+  if (collect) Bun.gc(true);
+  const source = () =>
+    [parts.features, parts.runtime, ...parts.prototypes, ...parts.rendered.map(([, text]) => text), ...parts.stubs].join('\n');
   return [source, parts.libraries, real_count > 0, parts];
+}
+
+/** The C after the runtime in the whole text: [...prototypes,
+ * ...rendered, ...stubs] joined by newlines (link_parts always gives
+ * prototypes). */
+function program_text(parts: LinkedParts): string {
+  return [...parts.prototypes, ...parts.rendered.map(([, text]) => text), ...parts.stubs].join('\n');
 }
 
 /** The cc inputs for a generated program written in work: only the
  * program's own part, with the runtime precompiled once, when it can be.
  * Given the program's parts, its routines are objects compiled once and
  * kept in unit_objects (routine_objects). */
-function program_inputs(source: string, work: string, linked: LinkedParts | null = null): string[] {
-  const data = Buffer.from(source, 'utf8');
-  const parts = runtime_objects ? runtime_objects.split(data) : null;
+function program_inputs(source: () => string, work: string, linked: LinkedParts): string[] {
+  // runtime_objects.split(Buffer.from(source(), 'utf8')), from the parts.
+  const parts = runtime_objects
+    ? runtime_objects.split_joined(linked.features, linked.runtime, () => program_text(linked), (text) => Buffer.from(text, 'utf8'))
+    : null;
   const built = parts ? runtime_objects!.for_features(parts[0]) : null;
   const c_file = nodePath.join(work, 'test.c');
   if (built === null) {
-    writeFileSync(c_file, data);
+    writeFileSync(c_file, Buffer.from(source(), 'utf8'));
     return [c_file];
   }
   const [directory, runtime_hooks] = built;
-  const objects = linked && unit_objects ? routine_objects(linked, directory) : null;
+  const objects = unit_objects ? routine_objects(linked, directory) : null;
   if (objects === null) {
-    writeFileSync(c_file, runtime_object.thin_program(parts![1], runtime_hooks));
+    writeFileSync(c_file, runtime_object.thin_program(parts![1](), runtime_hooks));
     return [...runtime_object.include_flags(directory), c_file, nodePath.join(directory, runtime_object.OBJECT)];
   }
   const separate = new Set(objects.map(([unit]) => unit));
   const program = [
-    ...linked!.prototypes,
-    ...linked!.rendered.filter(([unit]) => !separate.has(unit)).map(([, text]) => text),
-    ...linked!.stubs,
+    ...linked.prototypes,
+    ...linked.rendered.filter(([unit]) => !separate.has(unit)).map(([, text]) => text),
+    ...linked.stubs,
   ].join('\n');
   const hooks = new Set([...runtime_hooks, ...SEPARATE_HOOKS]);
   writeFileSync(c_file, runtime_object.thin_program(Buffer.from(program, 'utf8'), hooks));
@@ -744,13 +777,14 @@ function routine_objects(linked: LinkedParts, directory: string): [Compiler, str
     if (declarations === null) {
       return null;
     }
-    const source = Buffer.concat([Buffer.from(declarations, 'utf8'), Buffer.from('\n'), Buffer.from(text, 'utf8')]);
-    const digest = new Blake2b(20)
-      .update(Buffer.concat([header, Buffer.from('\0'), source, Buffer.from(repr(C_FLAGS))]))
-      .hexdigest();
-    const target = nodePath.join(unit_objects!, digest.slice(0, 2), `${digest}.o`);
+    // The digest of header, NUL, source and the flags, where source is
+    // declarations, a newline and text in UTF-8, fed in parts: a routine's
+    // object usually exists, and then its source is never built.
+    const digest = new Blake2b(20).update(header).update(Buffer.from('\0'));
+    const hex = digest.update_text(declarations + '\n').update_text(text).update(Buffer.from(repr(C_FLAGS))).hexdigest();
+    const target = nodePath.join(unit_objects!, hex.slice(0, 2), `${hex}.o`);
     if (!existsSync(target)) {
-      missing.set(digest, [source, target]);
+      missing.set(hex, [Buffer.from(declarations + '\n' + text, 'utf8'), target]);
     }
     objects.push([unit, target]);
   }
@@ -813,7 +847,7 @@ function build_program(built: Built, work: string, program: string): Completed {
   let made = run_text(['cc', ...C_FLAGS, ...inputs, ...libraries, ...STACK, '-o', program]);
   if (made.returncode && inputs.length > 1) {
     const whole = nodePath.join(work, 'whole.c');
-    writeFileSync(whole, source, 'utf8');
+    writeFileSync(whole, source(), 'utf8');
     made = run_text(['cc', ...C_FLAGS, whole, ...libraries, ...STACK, '-o', program]);
   }
   return made;
@@ -1331,24 +1365,70 @@ function run_options(options: Options, root: string, targets: Map<string, string
   };
 }
 
-/** A worker of the pool: initialize_worker, then run each batch that
- * arrives on stdin (one JSON line) and answer with its results. */
-async function worker(argv: string[]): Promise<void> {
+/** What the workers share: read_setup's maps (not the file kinds) and
+ * files_by_name_of, as JSON. */
+type SetupState = {
+  shared: string; // the file of the include index and component members (check_corpus.SharedState)
+  targets: [string, string][];
+  aliases: [string, string][];
+  method_routines: [string, string][];
+  accessors: [string, Binding][];
+  table_files: [string, string][];
+  files_by_name: [string, string][];
+};
+
+/** Write the workers' setup to files in directory (check_corpus.write_shared),
+ * and return the path of the first. */
+function write_setup(directory: string, setup: ReturnType<typeof read_setup>, files_by_name: Map<string, string>): string {
+  const state: SetupState = {
+    shared: check_corpus.write_shared(directory, 'shared.json', check_corpus.shared_state(setup.include_index, setup.members)),
+    targets: [...setup.targets],
+    aliases: [...setup.aliases],
+    method_routines: [...setup.method_routines],
+    accessors: [...setup.accessors],
+    table_files: [...setup.table_files],
+    files_by_name: [...files_by_name],
+  };
+  return check_corpus.write_shared(directory, 'setup.json', state);
+}
+
+/** The include index and component members of the main process's file,
+ * read when first needed: translating a unit, or looking in the members.
+ * A worker whose units all come from the disk cache never reads them. */
+function lazy_shared(path: string): [() => check_corpus.IncludeIndex, Map<string, OwnedMember>] {
+  let index: check_corpus.IncludeIndex | null = null;
+  const members = new check_corpus.LazyMap<string, OwnedMember>((target) => {
+    const state = check_corpus.read_shared<check_corpus.SharedState>(path);
+    index = check_corpus.IncludeIndex.from_state(state.include_index!);
+    check_corpus.members_from_state(state.component_members!, target);
+  });
+  return [() => (members.size, index!), members];
+}
+
+/** A worker of the pool: initialize_worker with the main process's
+ * setup, then run each batch that arrives on stdin (one JSON line) and
+ * answer with its results. */
+async function worker(argv: string[], setup_path: string): Promise<void> {
   setHost(nodeHost);
   const options = parse_args(argv);
   const root = resolve(options.corpus);
-  const setup = read_setup(options, root, false);
+  const state = check_corpus.read_shared<SetupState>(setup_path);
+  const setup = {
+    targets: new Map(state.targets),
+    aliases: new Map(state.aliases),
+  };
   const [runtime_directory, objects_directory] = directories_of(options);
+  const [include_index, members] = lazy_shared(state.shared);
   initialize_worker(
-    setup.include_index,
-    setup.members,
-    setup.accessors,
-    setup.table_files,
-    setup.method_routines,
+    include_index,
+    members,
+    new Map(state.accessors),
+    new Map(state.table_files),
+    new Map(state.method_routines),
     setup.targets,
     unit_cache_setting_of(options, root),
     runtime_directory,
-    files_by_name_of(root),
+    new Map(state.files_by_name),
     objects_directory,
   );
   const run = (relative: string) => run_test(relative, run_options(options, root, setup.targets, setup.aliases));
@@ -1377,7 +1457,7 @@ async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string
 
 /** pool.map(run_batch, batches) over worker processes: each takes the
  * next batch when it has answered the last. */
-async function pool_map(argv: string[], workers: number, work: string[][]): Promise<Result[][]> {
+async function pool_map(argv: string[], workers: number, work: string[][], setup_path: string): Promise<Result[][]> {
   if (!(workers > 0)) throw new Error('max_workers must be greater than 0');
   const results: Result[][] = new Array(work.length);
   let next = 0;
@@ -1388,7 +1468,7 @@ async function pool_map(argv: string[], workers: number, work: string[][]): Prom
         stdin: 'pipe',
         stdout: 'pipe',
         stderr: 'inherit',
-        env: { ...process.env, [WORKER]: '1' },
+        env: { ...process.env, [WORKER]: setup_path },
       });
       const replies = lines(child.stdout)[Symbol.asyncIterator]();
       while (next < work.length) {
@@ -1420,7 +1500,7 @@ async function main(argv: string[]): Promise<void> {
   }
 
   const root = resolve(options.corpus);
-  const setup = read_setup(options, root, true);
+  let setup: ReturnType<typeof read_setup> | null = read_setup(options, root, true);
   let tests = [...options.tests];
   if (options.list) {
     tests = [
@@ -1445,7 +1525,18 @@ async function main(argv: string[]): Promise<void> {
   const started = performance.now();
   const counts = new Map<string, number>();
   let results = new Map<string, Map<string, string>>();
-  for (const batch of await pool_map(argv, options.j, batches(tests))) {
+  const directory = check_corpus.shared_directory();
+  let batch_results: Result[][];
+  try {
+    const setup_path = write_setup(directory, setup, files_by_name_of(root));
+    // The workers read it from those files: this process needs it no more.
+    setup = null;
+    Bun.gc(true);
+    batch_results = await pool_map(argv, options.j, batches(tests), setup_path);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+  for (const batch of batch_results) {
     for (const [relative, state, target, detail] of batch) {
       counts.set(state, (counts.get(state) ?? 0) + 1);
       const entry = new Map([['state', state]]);
@@ -1701,6 +1792,9 @@ const SIGMA = [
   [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
 ].flat();
 
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_PIECE = new Uint8Array(3 * 16384); // Blake2b.update_text's buffer
+
 export class Blake2b {
   private readonly h = new Uint32Array(16);
   private readonly v = new Uint32Array(32);
@@ -1722,6 +1816,22 @@ export class Blake2b {
         this.filled = 0;
       }
       this.block[this.filled++] = data[i]!;
+    }
+    return this;
+  }
+
+  /** update(Buffer.from(text, 'utf8')), without that buffer: text is
+   * encoded a piece at a time, never splitting a surrogate pair, as
+   * TextEncoder and Buffer.from encode alike. */
+  update_text(text: string): this {
+    const piece = 16384;
+    for (let start = 0; start < text.length; ) {
+      let end = Math.min(start + piece, text.length);
+      const last = text.charCodeAt(end - 1);
+      if (end < text.length && last >= 0xd800 && last <= 0xdbff) end--;
+      const { written } = TEXT_ENCODER.encodeInto(text.slice(start, end), TEXT_PIECE);
+      this.update(TEXT_PIECE.subarray(0, written));
+      start = end;
     }
     return this;
   }
@@ -1812,6 +1922,6 @@ export class Blake2b {
 }
 
 if (import.meta.main) {
-  if (process.env[WORKER]) await worker(process.argv.slice(2));
+  if (process.env[WORKER]) await worker(process.argv.slice(2), process.env[WORKER]);
   else await main(process.argv.slice(2));
 }
