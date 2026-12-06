@@ -14,6 +14,7 @@ import {
   expected_text,
   run,
 } from './support.ts';
+import { TAFC_OBSERVED } from './tafc_observed.ts';
 
 const PROGRAMS = path.join(ROOT, 'tests/programs');
 
@@ -629,118 +630,9 @@ for (const [id, fixture_name, column] of [
 // and 3). A missing or empty element is 0, a nonnumeric one warns and is
 // 0, a zero divisor warns and gives 0, REUSE of a dynamic array has no
 // effect, and integers do not overflow. Each program's .stdout holds TAFC's
-// output without its warning lines, which jbcc writes to stderr.
-const TAFC_OBSERVED: [string, boolean][] = [
-  // jbcc stopped on these and TAFC PB201214 runs on (TAFC-PROBES.md
-  // batch 18, tests/tafc/math-domains.b, tests/tafc/fmt-odd-masks.b).
-  ['compare-invalid-justification.b', false],
-  ['abss-diagnostics.b', false],
-  ['rnd-invalid-bound/rnd_1.b', false],
-  ['smul-diagnostics/smul_3.b', false],
-  ['smul-diagnostics/smul_4.b', false],
-  ['trim-diagnostics/trim_1.b', false],
-  ['exp-diagnostics/exp_3.b', false],
-  ['exp-diagnostics/exp_1.b', false],
-  ['exp-diagnostics/exp_2.b', false],
-  ['ereplace-diagnostics/ereplace-variant-2.b', false],
-  ['hexadecimal-conversion-diagnostics/hex_2.b', false],
-  ['hexadecimal-conversion-diagnostics/hex_1.b', false],
-  ['power-domain-and-diagnostics/power_2.b', false],
-  ['power-domain-and-diagnostics/power_4.b', false],
-  ['fmts-invalid-mask/fmts_2.b', false],
-  ['dround-diagnostics/dround_2.b', false],
-  ['dround-diagnostics/dround_3.b', false],
-  ['dround-diagnostics/dround_4.b', false],
-  ['catalogue-diagnostics/bitcheck-zero.b', false],
-  ['catalogue-diagnostics/fdiv-zero.b', false],
-  ['catalogue-diagnostics/bitset-range.b', false],
-  ['catalogue-diagnostics/changetimestamp-fraction.b', false],
-  ['catalogue-diagnostics/fadd-null.b', false],
-  ['catalogue-diagnostics/asin-domain.b', false],
-  ['change-diagnostics/change-variant-2.b', false],
-  ['fold-invalid-width/fold_2.b', false],
-  ['fold-invalid-width/fold_1.b', false],
-  ['fold-invalid-width/fold_3.b', false],
-  ['matchfield-invalid-field/matchfield_3.b', false],
-  ['fmt-diagnostics/fmt_4.b', false],
-  ['fmt-diagnostics/fmt_3.b', false],
-  ['fmt-diagnostics/fmt_6.b', false],
-  ['fmt-diagnostics/fmt_2.b', false],
-  ['fmt-diagnostics/fmt_5.b', false],
-  ['fmt-diagnostics/fmt_1.b', false],
-  ['sdiv-diagnostics/sdiv_4.b', false],
-  ['sdiv-diagnostics/sdiv_3.b', false],
-  ['sdiv-diagnostics/sdiv_2.b', false],
-  ['sdiv-diagnostics/sdiv_5.b', false],
-  ['sqrt-diagnostics/sqrt_4.b', false],
-  ['sqrt-diagnostics/sqrt_3.b', false],
-  ['sqrt-diagnostics/sqrt_2.b', false],
-  ['sqrt-diagnostics/sqrt_1.b', false],
-  ['swap-diagnostics/swap-variant-2.b', false],
-  ['spaces-diagnostics/spaces_6.b', false],
-  ['spaces-diagnostics/spaces_2.b', false],
-  ['spaces-diagnostics/spaces_3.b', false],
-  ['spaces-diagnostics/spaces_4.b', false],
-  ['ln-diagnostics/ln_4.b', false],
-  ['ln-diagnostics/ln_3.b', false],
-  ['ln-diagnostics/ln_2.b', false],
-  ['ln-diagnostics/ln_5.b', false],
-  ['ln-diagnostics/ln_1.b', false],
-  ['adds-diagnostics/adds_1.b', false],
-  ['adds-diagnostics/adds_2.b', false],
-  ['adds-diagnostics/adds_3.b', false],
-  ['muls-diagnostics/muls_1.b', false],
-  ['muls-diagnostics/muls_2.b', false],
-  ['muls-diagnostics/muls_3.b', false],
-  ['subs-diagnostics/subs_1.b', false],
-  ['subs-diagnostics/subs_2.b', false],
-  ['subs-diagnostics/subs_3.b', false],
-  ['subs-diagnostics/subs_4.b', false],
-  ['divs-diagnostics/divs_1.b', false],
-  ['divs-diagnostics/divs_2.b', false],
-  ['infix-reuse-division-reports-invalid-operands/reuse_1.b', false],
-  ['infix-reuse-division-reports-invalid-operands/reuse_2.b', false],
-  ['infix-reuse-division-reports-invalid-operands/reuse_3.b', false],
-  ['integer-limits/numbers_1.b', false],
-  ['integer-limits/numbers_2.b', true],
-  ['fmts-invalid-mask/fmts_1.b', false],
-  ['char-byte-range-diagnostics/char_3.b', false],
-  ['iconv-diagnostics/date_1.b', false],
-  ['iconv-diagnostics/date_2.b', false],
-  ['iconv-diagnostics/date_3.b', false],
-  ['iconv-diagnostics/date_4.b', false],
-  ['iconv-diagnostics/date_5.b', false],
-  ['iconv-diagnostics/date_6.b', false],
-  ['iconv-diagnostics/date_7.b', false],
-  ['iconv-diagnostics/date_8.b', false],
-  ['iconv-diagnostics/date_9.b', false],
-  ['iconv-diagnostics/date_10.b', false],
-  // A pair that is not hex makes a byte too, as in TAFC
-  // (tests/tafc/conversion-hex-input.b).
-  ['iconv-diagnostics/date_11.b', false],
-  // A 00 pair is byte 0, as in TAFC.
-  ['iconv-diagnostics/date_12.b', false],
-  // jbcc's own result: TAFC gives 32767.
-  ['iconv-diagnostics/date_13.b', false],
-  ['oconv-diagnostics/date_1.b', false],
-  ['oconv-diagnostics/date_2.b', false],
-  ['oconv-diagnostics/date_3.b', false],
-  ['oconv-diagnostics/date_4.b', false],
-  ['oconv-diagnostics/date_5.b', false],
-  ['oconv-diagnostics/date_6.b', false],
-  ['catalogue-diagnostics/chars-range.b', false],
-  ['sum-overflow.b', false],
-  ['eqs-reuse-array.b', false],
-  ['infix-reuse-requires-scalar.b', false],
-  ['les-reuse-array.b', false],
-  ['splice-reuse-array.b', false],
-  ['bitxor-diagnostics/bitxor_1.b', false],
-  ['bitxor-diagnostics/bitxor_2.b', false],
-  ['delimited-bracket-assignment-diagnostics/fields_1.b', false],
-  ['divs.b', false],
-  ['infix-division-reuse.b', false],
-];
-
+// output without its warning lines, which jbcc writes to stderr. The
+// programs are listed in tests/tafc_observed.ts (tools/probe_coverage.ts
+// reads them too).
 for (const [name, warns] of TAFC_OBSERVED) {
   test.concurrent(`test_element_operations_follow_tafc[${name}]`, async () => {
     const source = path.join(PROGRAMS, name);
