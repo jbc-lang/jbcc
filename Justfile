@@ -26,6 +26,22 @@ test-parallel jobs="auto" *args:
 test-embedded jobs="auto" *args:
     @jobs="$1"; shift; uvx --from 'pytest>=9,<10' --with pytest-xdist pytest -n "$jobs" --embedded-runtime "$@"
 
+# Run the TypeScript port's Bun suites (tests/*.test.ts) in parallel.
+ts-test *args:
+    bun test --parallel --concurrent --timeout 60000 "$@"
+
+# Run the Bun suites with the whole runtime compiled into every program.
+ts-test-embedded *args:
+    JBCC_EMBEDDED_RUNTIME=1 bun test --parallel --concurrent --timeout 60000 "$@"
+
+# Type-check the TypeScript port.
+ts-check:
+    bunx tsc --noEmit -p .
+
+# Replay a recorded store (tools/port/README.md) through the TypeScript compiler.
+port-replay store *args:
+    bun tools/port/replay.ts "$@"
+
 # Show the package version in pyproject.toml.
 version:
     @uv version --short
