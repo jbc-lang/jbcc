@@ -75,6 +75,15 @@ class Store:
                 f'jbcc recorder: only {free >> 30} GB free on the disk of '
                 f'{self.root}; stopping (needs {MIN_FREE_BYTES >> 30} GB)'
             )
+        # All the stores beside this one (.cache/port/*) share a budget.
+        limit = int(os.environ.get('JBCC_RECORD_LIMIT_GB', '10')) << 30
+        used = directory_size(self.root.parent)
+        if used > limit:
+            raise SystemExit(
+                f'jbcc recorder: the stores in {self.root.parent} use '
+                f'{used / (1 << 30):.1f} GB, over the {limit >> 30} GB limit '
+                '(JBCC_RECORD_LIMIT_GB); stopping'
+            )
 
     def add_job(self, job):
         data = json.dumps(job, sort_keys=True, ensure_ascii=False).encode(
@@ -92,6 +101,17 @@ class Store:
     def each_job(self):
         for path in sorted(self.jobs.glob('*.json')):
             yield path.stem, json.loads(path.read_bytes())
+
+
+def directory_size(root):
+    total = 0
+    for directory, _, files in os.walk(root):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(directory, name)).st_size
+            except OSError:
+                pass
+    return total
 
 
 def atomic_write(path, data):

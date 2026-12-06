@@ -28,7 +28,11 @@ tools/port/record-corpora.sh            # or: tools/port/record-corpora.sh r07 r
 ```
 
 Stores live under `.cache/port/` and are never committed: the corpus
-stores hold T24 sources.
+stores hold T24 sources. All of them together take about 9 GB. The
+recorder stops when the stores beside the one it writes pass
+`JBCC_RECORD_LIMIT_GB` (default 10) or the disk has less than 50 GB free;
+a recording replaces its store, so re-recording one corpus stays within
+the budget.
 
 ## Replaying
 
