@@ -17,7 +17,7 @@ import {
   SourceEncodingError,
 } from './core.ts';
 import { PyPath } from './path.ts';
-import { dedent, PyOSError, repr, strip } from './py.ts';
+import { dedent, PyOSError, pyInt, repr, strip } from './py.ts';
 import { EMULATIONS, SOURCE_ENCODINGS } from './tables.ts';
 import {
   build_executable,
@@ -152,12 +152,12 @@ export const HELP_EPILOG = option_help(`
 
 type Nargs = null | 0 | 2 | '+';
 
-interface Action {
+export interface Action {
   option_strings: string[];
   dest: string;
   nargs: Nargs;
   kind: 'help' | 'store' | 'store_true' | 'store_false' | 'append';
-  type?: 'path';
+  type?: 'path' | 'int';
   choices?: readonly string[];
   default?: unknown;
   metavar?: string | readonly string[];
@@ -165,14 +165,14 @@ interface Action {
   help?: string;
 }
 
-interface Group {
+export interface Group {
   title: string;
   description?: string;
   actions: Action[];
 }
 
 /** argparse's error: the exception message, or "argument NAME: ..." */
-class ArgumentError {
+export class ArgumentError {
   constructor(
     readonly argument: Action | null,
     readonly message: string,
@@ -286,7 +286,7 @@ function close_match(word: string, possibilities: readonly string[]): string | n
   return best === null ? null : best[1];
 }
 
-class ArgumentParser {
+export class ArgumentParser {
   readonly actions: Action[] = [];
   readonly groups: Group[];
   usage: string | null = null;
@@ -467,6 +467,14 @@ class ArgumentParser {
   }
 
   get_value(action: Action, arg_string: string): unknown {
+    if (action.type === 'int') {
+      // type=int: int(arg_string), or "invalid int value: 'x'".
+      try {
+        return pyInt(arg_string);
+      } catch {
+        throw new ArgumentError(action, `invalid int value: ${repr(arg_string)}`);
+      }
+    }
     return action.type === 'path' ? new PyPath(arg_string) : arg_string;
   }
 
