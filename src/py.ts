@@ -260,9 +260,10 @@ const ASCII_LOWER = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLower
 /** str.upper(), str.lower() and str.casefold() with Python's tables. The
  * Python lower() of U+0130 and the final-sigma rule are context free in
  * CPython, which these follow. */
-export const upper = (s: string): string => mapChars(ASCII_UPPER(s), UPPER);
-export const lower = (s: string): string => mapChars(ASCII_LOWER(s), LOWER);
-export const casefold = (s: string): string => mapChars(ASCII_LOWER(s), CASEFOLD);
+// For ASCII text JavaScript's case mapping is Python's.
+export const upper = (s: string): string => (isascii(s) ? s.toUpperCase() : mapChars(ASCII_UPPER(s), UPPER));
+export const lower = (s: string): string => (isascii(s) ? s.toLowerCase() : mapChars(ASCII_LOWER(s), LOWER));
+export const casefold = (s: string): string => (isascii(s) ? s.toLowerCase() : mapChars(ASCII_LOWER(s), CASEFOLD));
 
 // ---------------------------------------------------------- str methods
 
@@ -275,27 +276,56 @@ export function strip(s: string, chars?: string | null): string {
   return rstrip(lstrip(s, chars), chars);
 }
 
+/** Python whitespace (str.isspace) by UTF-16 code unit: every such
+ * character is in the BMP, and no surrogate is whitespace. */
+function isSpaceUnit(c: number): boolean {
+  return c < 128 ? (c >= 9 && c <= 13) || (c >= 28 && c <= 32) : inRanges(ISSPACE, c);
+}
+
+/** chars as a set of UTF-16 code units, or null when it has a
+ * surrogate (then the slow, code point path decides). */
+function unitSet(chars: string): Set<number> | null {
+  const set = new Set<number>();
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdfff) return null;
+    set.add(c);
+  }
+  return set;
+}
+
 export function lstrip(s: string, chars?: string | null): string {
-  const chs = [...s];
   let i = 0;
   if (chars === undefined || chars === null) {
-    while (i < chs.length && isWhitespaceChar(chs[i]!)) i++;
-  } else {
-    const set = new Set([...chars]);
-    while (i < chs.length && set.has(chs[i]!)) i++;
+    while (i < s.length && isSpaceUnit(s.charCodeAt(i))) i++;
+    return s.slice(i);
   }
+  const units = unitSet(chars);
+  if (units) {
+    while (i < s.length && units.has(s.charCodeAt(i))) i++;
+    return s.slice(i);
+  }
+  const chs = [...s];
+  const set = new Set([...chars]);
+  while (i < chs.length && set.has(chs[i]!)) i++;
   return chs.slice(i).join('');
 }
 
 export function rstrip(s: string, chars?: string | null): string {
-  const chs = [...s];
-  let j = chs.length;
+  let j = s.length;
   if (chars === undefined || chars === null) {
-    while (j > 0 && isWhitespaceChar(chs[j - 1]!)) j--;
-  } else {
-    const set = new Set([...chars]);
-    while (j > 0 && set.has(chs[j - 1]!)) j--;
+    while (j > 0 && isSpaceUnit(s.charCodeAt(j - 1))) j--;
+    return s.slice(0, j);
   }
+  const units = unitSet(chars);
+  if (units) {
+    while (j > 0 && units.has(s.charCodeAt(j - 1))) j--;
+    return s.slice(0, j);
+  }
+  const chs = [...s];
+  j = chs.length;
+  const set = new Set([...chars]);
+  while (j > 0 && set.has(chs[j - 1]!)) j--;
   return chs.slice(0, j).join('');
 }
 

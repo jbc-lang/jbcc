@@ -207,6 +207,8 @@ export function decodeUtf8(bytes: Uint8Array): string {
 /** str.encode('utf-8', errors='surrogateescape'). Lone surrogates
  * U+DC80..U+DCFF become the bytes 0x80..0xFF. */
 export function encodeUtf8(text: string): Uint8Array {
+  // Without lone surrogates this is plain UTF-8.
+  if (!/\p{Cs}/u.test(text)) return Buffer.from(text, 'utf8');
   const out: number[] = [];
   for (let i = 0; i < text.length; i++) {
     let c = text.charCodeAt(i);
