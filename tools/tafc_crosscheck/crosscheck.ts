@@ -37,7 +37,7 @@ import nodePath from 'node:path';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 
 import { Diagnostic, SourceEncodingError, PyUnicodeDecodeError, setHost } from '../../src/core.ts';
-import { compile_unit } from '../../src/linker.ts';
+import { compileUnit } from '../../src/linker.ts';
 import { nodeHost } from '../../src/node-host.ts';
 import { PyPath } from '../../src/path.ts';
 import { PyOSError, rstrip, split, strip } from '../../src/py.ts';
@@ -1006,10 +1006,10 @@ export function jbcc_compile_one(path: string): [number, string] {
   setHost(nodeHost);
   const file = new PyPath(path);
   try {
-    compile_unit(file, [file.parent], 0, {
-      separate_external_arities: true,
-      defer_unassigned_reads: true,
-      tafc_strict: true,
+    compileUnit(file, [file.parent], 0, {
+      separateExternalArities: true,
+      deferUnassignedReads: true,
+      tafcStrict: true,
     });
   } catch (error) {
     // Diagnostic, UnicodeError, OSError, RecursionError

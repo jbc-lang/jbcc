@@ -53,7 +53,7 @@ function browser_translate(source: string): { c: string; stderr: string } {
   const capturing: Host = { ...nodeHost, writeStderr: (text: string) => void (stderr += text) };
   setHost(capturing);
   try {
-    const c = translate([new PyPath(main)], { include_resolver: () => null });
+    const c = translate([new PyPath(main)], { includeResolver: () => null });
     return { c, stderr };
   } finally {
     setHost(nodeHost);

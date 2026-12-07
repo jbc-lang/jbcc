@@ -79,15 +79,22 @@ checks below, and each step ends with the full replay.
   signatures. `replay.py --fill` replayed them once through the Python
   compiler and recorded their C; all of them match.
 
-### Step 1: names
+### Step 1: names (done for the compiler)
 
-- Rename snake_case functions, methods and fields to camelCase, and drop
-  the `Py` and `py` prefixes, using the type checker's rename so every use
-  follows.
-- Python-style constants (`C_LITERAL_LIMIT`, `RESERVED_WORDS`) stay in
-  UPPER_CASE, as TypeScript code does.
-- `tools/port/names.json` and PORTING.md's tables stop describing the
-  code; mark PORTING.md as history.
+- The 600 snake_case names declared in `src/` (functions, methods,
+  fields, option properties, parameters and locals) are camelCase, with
+  every use in `src/`, `tools/` and `tests/` renamed by the language
+  service. UPPER_CASE constants stay.
+- Left as they are on purpose: the lexer's token kinds (`'routine_name'`,
+  `'system_name'`), C identifiers inside emitted strings, and the
+  argparse `dest` names in `src/cli.ts` (step 6).
+- The `Py` and `py` prefixes are not renamed: `src/py.ts` and `PyPath` go
+  away in steps 2 and 3.
+- Names declared in `tools/` and `tests/` stay snake_case until step 6
+  and step 7.
+- Renames the type checker cannot see were fixed by hand: option names
+  built from strings (`'tafjSyntax' in`, the CLI's unit options) or
+  spread and cast into option objects (two Bun tests).
 
 ### Step 2: the Python helpers
 

@@ -57,8 +57,8 @@ import { Diagnostic, NumericConstant, Token, setHost, host, type Host } from '..
 import { PyPath } from '../src/path.ts';
 import { Rational, casefold, repr, rsplit, sorted, sliceList, strip, upper } from '../src/py.ts';
 import { Compiler } from '../src/compiler/index.ts';
-import { compile_unit, link_parts, unit_declarations, SEPARATE_HOOKS, type LinkedParts } from '../src/linker.ts';
-import { compatible_call_kinds } from '../src/render.ts';
+import { compileUnit, linkParts, unitDeclarations, SEPARATE_HOOKS, type LinkedParts } from '../src/linker.ts';
+import { compatibleCallKinds } from '../src/render.ts';
 import { CommonBlock, ForAssignments, Matrix } from '../src/matrix.ts';
 import { ConditionalDirective } from '../src/lexer.ts';
 import { nodeHost } from '../src/node-host.ts';
@@ -324,8 +324,8 @@ function load_unit(entry: string): Compiler | Diagnostic | null {
   }
   const unit = Object.create(Compiler.prototype) as Compiler;
   Object.assign(unit, state as object);
-  unit.component_members = check_corpus.worker_component_members as Compiler['component_members'];
-  unit.next_warning = (_message: string) => {};
+  unit.componentMembers = check_corpus.worker_component_members as Compiler['componentMembers'];
+  unit.nextWarning = (_message: string) => {};
   return unit;
 }
 
@@ -382,23 +382,23 @@ function translate(path: string, root: string, directories: PyPath[]): Compiler 
   const resolver = check_corpus.worker_include_index;
   const lookups: check_corpus.Lookup[] = [];
   try {
-    return compile_unit(new PyPath(path), directories, unit_index(path), {
-      source_encoding: 'bytes',
-      defer_unassigned_reads: true,
-      source_filter: (source_path: PyPath, source: string) =>
+    return compileUnit(new PyPath(path), directories, unit_index(path), {
+      sourceEncoding: 'bytes',
+      deferUnassignedReads: true,
+      sourceFilter: (source_path: PyPath, source: string) =>
         check_corpus.fix_t24_source(source_path, source, { root: new PyPath(root), fixes: [] }),
-      include_resolver: resolver
+      includeResolver: resolver
         ? (source: PyPath, name: string, directories: readonly PyPath[], opening: Token) =>
             resolver.resolve(source, name, directories, opening, lookups)
         : null,
-      builtin_includes: false,
-      component_members: check_corpus.worker_component_members,
-      stub_void_results: true,
-      relax_access: true,
-      next_warning: (_message: string) => {},
-      stub_c_functions: true,
-      tafj_literals: true,
-      tafj_syntax: true,
+      builtinIncludes: false,
+      componentMembers: check_corpus.worker_component_members,
+      stubVoidResults: true,
+      relaxAccess: true,
+      nextWarning: (_message: string) => {},
+      stubCFunctions: true,
+      tafjLiterals: true,
+      tafjSyntax: true,
     });
   } catch (error) {
     if (error instanceof Diagnostic) return error;
@@ -558,8 +558,8 @@ function real_callees(
       if (
         unit.routine === null ||
         unit.routine.word !== routine ||
-        unit.is_function !== is_function ||
-        !compatible_call_kinds(kinds, formals) ||
+        unit.isFunction !== is_function ||
+        !compatibleCallKinds(kinds, formals) ||
         // TF.LIST.INSERT.ELEMENT only calls TF.List.insert, the method
         // that names it: the runtime implements such a method itself.
         (routine !== name && unit.calls.some(([c]) => c.word === name)) ||
@@ -703,11 +703,11 @@ function build(
   }
   const utf_routines = new Map<string, string>();
   for (const name of called) if (methods.has(name)) utf_routines.set(name, methods.get(name)!);
-  const parts = link_parts(units, [], [], [], {
-    utf_aliases: aliases,
-    stub_missing: true,
-    utf_tables: bound,
-    utf_routines: utf_routines,
+  const parts = linkParts(units, [], [], [], {
+    utfAliases: aliases,
+    stubMissing: true,
+    utfTables: bound,
+    utfRoutines: utf_routines,
   });
   if (collect) Bun.gc(true);
   const source = () =>
@@ -773,7 +773,7 @@ function routine_objects(linked: LinkedParts, directory: string): [Compiler, str
     if (!unit.routine) {
       continue;
     }
-    const declarations = unit_declarations(unit, linked);
+    const declarations = unitDeclarations(unit, linked);
     if (declarations === null) {
       return null;
     }

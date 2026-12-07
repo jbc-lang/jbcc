@@ -11,7 +11,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { Diagnostic, PyPath, setHost } from '../src/core.ts';
-import { compile_unit } from '../src/linker.ts';
+import { compileUnit } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { ROOT, jbcc, tmp_path } from './support.ts';
 
@@ -31,11 +31,11 @@ const ACCEPTS = sources('accepts');
 
 // The sources are compiled alone, as jcompile -c compiles them: a lone
 // subroutine, or a program whose CALL has no routine to link.
-function compile_alone(source: string, options: { tafc_strict?: boolean } = {}) {
+function compile_alone(source: string, options: { tafcStrict?: boolean } = {}) {
   const file = new PyPath(source);
-  return compile_unit(file, [file.parent], 0, {
-    separate_external_arities: true,
-    defer_unassigned_reads: true,
+  return compileUnit(file, [file.parent], 0, {
+    separateExternalArities: true,
+    deferUnassignedReads: true,
     ...options,
   });
 }
@@ -45,7 +45,7 @@ for (const source of REJECTS) {
     compile_alone(source);
     let error: unknown;
     try {
-      compile_alone(source, { tafc_strict: true });
+      compile_alone(source, { tafcStrict: true });
     } catch (caught) {
       error = caught;
     }
@@ -60,7 +60,7 @@ for (const source of REJECTS) {
 for (const source of ACCEPTS) {
   test(`test_tafc_strict_accepts[${path.basename(source, '.b')}]`, () => {
     compile_alone(source);
-    compile_alone(source, { tafc_strict: true });
+    compile_alone(source, { tafcStrict: true });
   });
 }
 

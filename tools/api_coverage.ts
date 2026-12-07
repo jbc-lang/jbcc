@@ -481,15 +481,15 @@ const DESCRIPTION = 'Aggregate API observations from the corpus checker and rend
 /** argparse with its default HelpFormatter, for this parser's two
  * actions: the invocations padded to the longest, help beside them. */
 class Parser extends ArgumentParser {
-  override format_help(): string {
-    const rows = (actions: readonly { option_strings: string[]; dest: string; help?: string }[]) => {
-      const invocation = (a: (typeof actions)[number]) => (a.option_strings.length ? a.option_strings.join(', ') : a.dest);
+  override formatHelp(): string {
+    const rows = (actions: readonly { optionStrings: string[]; dest: string; help?: string }[]) => {
+      const invocation = (a: (typeof actions)[number]) => (a.optionStrings.length ? a.optionStrings.join(', ') : a.dest);
       const width = Math.max(...this.actions.map(invocation).map((s) => s.length));
       return actions.map((a) => `  ${invocation(a).padEnd(width)}  ${a.help ?? ''}`).join('\n');
     };
     return (
       [
-        this.format_usage().trimEnd(),
+        this.formatUsage().trimEnd(),
         this.description,
         `positional arguments:\n${rows(this.groups[0]!.actions)}`,
         `options:\n${rows(this.groups[1]!.actions)}`,
@@ -500,8 +500,8 @@ class Parser extends ArgumentParser {
 
 function main(argv: readonly string[]): number {
   const parser = new Parser(path.basename(process.argv[1] ?? 'api_coverage.ts'), DESCRIPTION, '');
-  parser.add_argument(null, {
-    option_strings: [],
+  parser.addArgument(null, {
+    optionStrings: [],
     dest: 'report',
     nargs: null,
     kind: 'store',
@@ -511,7 +511,7 @@ function main(argv: readonly string[]): number {
   });
   let args: Record<string, unknown>;
   try {
-    args = parser.parse_args(argv);
+    args = parser.parseArgs(argv);
   } catch (error) {
     if (error instanceof CliExit) return error.exitCode;
     throw error;

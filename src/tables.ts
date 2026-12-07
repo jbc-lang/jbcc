@@ -1105,7 +1105,7 @@ export const SEQUENTIAL_CHECKED: ReadonlySet<string> = new Set([
 
 // compiler.py:880
 /** The value of left op right when both are NumericConstant, or None. */
-export function fold_constants(op: string, left: unknown, right: unknown): Rational | null {
+export function foldConstants(op: string, left: unknown, right: unknown): Rational | null {
   if (!(left instanceof NumericConstant && right instanceof NumericConstant)) {
     return null;
   }

@@ -34,10 +34,10 @@ import {
   type Host,
 } from '../../src/core.ts';
 import {
-  compile_program,
-  compile_unit,
-  read_runtime,
-  runtime_features,
+  compileProgram,
+  compileUnit,
+  readRuntime,
+  runtimeFeatures,
   type CompileProgramOptions,
   type CompileUnitOptions,
   type MemoryLock,
@@ -45,12 +45,12 @@ import {
 import { PyOSError } from '../../src/py.ts';
 import { PyPath } from '../../src/path.ts';
 import {
-  render_empty_arguments,
-  render_exit_callbacks,
-  render_indirect_calls,
-  render_subroutine_exists,
-  render_utf_targets,
-  routine_signature,
+  renderEmptyArguments,
+  renderExitCallbacks,
+  renderIndirectCalls,
+  renderSubroutineExists,
+  renderUtfTargets,
+  routineSignature,
 } from '../../src/render.ts';
 
 const ROOT = path.resolve(import.meta.dir, '../..');
@@ -215,26 +215,26 @@ function errorRecord(e: unknown): { error: string; message?: string } {
 function unitOptions(recorded: Record<string, Json>, store: Store, job: Job, collected: Collected): CompileUnitOptions {
   const r = callbacks(recorded, store, job, collected);
   const options: CompileUnitOptions = {
-    source_encoding: r.source_encoding,
-    separate_external_arities: r.separate_external_arities,
-    defer_unassigned_reads: r.defer_unassigned_reads,
-    source_filter: r.source_filter,
-    include_resolver: r.include_resolver,
-    next_warning: r.next_warning,
-    api_call: r.api_call,
-    package_directives: r.package_directives,
-    component_members: r.component_members && members(r.component_members),
+    sourceEncoding: r.source_encoding,
+    separateExternalArities: r.separate_external_arities,
+    deferUnassignedReads: r.defer_unassigned_reads,
+    sourceFilter: r.source_filter,
+    includeResolver: r.include_resolver,
+    nextWarning: r.next_warning,
+    apiCall: r.api_call,
+    packageDirectives: r.package_directives,
+    componentMembers: r.component_members && members(r.component_members),
     browser: r.browser,
-    include_depth: r.include_depth,
-    builtin_includes: r.builtin_includes,
-    builtin_used: Array.isArray(r.builtin_used) ? new Set(r.builtin_used) : r.builtin_used,
-    stub_void_results: r.stub_void_results,
-    relax_access: r.relax_access,
+    includeDepth: r.include_depth,
+    builtinIncludes: r.builtin_includes,
+    builtinUsed: Array.isArray(r.builtin_used) ? new Set(r.builtin_used) : r.builtin_used,
+    stubVoidResults: r.stub_void_results,
+    relaxAccess: r.relax_access,
     emulation: r.emulation,
-    stub_c_functions: r.stub_c_functions,
-    tafj_literals: r.tafj_literals,
-    tafj_syntax: r.tafj_syntax,
-    tafc_strict: r.tafc_strict,
+    stubCFunctions: r.stub_c_functions,
+    tafjLiterals: r.tafj_literals,
+    tafjSyntax: r.tafj_syntax,
+    tafcStrict: r.tafc_strict,
   };
   return defined(options, recorded, 'compile_unit');
 }
@@ -243,20 +243,20 @@ function programOptions(recorded: Record<string, Json>, store: Store, job: Job, 
   const r = callbacks(recorded, store, job, collected);
   const map = (value: Json) => (value && typeof value === 'object' ? new Map(Object.entries(value)) : value);
   const options: CompileProgramOptions = {
-    source_encoding: r.source_encoding,
-    defer_unassigned_reads: r.defer_unassigned_reads,
+    sourceEncoding: r.source_encoding,
+    deferUnassignedReads: r.defer_unassigned_reads,
     browser: r.browser,
-    source_filter: r.source_filter,
-    include_resolver: r.include_resolver,
-    include_depth: r.include_depth,
-    builtin_includes: r.builtin_includes,
+    sourceFilter: r.source_filter,
+    includeResolver: r.include_resolver,
+    includeDepth: r.include_depth,
+    builtinIncludes: r.builtin_includes,
     emulation: r.emulation,
-    link_packages: r.link_packages,
-    unit_options: r.unit_options && unitOptions(r.unit_options, store, job, collected),
-    utf_aliases: map(r.utf_aliases),
-    stub_missing: r.stub_missing,
-    utf_tables: map(r.utf_tables),
-    utf_routines: map(r.utf_routines),
+    linkPackages: r.link_packages,
+    unitOptions: r.unit_options && unitOptions(r.unit_options, store, job, collected),
+    utfAliases: map(r.utf_aliases),
+    stubMissing: r.stub_missing,
+    utfTables: map(r.utf_tables),
+    utfRoutines: map(r.utf_routines),
   };
   return defined(options, recorded, 'compile_program');
 }
@@ -343,7 +343,7 @@ let RUNTIME: string | undefined;
 
 /** A program's C, the runtime replaced by a mark, as its hash. */
 function programHash(source: string): string {
-  RUNTIME ??= read_runtime();
+  RUNTIME ??= readRuntime();
   return hashText(source.replaceAll(RUNTIME, RUNTIME_MARK));
 }
 
@@ -352,7 +352,7 @@ function programHash(source: string): string {
 function ownSignatures(unit: Compiler): Map<string, boolean[]> {
   const signatures = new Map<string, boolean[]>();
   for (const [target, kinds] of unit.calls) {
-    const symbol = unit.call_symbol(target.word, kinds);
+    const symbol = unit.callSymbol(target.word, kinds);
     if (!signatures.has(symbol)) signatures.set(symbol, kinds.map((kind: boolean | null) => Boolean(kind)));
   }
   return signatures;
@@ -365,19 +365,19 @@ function unitSummary(unit: Compiler): Json {
   return {
     render: hashText(render),
     render_again_same: String(unit.render()) === render,
-    is_function: unit.is_function,
+    is_function: unit.isFunction,
     signature: unit.routine ? unit.signature() : null,
     warnings: [...unit.warnings],
     calls: unit.calls.map(([target, kinds, is_function]) => {
-      const symbol = unit.call_symbol(target.word, kinds);
-      return { symbol, prototype: routine_signature(symbol, kinds, is_function), is_function };
+      const symbol = unit.callSymbol(target.word, kinds);
+      return { symbol, prototype: routineSignature(symbol, kinds, is_function), is_function };
     }),
-    features: runtime_features([unit]),
-    indirect_calls: render_indirect_calls([unit]),
-    utf_targets: render_utf_targets([unit]),
-    exit_callbacks: render_exit_callbacks([unit]),
-    subroutine_exists: render_subroutine_exists([unit]),
-    empty_arguments: render_empty_arguments([unit], ownSignatures(unit)),
+    features: runtimeFeatures([unit]),
+    indirect_calls: renderIndirectCalls([unit]),
+    utf_targets: renderUtfTargets([unit]),
+    exit_callbacks: renderExitCallbacks([unit]),
+    subroutine_exists: renderSubroutineExists([unit]),
+    empty_arguments: renderEmptyArguments([unit], ownSignatures(unit)),
   };
 }
 
@@ -386,7 +386,7 @@ function replayUnit(store: Store, job: Job, collected: Collected): Json {
   const options = unitOptions(kwargs, store, job, collected);
   let outputs: Json;
   try {
-    const unit = compile_unit(new PyPath(p), directories.map((d: string) => new PyPath(d)), args[0] ?? 0, options);
+    const unit = compileUnit(new PyPath(p), directories.map((d: string) => new PyPath(d)), args[0] ?? 0, options);
     try {
       outputs = { unit: unitSummary(unit) };
     } catch (e) {
@@ -397,8 +397,8 @@ function replayUnit(store: Store, job: Job, collected: Collected): Json {
     if (e instanceof Miss) throw e;
     outputs = errorRecord(e);
   }
-  outputs.builtin_used = plain(options.builtin_used);
-  outputs.package_directives_out = plain(options.package_directives);
+  outputs.builtin_used = plain(options.builtinUsed);
+  outputs.package_directives_out = plain(options.packageDirectives);
   return outputs;
 }
 
@@ -406,7 +406,7 @@ function replayProgram(store: Store, job: Job, collected: Collected): Json {
   const { paths, directories, args, kwargs } = job.inputs;
   const options = programOptions(kwargs, store, job, collected);
   try {
-    const [source, libraries] = compile_program(
+    const [source, libraries] = compileProgram(
       paths.map((p: string) => new PyPath(p)),
       directories.map((d: string) => new PyPath(d)),
       (args[0] ?? []) as string[],

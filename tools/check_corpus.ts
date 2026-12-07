@@ -42,20 +42,20 @@ import {
   setHost,
   type Token,
 } from '../src/core.ts';
-import { ArgumentParser, BlockHelpFormatter, CliExit, option_help, type Action, type Group } from '../src/cli.ts';
-import { directive_error } from '../src/lexer.ts';
-import { compile_program, compile_unit, read_runtime, runtime_features } from '../src/linker.ts';
+import { ArgumentParser, BlockHelpFormatter, CliExit, optionHelp, type Action, type Group } from '../src/cli.ts';
+import { directiveError } from '../src/lexer.ts';
+import { compileProgram, compileUnit, readRuntime, runtimeFeatures } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { PyPath } from '../src/path.ts';
 import { casefold, PyError, PyOSError, pyEquals, rsplit, sorted } from '../src/py.ts';
 import {
-  compatible_call_kinds,
-  render_empty_arguments,
-  render_exit_callbacks,
-  render_indirect_calls,
-  render_subroutine_exists,
-  render_utf_targets,
-  routine_signature,
+  compatibleCallKinds,
+  renderEmptyArguments,
+  renderExitCallbacks,
+  renderIndirectCalls,
+  renderSubroutineExists,
+  renderUtfTargets,
+  routineSignature,
 } from '../src/render.ts';
 import { SOURCE_ENCODINGS } from '../src/tables.ts';
 import * as c_batch from './c_batch.ts';
@@ -76,19 +76,19 @@ setHost(nodeHost);
 export const ROOT = new PyPath(realpathSync(nodePath.resolve(import.meta.dir, '..')));
 /** The compiler's API, as Python's check_corpus.COMPILER module. */
 export const COMPILER = {
-  compile_unit,
-  compile_program,
-  read_runtime,
-  runtime_features,
-  routine_signature,
-  compatible_call_kinds,
-  render_indirect_calls,
-  render_utf_targets,
-  render_exit_callbacks,
-  render_subroutine_exists,
-  render_empty_arguments,
-  directive_error,
-  option_help,
+  compile_unit: compileUnit,
+  compile_program: compileProgram,
+  read_runtime: readRuntime,
+  runtime_features: runtimeFeatures,
+  routine_signature: routineSignature,
+  compatible_call_kinds: compatibleCallKinds,
+  render_indirect_calls: renderIndirectCalls,
+  render_utf_targets: renderUtfTargets,
+  render_exit_callbacks: renderExitCallbacks,
+  render_subroutine_exists: renderSubroutineExists,
+  render_empty_arguments: renderEmptyArguments,
+  directive_error: directiveError,
+  option_help: optionHelp,
   BlockHelpFormatter,
   SOURCE_ENCODINGS,
   Diagnostic,
@@ -988,24 +988,24 @@ export function check(
             include_index.resolve(p, name, dirs, token, lookups)
         : null;
     const unit = COMPILER.compile_unit(path, directories, 0, {
-      source_encoding,
-      separate_external_arities: true,
-      defer_unassigned_reads,
-      source_filter,
-      include_resolver: resolver,
-      package_directives,
-      component_members,
+      sourceEncoding: source_encoding,
+      separateExternalArities: true,
+      deferUnassignedReads: defer_unassigned_reads,
+      sourceFilter: source_filter,
+      includeResolver: resolver,
+      packageDirectives: package_directives,
+      componentMembers: component_members,
       // Corpus results reflect the headers given with -I, never
       // jbcc's built-in JBC.h.
-      builtin_includes: false,
-      stub_void_results,
-      tafc_strict,
-      relax_access,
+      builtinIncludes: false,
+      stubVoidResults: stub_void_results,
+      tafcStrict: tafc_strict,
+      relaxAccess: relax_access,
       // R19, written for TAFJ, may use a word jbccom reserves as a name;
       // the pre-component corpora follow jbccom.
-      tafj_syntax: component_members !== null,
-      next_warning: quiet_next_warnings ? count_next_warning : null,
-      api_call: collect_apis ? record_calls(calls) : null,
+      tafjSyntax: component_members !== null,
+      nextWarning: quiet_next_warnings ? count_next_warning : null,
+      apiCall: collect_apis ? record_calls(calls) : null,
     });
     type Kinds = readonly (boolean | null)[];
     const externals = new Map<string, [Kinds, boolean]>();
@@ -1014,7 +1014,7 @@ export function check(
     for (let [target, kinds, is_function] of unit.calls as [Token, Kinds, boolean][]) {
       if (unit.routine && unit.routine.word === target.word) {
         const formals = [...unit.formals.values()];
-        if (is_function !== unit.is_function || !COMPILER.compatible_call_kinds(kinds, formals)) {
+        if (is_function !== unit.isFunction || !COMPILER.compatible_call_kinds(kinds, formals)) {
           unit.error('recursive call has incompatible signature', target);
         }
         kinds = formals;
@@ -1029,7 +1029,7 @@ export function check(
           linkage_diagnostic = linkage_diagnostic.replaceAll(String(root) + '/', '');
         }
       }
-      const symbol = unit.call_symbol(target.word, kinds);
+      const symbol = unit.callSymbol(target.word, kinds);
       if (externals.has(symbol)) {
         const [previous] = externals.get(symbol)!;
         const n = Math.min(previous.length, kinds.length);
@@ -1049,7 +1049,7 @@ export function check(
     const prototypes = [...externals].map(
       ([symbol, [kinds, is_function]]) => COMPILER.routine_signature(symbol, kinds, is_function) + ';',
     );
-    if (unit.routine && (unit.has_indirect_call || unit.uses_callonexit)) prototypes.push(unit.signature() + ';');
+    if (unit.routine && (unit.hasIndirectCall || unit.usesCallonexit)) prototypes.push(unit.signature() + ';');
     prototypes.push(COMPILER.render_indirect_calls([unit]));
     prototypes.push(COMPILER.render_utf_targets([unit]));
     prototypes.push(COMPILER.render_exit_callbacks([unit]));
@@ -1289,8 +1289,8 @@ function option(
   option_strings: string[],
   fields: Partial<Action> & { dest: string },
 ): void {
-  parser.add_argument(group, {
-    option_strings,
+  parser.addArgument(group, {
+    optionStrings: option_strings,
     nargs: fields.kind === 'store_true' ? 0 : null,
     kind: 'store',
     required: false,
@@ -1335,7 +1335,7 @@ function build_parser(): ArgumentParser {
             JSON, goes to stdout.
             `),
   });
-  const general = parser.add_argument_group('general');
+  const general = parser.addArgumentGroup('general');
   option(parser, general, ['-I'], {
     dest: 'includes',
     kind: 'append',
@@ -1408,7 +1408,7 @@ function build_parser(): ArgumentParser {
             directory (see COVERAGE.md).
             `),
   });
-  const sources = parser.add_argument_group('T24 source handling');
+  const sources = parser.addArgumentGroup('T24 source handling');
   option(parser, sources, ['--t24-source-fixes'], {
     dest: 't24_source_fixes',
     kind: 'store_true',
@@ -1425,7 +1425,7 @@ function build_parser(): ArgumentParser {
             lacks, and report each use as include_stubs.
             `),
   });
-  const selection = parser.add_argument_group('T24 selection and exclusion');
+  const selection = parser.addArgumentGroup('T24 selection and exclusion');
   option(parser, selection, ['--t24-catalog'], {
     dest: 't24_catalog',
     type: 'path',
@@ -1461,7 +1461,7 @@ function build_parser(): ArgumentParser {
             with a reason.
             `),
   });
-  const components = parser.add_argument_group('T24 R19 components');
+  const components = parser.addArgumentGroup('T24 R19 components');
   option(parser, components, ['--t24-indexed-includes'], {
     dest: 't24_indexed_includes',
     kind: 'store_true',
@@ -1508,7 +1508,7 @@ function build_parser(): ArgumentParser {
             undeclared get/set/clear accessors are accepted with a warning.
             `),
   });
-  const testing = parser.add_argument_group(
+  const testing = parser.addArgumentGroup(
     'T24 testing stubs',
     h(`
             These accept code that T24 shipped but the dump cannot explain,
@@ -1807,7 +1807,7 @@ async function worker_main(): Promise<number> {
     const message = JSON.parse(line);
     if (state === null) {
       const parser = build_parser();
-      const options = parser.parse_args(message.argv) as Options;
+      const options = parser.parseArgs(message.argv) as Options;
       state = setup(parser, options, options.api_catalogue !== null, message.shared);
       initialize_worker(state.include_index, state.component_members, state.runtime_directory);
       continue;
@@ -1833,7 +1833,7 @@ export async function main(argv: readonly string[]): Promise<number> {
 
 async function scan_corpus(argv: readonly string[]): Promise<number> {
   const parser = build_parser();
-  const options = parser.parse_args(argv) as Options;
+  const options = parser.parseArgs(argv) as Options;
   const state = setup(parser, options, options.api_catalogue !== null);
   let coverage: Coverage | null = null;
   if (options.api_catalogue !== null) {
@@ -1972,9 +1972,9 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
       const relative = String(relative_to(path, ROOT));
       try {
         COMPILER.compile_unit(path, [], 0, {
-          api_call: record_calls(calls),
+          apiCall: record_calls(calls),
           // A snippet that tests TAFJ's syntax says so.
-          tafj_syntax: readFileSync(String(path)).includes('--tafj-syntax'),
+          tafjSyntax: readFileSync(String(path)).includes('--tafj-syntax'),
         });
       } catch (error) {
         if (

@@ -7,113 +7,113 @@ import { PyError, casefold, repr, shlexJoin, shlexSplit, sorted, truthy } from '
 import { Compiler } from './compiler/index.ts';
 import { Preprocessor } from './preprocessor.ts';
 import { SOURCE_ENCODINGS } from './tables.ts';
-import { c_string } from './text.ts';
+import { cString } from './text.ts';
 import {
   type CallKinds,
-  compatible_call_kinds,
+  compatibleCallKinds,
   EMPTY_SCALAR_ARGUMENT,
-  empty_argument_name,
-  render_common_sizes,
-  render_empty_arguments,
-  render_exit_callbacks,
-  render_indirect_calls,
-  render_subroutine_exists,
-  render_utf_targets,
-  routine_signature,
-  routine_symbol,
+  emptyArgumentName,
+  renderCommonSizes,
+  renderEmptyArguments,
+  renderExitCallbacks,
+  renderIndirectCalls,
+  renderSubroutineExists,
+  renderUtfTargets,
+  routineSignature,
+  routineSymbol,
 } from './render.ts';
 
 /** compile_unit's keyword-only arguments. */
 export interface CompileUnitOptions {
-  source_encoding?: string;
-  separate_external_arities?: boolean;
-  defer_unassigned_reads?: boolean;
-  source_filter?: any; // any: a callable the Preprocessor owns the type of
-  include_resolver?: any; // any: a callable the Preprocessor owns the type of
-  next_warning?: any; // any: a callable the Compiler owns the type of
-  api_call?: any; // any: a callable the Compiler owns the type of
-  package_directives?: any; // any: a list the Preprocessor fills
-  component_members?: any; // any: R19 component settings the Compiler owns
+  sourceEncoding?: string;
+  separateExternalArities?: boolean;
+  deferUnassignedReads?: boolean;
+  sourceFilter?: any; // any: a callable the Preprocessor owns the type of
+  includeResolver?: any; // any: a callable the Preprocessor owns the type of
+  nextWarning?: any; // any: a callable the Compiler owns the type of
+  apiCall?: any; // any: a callable the Compiler owns the type of
+  packageDirectives?: any; // any: a list the Preprocessor fills
+  componentMembers?: any; // any: R19 component settings the Compiler owns
   browser?: boolean;
-  include_depth?: number | null;
-  builtin_includes?: boolean;
-  builtin_used?: Set<string> | null;
-  stub_void_results?: boolean;
-  relax_access?: boolean;
+  includeDepth?: number | null;
+  builtinIncludes?: boolean;
+  builtinUsed?: Set<string> | null;
+  stubVoidResults?: boolean;
+  relaxAccess?: boolean;
   emulation?: string;
-  stub_c_functions?: boolean;
-  tafj_literals?: boolean;
-  tafj_syntax?: boolean;
-  tafc_strict?: boolean;
+  stubCFunctions?: boolean;
+  tafjLiterals?: boolean;
+  tafjSyntax?: boolean;
+  tafcStrict?: boolean;
 }
 
 /** SOURCE_ENCODINGS[source_encoding], raising KeyError like the dict. */
-function source_encoding_of(source_encoding: string): string {
-  const found = SOURCE_ENCODINGS.get(source_encoding);
-  if (found === undefined) throw new PyError('KeyError', repr(source_encoding));
+function sourceEncodingOf(sourceEncoding: string): string {
+  const found = SOURCE_ENCODINGS.get(sourceEncoding);
+  if (found === undefined) throw new PyError('KeyError', repr(sourceEncoding));
   return found;
 }
 
-export function compile_unit(
+export function compileUnit(
   path: PyPath,
   directories: readonly PyPath[],
   index = 0,
   {
-    source_encoding = 'utf-8',
-    separate_external_arities = false,
-    defer_unassigned_reads = false,
-    source_filter = null,
-    include_resolver = null,
-    next_warning = null,
-    api_call = null,
-    package_directives = null,
-    component_members = null,
+    sourceEncoding = 'utf-8',
+    separateExternalArities = false,
+    deferUnassignedReads = false,
+    sourceFilter = null,
+    includeResolver = null,
+    nextWarning = null,
+    apiCall = null,
+    packageDirectives = null,
+    componentMembers = null,
     browser = false,
-    include_depth = null,
-    builtin_includes = true,
-    builtin_used = null,
-    stub_void_results = false,
-    relax_access = false,
+    includeDepth = null,
+    builtinIncludes = true,
+    builtinUsed = null,
+    stubVoidResults = false,
+    relaxAccess = false,
     emulation = 'prime',
-    stub_c_functions = false,
-    tafj_literals = false,
-    tafj_syntax = false,
-    tafc_strict = false,
+    stubCFunctions = false,
+    tafjLiterals = false,
+    tafjSyntax = false,
+    tafcStrict = false,
   }: CompileUnitOptions = {},
 ): Compiler {
-  const encoding = source_encoding_of(source_encoding);
+  const encoding = sourceEncodingOf(sourceEncoding);
   const unit = new Compiler(path, index, encoding, {
-    separate_external_arities: separate_external_arities,
-    defer_unassigned_reads: defer_unassigned_reads,
-    next_warning: next_warning,
-    api_call: api_call,
-    component_members: component_members,
+    separateExternalArities: separateExternalArities,
+    deferUnassignedReads: deferUnassignedReads,
+    nextWarning: nextWarning,
+    apiCall: apiCall,
+    componentMembers: componentMembers,
     browser: browser,
-    stub_void_results: stub_void_results,
-    relax_access: relax_access,
+    stubVoidResults: stubVoidResults,
+    relaxAccess: relaxAccess,
     emulation: emulation,
-    stub_c_functions: stub_c_functions,
-    tafj_literals: tafj_literals,
-    tafj_syntax: tafj_syntax,
-    tafc_strict: tafc_strict,
+    stubCFunctions: stubCFunctions,
+    tafjLiterals: tafjLiterals,
+    tafjSyntax: tafjSyntax,
+    tafcStrict: tafcStrict,
   });
   const preprocessor = new Preprocessor(directories, encoding, {
-    source_filter: source_filter,
-    include_resolver: include_resolver,
-    package_directives: package_directives,
-    include_depth: include_depth,
-    expansion_steps: browser ? 250_000 : null,
-    builtin_includes: builtin_includes,
-    builtin_used: builtin_used,
-    tafj_syntax: tafj_syntax,
-    tafc_strict: tafc_strict,
+    sourceFilter: sourceFilter,
+    includeResolver: includeResolver,
+    packageDirectives: packageDirectives,
+    includeDepth: includeDepth,
+    expansionSteps: browser ? 250_000 : null,
+    builtinIncludes: builtinIncludes,
+    builtinUsed: builtinUsed,
+    tafjSyntax: tafjSyntax,
+    tafcStrict: tafcStrict,
   });
   const tokens = [...preprocessor.read(path)];
   if (preprocessor.package) {
     unit.package = casefold(preprocessor.package.word);
   }
   unit.parse(tokens);
-  unit.package_directives = [...preprocessor.package_directives];
+  unit.packageDirectives = [...preprocessor.packageDirectives];
   return unit;
 }
 
@@ -121,11 +121,11 @@ export function compile_unit(
 // guide's examples translate; see src/jbcc/include/JBC.h.
 // BUILTIN_INCLUDES depends on the Host's package directory, so it is a
 // function rather than a constant computed at import time.
-export function builtin_includes(): ReadonlyMap<string, PyPath> {
+export function builtinIncludes(): ReadonlyMap<string, PyPath> {
   return new Map([['JBC.h', packagePath('include').join('JBC.h')]]);
 }
 
-export function builtin_include_note(names: Iterable<string>): string {
+export function builtinIncludeNote(names: Iterable<string>): string {
   return sorted(names)
     .map(
       (name) =>
@@ -139,36 +139,36 @@ export const RUNTIME_INCLUDE = '#include "jbc.h"\n';
 
 /** The runtime's interface (jbc.h), which a program includes when the
  * runtime is compiled apart from it. */
-export function read_header(): string {
+export function readHeader(): string {
   return readText(packagePath('jbc.h'), 'utf-8');
 }
 
 /** The runtime as a standalone program holds it: jbc.h, then jbc.c
  * without its include of jbc.h. */
-export function read_runtime(): string {
+export function readRuntime(): string {
   const source = readText(packagePath('jbc.c'), 'utf-8');
   if (!source.includes(RUNTIME_INCLUDE)) {
     throw new Error('AssertionError: jbc.c must include jbc.h');
   }
-  return read_header() + source.replace(RUNTIME_INCLUDE, '');
+  return readHeader() + source.replace(RUNTIME_INCLUDE, '');
 }
 
 /** compile_program's keyword-only arguments. */
 export interface CompileProgramOptions {
-  source_encoding?: string;
-  defer_unassigned_reads?: boolean;
+  sourceEncoding?: string;
+  deferUnassignedReads?: boolean;
   browser?: boolean;
-  source_filter?: any; // any: see CompileUnitOptions
-  include_resolver?: any; // any: see CompileUnitOptions
-  include_depth?: number | null;
-  builtin_includes?: boolean;
+  sourceFilter?: any; // any: see CompileUnitOptions
+  includeResolver?: any; // any: see CompileUnitOptions
+  includeDepth?: number | null;
+  builtinIncludes?: boolean;
   emulation?: string;
-  link_packages?: boolean;
-  unit_options?: CompileUnitOptions | null;
-  utf_aliases?: ReadonlyMap<string, string> | null;
-  stub_missing?: boolean;
-  utf_tables?: ReadonlyMap<string, string> | null;
-  utf_routines?: ReadonlyMap<string, string> | null;
+  linkPackages?: boolean;
+  unitOptions?: CompileUnitOptions | null;
+  utfAliases?: ReadonlyMap<string, string> | null;
+  stubMissing?: boolean;
+  utfTables?: ReadonlyMap<string, string> | null;
+  utfRoutines?: ReadonlyMap<string, string> | null;
 }
 
 /** A --memory-lock pair: FILE and KEY. */
@@ -181,72 +181,72 @@ export type MemoryLock = readonly [string, string];
  * stub_missing stubs the routines no unit defines, and utf_tables and
  * utf_routines name component tables' files and component methods'
  * routines (link_units). */
-export function compile_program(
+export function compileProgram(
   paths: readonly PyPath[],
   directories: readonly PyPath[],
-  memory_files: readonly string[] = [],
-  memory_dicts: readonly string[] = [],
-  memory_locks: readonly MemoryLock[] = [],
+  memoryFiles: readonly string[] = [],
+  memoryDicts: readonly string[] = [],
+  memoryLocks: readonly MemoryLock[] = [],
   {
-    source_encoding = 'utf-8',
-    defer_unassigned_reads = false,
+    sourceEncoding = 'utf-8',
+    deferUnassignedReads = false,
     browser = false,
-    source_filter = null,
-    include_resolver = null,
-    include_depth = null,
-    builtin_includes = true,
+    sourceFilter = null,
+    includeResolver = null,
+    includeDepth = null,
+    builtinIncludes = true,
     emulation = 'prime',
-    link_packages = false,
-    unit_options = null,
-    utf_aliases = null,
-    stub_missing = false,
-    utf_tables = null,
-    utf_routines = null,
+    linkPackages = false,
+    unitOptions = null,
+    utfAliases = null,
+    stubMissing = false,
+    utfTables = null,
+    utfRoutines = null,
   }: CompileProgramOptions = {},
 ): [string, string[]] {
-  for (const [name] of memory_locks) {
-    if (!memory_files.includes(name)) {
+  for (const [name] of memoryLocks) {
+    if (!memoryFiles.includes(name)) {
       throw new Diagnostic(`--memory-lock requires --memory-file ${name}`);
     }
   }
   const units: Compiler[] = [];
   const routines = new Map<string, Compiler>();
   const programs: Compiler[] = [];
-  const builtin_used = new Set<string>();
+  const builtinUsed = new Set<string>();
   // A T24 unit test (*.tut) was written for TAFJ, which may take a word
   // jbccom reserves as a name; so may the routines it is built with.
-  unit_options = { ...(unit_options ?? {}) };
+  unitOptions = { ...(unitOptions ?? {}) };
   if (paths.some((path) => String(path).endsWith('.tut'))) {
-    if (!('tafj_syntax' in unit_options)) unit_options.tafj_syntax = true;
+    if (!('tafjSyntax' in unitOptions)) unitOptions.tafjSyntax = true;
   }
   for (let i = 0; i < paths.length; i++) {
     const path = paths[i]!;
     const explicit: CompileUnitOptions = {
-      source_encoding: source_encoding,
-      defer_unassigned_reads: defer_unassigned_reads,
+      sourceEncoding: sourceEncoding,
+      deferUnassignedReads: deferUnassignedReads,
       browser: browser,
-      source_filter: source_filter,
-      include_resolver: include_resolver,
-      include_depth: include_depth,
-      builtin_includes: builtin_includes,
-      builtin_used: builtin_used,
+      sourceFilter: sourceFilter,
+      includeResolver: includeResolver,
+      includeDepth: includeDepth,
+      builtinIncludes: builtinIncludes,
+      builtinUsed: builtinUsed,
       emulation: emulation,
     };
     // compile_unit(..., **unit_options) refuses a keyword given twice.
-    for (const key of Object.keys(unit_options)) {
+    for (const key of Object.keys(unitOptions)) {
       if (key in explicit) {
         throw new PyError('TypeError', `compile_unit() got multiple values for keyword argument '${key}'`);
       }
     }
-    const unit = compile_unit(path, directories, i, { ...explicit, ...unit_options });
+    const unit = compileUnit(path, directories, i, { ...explicit, ...unitOptions });
     if (browser && Boolean(i) !== Boolean(unit.routine)) {
       if (unit.routine) {
         unit.error('entry file must be a main program', unit.routine);
       }
       throw new Diagnostic(`${path}:1:1: linked unit must declare a routine`);
     }
-    if (paths.length > 1 && truthy(unit.package_directives) && !link_packages) {
-      unit.error('package-aware linkage is unsupported', unit.package_directives[0]);
+    if (paths.length > 1 && truthy(unit.packageDirectives) && !linkPackages) {
+      unit.error('package-aware linkage is unsupported', unit.packageDirectives[0]);
     }
     units.push(unit);
     if (unit.routine) {
@@ -259,26 +259,26 @@ export function compile_program(
       programs.push(unit);
     }
   }
-  return link_units(units, memory_files, memory_dicts, memory_locks, {
-    utf_aliases: utf_aliases,
-    builtin_used: builtin_used,
-    stub_missing: stub_missing,
-    utf_tables: utf_tables,
-    utf_routines: utf_routines,
+  return linkUnits(units, memoryFiles, memoryDicts, memoryLocks, {
+    utfAliases: utfAliases,
+    builtinUsed: builtinUsed,
+    stubMissing: stubMissing,
+    utfTables: utfTables,
+    utfRoutines: utfRoutines,
   });
 }
 
 /** Check the linkage of compiled units, one main program and its
  * routines, and return the program's C source and libraries (link_parts
  * takes the same arguments). */
-export function link_units(
+export function linkUnits(
   units: readonly Compiler[],
-  memory_files: readonly string[] = [],
-  memory_dicts: readonly string[] = [],
-  memory_locks: readonly MemoryLock[] = [],
+  memoryFiles: readonly string[] = [],
+  memoryDicts: readonly string[] = [],
+  memoryLocks: readonly MemoryLock[] = [],
   options: LinkPartsOptions = {},
 ): [string, string[]] {
-  const parts = link_parts(units, memory_files, memory_dicts, memory_locks, options);
+  const parts = linkParts(units, memoryFiles, memoryDicts, memoryLocks, options);
   const source = [
     parts.features,
     parts.runtime,
@@ -300,7 +300,7 @@ export class LinkedParts {
   stubs!: string[];
   libraries!: string[];
   signatures!: Map<string, readonly boolean[]>;
-  is_function!: Map<string, boolean>;
+  isFunction!: Map<string, boolean>;
 
   constructor(fields: {
     features: string;
@@ -310,7 +310,7 @@ export class LinkedParts {
     stubs: string[];
     libraries: string[];
     signatures: Map<string, readonly boolean[]>;
-    is_function: Map<string, boolean>;
+    isFunction: Map<string, boolean>;
   }) {
     Object.assign(this, fields);
   }
@@ -318,11 +318,11 @@ export class LinkedParts {
 
 /** link_parts' keyword-only arguments. */
 export interface LinkPartsOptions {
-  utf_aliases?: ReadonlyMap<string, string> | null;
-  builtin_used?: Iterable<string> & ({ readonly size: number } | { readonly length: number });
-  stub_missing?: boolean;
-  utf_tables?: ReadonlyMap<string, string> | null;
-  utf_routines?: ReadonlyMap<string, string> | null;
+  utfAliases?: ReadonlyMap<string, string> | null;
+  builtinUsed?: Iterable<string> & ({ readonly size: number } | { readonly length: number });
+  stubMissing?: boolean;
+  utfTables?: ReadonlyMap<string, string> | null;
+  utfRoutines?: ReadonlyMap<string, string> | null;
 }
 
 /** A COMMON block's member shapes: a matrix's dimensions (null for one
@@ -334,17 +334,17 @@ type Shape = readonly (number | null)[];
  * needs a distinct index (compile_unit's index). With stub_missing, a
  * routine no unit defines gets a body that answers from the UTF stubs
  * of a unit test (TUT.md). */
-export function link_parts(
+export function linkParts(
   units: readonly Compiler[],
-  memory_files: readonly string[] = [],
-  memory_dicts: readonly string[] = [],
-  memory_locks: readonly MemoryLock[] = [],
+  memoryFiles: readonly string[] = [],
+  memoryDicts: readonly string[] = [],
+  memoryLocks: readonly MemoryLock[] = [],
   {
-    utf_aliases = null,
-    builtin_used = [],
-    stub_missing = false,
-    utf_tables = null,
-    utf_routines = null,
+    utfAliases = null,
+    builtinUsed = [],
+    stubMissing = false,
+    utfTables = null,
+    utfRoutines = null,
   }: LinkPartsOptions = {},
 ): LinkedParts {
   const routines = new Map<string, Compiler>();
@@ -357,12 +357,12 @@ export function link_parts(
     }
   }
   const stubs = new Map<string, [boolean[], boolean]>();
-  if (stub_missing) {
+  if (stubMissing) {
     for (const unit of units) {
-      for (const [target, kinds, is_function] of unit.calls as [Token, CallKinds, boolean][]) {
+      for (const [target, kinds, isFunction] of unit.calls as [Token, CallKinds, boolean][]) {
         if (!routines.has(target.word)) {
           if (!stubs.has(target.word)) {
-            stubs.set(target.word, [kinds.map((kind) => Boolean(kind)), is_function]);
+            stubs.set(target.word, [kinds.map((kind) => Boolean(kind)), isFunction]);
           }
         }
       }
@@ -371,9 +371,9 @@ export function link_parts(
   if (programs.length !== 1) {
     throw new Diagnostic('expected one main program among the input files');
   }
-  programs[0]!.needs_arguments = units.some((unit) => unit.needs_arguments);
-  programs[0]!.uses_session = units.some((unit) => unit.uses_session);
-  programs[0]!.uses_startup_clock = units.some((unit) => unit.uses_startup_clock);
+  programs[0]!.needsArguments = units.some((unit) => unit.needsArguments);
+  programs[0]!.usesSession = units.some((unit) => unit.usesSession);
+  programs[0]!.usesStartupClock = units.some((unit) => unit.usesStartupClock);
   const layouts = new Map<string, Shape[]>();
   for (const unit of units) {
     for (const [name, block] of unit.commons as Map<string, { shapes: Shape[]; token: Token }>) {
@@ -412,51 +412,51 @@ export function link_parts(
         }
       }
     }
-    for (const [target, kinds, is_function] of unit.calls as [Token, CallKinds, boolean][]) {
+    for (const [target, kinds, isFunction] of unit.calls as [Token, CallKinds, boolean][]) {
       const stub = stubs.get(target.word);
       if (stub !== undefined) {
-        const [formals, stub_is_function] = stub;
-        if (stub_is_function !== is_function) {
+        const [formals, stubIsFunction] = stub;
+        if (stubIsFunction !== isFunction) {
           unit.error(`calls to '${target.word}' disagree on a result`, target);
         }
-        if (!compatible_call_kinds(kinds, formals)) {
+        if (!compatibleCallKinds(kinds, formals)) {
           unit.error(`calls to '${target.word}' disagree on their arguments`, target);
         }
         continue;
       }
-      if (!routines.has(target.word) || routines.get(target.word)!.is_function !== is_function) {
-        const kind = is_function ? 'function' : 'subroutine';
+      if (!routines.has(target.word) || routines.get(target.word)!.isFunction !== isFunction) {
+        const kind = isFunction ? 'function' : 'subroutine';
         unit.error(`unknown ${kind} '${target.word}'`, target);
       }
       if (kinds.length !== routines.get(target.word)!.formals.size) {
         unit.error(`wrong argument count for '${target.word}'`, target);
       }
-      if (!compatible_call_kinds(kinds, [...routines.get(target.word)!.formals.values()] as boolean[])) {
+      if (!compatibleCallKinds(kinds, [...routines.get(target.word)!.formals.values()] as boolean[])) {
         unit.error(`scalar/MAT argument mismatch for '${target.word}'`, target);
       }
     }
   }
-  const runtime = read_runtime();
+  const runtime = readRuntime();
   const prototypes = [...routines.values()].map((u) => u.signature() + ';');
   prototypes.push(
     ...[...stubs].map(
-      ([name, [kinds, is_function]]) => routine_signature(routine_symbol(name), kinds, is_function) + ';',
+      ([name, [kinds, isFunction]]) => routineSignature(routineSymbol(name), kinds, isFunction) + ';',
     ),
   );
-  prototypes.push(render_indirect_calls(units));
-  prototypes.push(render_utf_targets(units, utf_aliases, utf_tables, utf_routines));
-  prototypes.push(render_exit_callbacks(units));
-  prototypes.push(render_common_sizes(layouts));
-  prototypes.push(render_subroutine_exists(units));
+  prototypes.push(renderIndirectCalls(units));
+  prototypes.push(renderUtfTargets(units, utfAliases, utfTables, utfRoutines));
+  prototypes.push(renderExitCallbacks(units));
+  prototypes.push(renderCommonSizes(layouts));
+  prototypes.push(renderSubroutineExists(units));
   const signatures = new Map<string, readonly boolean[]>();
   for (const [name, u] of routines) {
-    signatures.set(routine_symbol(name), [...u.formals.values()] as boolean[]);
+    signatures.set(routineSymbol(name), [...u.formals.values()] as boolean[]);
   }
   for (const [name, [kinds]] of stubs) {
-    signatures.set(routine_symbol(name), kinds);
+    signatures.set(routineSymbol(name), kinds);
   }
-  prototypes.push(render_empty_arguments(units, signatures));
-  let features = runtime_features(units);
+  prototypes.push(renderEmptyArguments(units, signatures));
+  let features = runtimeFeatures(units);
   if (layouts.size) {
     // Only a linked program defines jbc_common_size (render_common_sizes);
     // a unit rendered alone, as the corpus checker does, sizes each
@@ -468,21 +468,21 @@ export function link_parts(
       printStderr(String(warning));
     }
   }
-  if (truthy(builtin_used)) {
-    printStderr(builtin_include_note(builtin_used), '');
+  if (truthy(builtinUsed)) {
+    printStderr(builtinIncludeNote(builtinUsed), '');
   }
-  const libraries = units.some((unit) => unit.uses_math) ? ['-lm'] : [];
+  const libraries = units.some((unit) => unit.usesMath) ? ['-lm'] : [];
   return new LinkedParts({
     features: features,
     runtime: runtime,
     prototypes: prototypes,
-    rendered: units.map((u): [Compiler, string] => [u, u.render(memory_files, memory_dicts, memory_locks)]),
-    stubs: [...stubs].map(([name, [kinds, f]]) => render_utf_stub(name, kinds, f)),
+    rendered: units.map((u): [Compiler, string] => [u, u.render(memoryFiles, memoryDicts, memoryLocks)]),
+    stubs: [...stubs].map(([name, [kinds, f]]) => renderUtfStub(name, kinds, f)),
     libraries: libraries,
     signatures: signatures,
-    is_function: new Map<string, boolean>([
-      ...[...routines].map(([n, u]): [string, boolean] => [routine_symbol(n), u.is_function]),
-      ...[...stubs].map(([n, [, f]]): [string, boolean] => [routine_symbol(n), f]),
+    isFunction: new Map<string, boolean>([
+      ...[...routines].map(([n, u]): [string, boolean] => [routineSymbol(n), u.isFunction]),
+      ...[...stubs].map(([n, [, f]]): [string, boolean] => [routineSymbol(n), f]),
     ]),
   });
 }
@@ -502,33 +502,33 @@ export const SEPARATE_HOOKS = ['jbc_call_indirect', 'jbc_subroutine_exists'] as 
 /** What a routine's C needs before it when compiled apart from the
  * rest of its program, after the runtime's header: the routines it calls
  * and its empty arguments. None when it can't be compiled apart. */
-export function unit_declarations(unit: Compiler, parts: LinkedParts): string | null {
+export function unitDeclarations(unit: Compiler, parts: LinkedParts): string | null {
   if (!unit.routine) {
     return null;
   }
   let lines: string[] = [];
-  if (unit.has_indirect_call) {
+  if (unit.hasIndirectCall) {
     lines.push(INDIRECT_CALL_DECLARATIONS);
   }
-  if (unit.uses_subroutine_exists) {
+  if (unit.usesSubroutineExists) {
     lines.push(SUBROUTINE_EXISTS_DECLARATION);
   }
   const empty = new Map<string, string>();
   const declared = new Set<string>();
   for (const [target, kinds] of unit.calls as [Token, CallKinds, boolean][]) {
-    const symbol = unit.call_symbol(target.word, kinds);
+    const symbol = unit.callSymbol(target.word, kinds);
     if (!parts.signatures.has(symbol)) {
       return null;
     }
     const formals = parts.signatures.get(symbol)!;
     if (!declared.has(symbol)) {
       declared.add(symbol);
-      lines.push(routine_signature(symbol, formals, parts.is_function.get(symbol)!) + ';');
+      lines.push(routineSignature(symbol, formals, parts.isFunction.get(symbol)!) + ';');
     }
     for (let i = 0; i < kinds.length; i++) {
       const kind = kinds[i];
       if (kind === null || kind === undefined) {
-        empty.set(empty_argument_name(symbol, i), formals[i] ? '((jbc_matrix){0})' : EMPTY_SCALAR_ARGUMENT);
+        empty.set(emptyArgumentName(symbol, i), formals[i] ? '((jbc_matrix){0})' : EMPTY_SCALAR_ARGUMENT);
       }
     }
   }
@@ -538,41 +538,41 @@ export function unit_declarations(unit: Compiler, parts: LinkedParts): string | 
 
 /** The body of a routine a unit test's program calls but doesn't
  * define: the UTF runtime answers from the test's stubs. */
-export function render_utf_stub(name: string, kinds: readonly boolean[], is_function: boolean): string {
+export function renderUtfStub(name: string, kinds: readonly boolean[], isFunction: boolean): string {
   const args = kinds.map((matrix, i) => (matrix ? `{NULL, arg${i}, 0}` : `{arg${i}, {0}, 0}`)).join(', ');
   const vector = kinds.length ? 'args' : 'NULL';
-  let lines = [routine_signature(routine_symbol(name), kinds, is_function), '{'];
+  let lines = [routineSignature(routineSymbol(name), kinds, isFunction), '{'];
   if (kinds.length) {
     lines.push(`    jbc_utf_argument args[] = {${args}};`);
   }
-  const call = `jbc_utf_stub(${c_string(name)}, ${kinds.length}, ${vector})`;
-  lines.push(is_function ? `    *result = ${call};` : `    (void)${call};`);
+  const call = `jbc_utf_stub(${cString(name)}, ${kinds.length}, ${vector})`;
+  lines.push(isFunction ? `    *result = ${call};` : `    (void)${call};`);
   lines = [...lines, '}', ''];
   return lines.join('\n');
 }
 
-export function runtime_features(units: readonly Compiler[]): string {
+export function runtimeFeatures(units: readonly Compiler[]): string {
   const flags: string[] = [];
-  if (units.some((unit) => unit.uses_callonexit)) flags.push('#define JBC_CALLONEXIT 1');
-  if (units.some((unit) => unit.uses_math)) flags.push('#define JBC_MATH 1');
-  if (units.some((unit) => unit.uses_execute)) flags.push('#define JBC_EXECUTE 1');
-  if (units.some((unit) => unit.uses_putenv)) flags.push('#define JBC_PUTENV 1');
-  if (units.some((unit) => unit.uses_regexp)) flags.push('#define JBC_REGEXP 1');
-  if (units.some((unit) => unit.uses_xml)) flags.push('#define JBC_XML 1');
-  if (units.some((unit) => unit.uses_cache)) flags.push('#define JBC_CACHE 1');
-  if (units.some((unit) => unit.uses_host_info)) flags.push('#define JBC_HOST_INFO 1');
-  if (units.some((unit) => unit.uses_chdir)) flags.push('#define JBC_CHDIR 1');
-  if (units.some((unit) => unit.uses_hush)) flags.push('#define JBC_HUSH 1');
-  if (units.some((unit) => unit.uses_timestamp)) flags.push('#define JBC_TIMESTAMP 1');
-  if (units.some((unit) => unit.uses_sleep)) flags.push('#define JBC_SLEEP 1');
-  if (units.some((unit) => unit.uses_sequential)) flags.push('#define JBC_SEQUENTIAL 1');
-  if (units.some((unit) => unit.uses_saved_lists)) flags.push('#define JBC_SAVED_LISTS 1');
-  if (units.some((unit) => unit.uses_hashed_files)) flags.push('#define JBC_HASHED_FILES 1');
-  if (units.some((unit) => unit.uses_report)) flags.push('#define JBC_REPORT 1');
+  if (units.some((unit) => unit.usesCallonexit)) flags.push('#define JBC_CALLONEXIT 1');
+  if (units.some((unit) => unit.usesMath)) flags.push('#define JBC_MATH 1');
+  if (units.some((unit) => unit.usesExecute)) flags.push('#define JBC_EXECUTE 1');
+  if (units.some((unit) => unit.usesPutenv)) flags.push('#define JBC_PUTENV 1');
+  if (units.some((unit) => unit.usesRegexp)) flags.push('#define JBC_REGEXP 1');
+  if (units.some((unit) => unit.usesXml)) flags.push('#define JBC_XML 1');
+  if (units.some((unit) => unit.usesCache)) flags.push('#define JBC_CACHE 1');
+  if (units.some((unit) => unit.usesHostInfo)) flags.push('#define JBC_HOST_INFO 1');
+  if (units.some((unit) => unit.usesChdir)) flags.push('#define JBC_CHDIR 1');
+  if (units.some((unit) => unit.usesHush)) flags.push('#define JBC_HUSH 1');
+  if (units.some((unit) => unit.usesTimestamp)) flags.push('#define JBC_TIMESTAMP 1');
+  if (units.some((unit) => unit.usesSleep)) flags.push('#define JBC_SLEEP 1');
+  if (units.some((unit) => unit.usesSequential)) flags.push('#define JBC_SEQUENTIAL 1');
+  if (units.some((unit) => unit.usesSavedLists)) flags.push('#define JBC_SAVED_LISTS 1');
+  if (units.some((unit) => unit.usesHashedFiles)) flags.push('#define JBC_HASHED_FILES 1');
+  if (units.some((unit) => unit.usesReport)) flags.push('#define JBC_REPORT 1');
   if (units.some((unit) => unit.terminal)) flags.push('#define JBC_TERMINAL 1');
-  if (units.some((unit) => unit.uses_session)) flags.push('#define JBC_SESSION 1');
-  if (units.some((unit) => unit.uses_userstats)) flags.push('#define JBC_USERSTATS 1');
-  if (units.some((unit) => unit.uses_utf)) flags.push('#define JBC_UTF 1');
+  if (units.some((unit) => unit.usesSession)) flags.push('#define JBC_SESSION 1');
+  if (units.some((unit) => unit.usesUserstats)) flags.push('#define JBC_USERSTATS 1');
+  if (units.some((unit) => unit.usesUtf)) flags.push('#define JBC_UTF 1');
   return flags.join('\n');
 }
 
@@ -594,7 +594,7 @@ export interface DriverSystem {
   replace(source: PyPath, destination: PyPath): void;
 }
 
-export function run_driver_command(
+export function runDriverCommand(
   command: readonly string[],
   { verbose }: { verbose: boolean },
   system: DriverSystem,
@@ -605,7 +605,7 @@ export function run_driver_command(
   return { returncode: system.run(command) };
 }
 
-export function build_executable(
+export function buildExecutable(
   source: string,
   output: PyPath,
   libraries: readonly string[],
@@ -629,11 +629,11 @@ export function build_executable(
   // Linking beside the destination keeps the final rename atomic.
   const directory = system.makeTempDir({ dir: output.parent });
   try {
-    const c_file = new PyPath(directory).join('program.c');
+    const cFile = new PyPath(directory).join('program.c');
     const binary = new PyPath(directory).join('program');
-    system.writeFile(c_file, source);
-    const command = [...compiler, '-std=c99', String(c_file), ...libraries, ...flags, '-o', String(binary)];
-    const completed = run_driver_command(command, { verbose: verbose }, system);
+    system.writeFile(cFile, source);
+    const command = [...compiler, '-std=c99', String(cFile), ...libraries, ...flags, '-o', String(binary)];
+    const completed = runDriverCommand(command, { verbose: verbose }, system);
     if (completed.returncode) {
       throw new Diagnostic(`C compiler exited with status ${completed.returncode}`);
     }

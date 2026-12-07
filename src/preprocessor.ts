@@ -21,15 +21,15 @@ import {
   PACKAGE_ARGUMENT,
   PACKAGE_DIRECTIVE,
   UNKNOWN_DOLLAR_DIRECTIVE,
-  angle_tokens,
-  branch_continuations,
-  directive_error,
-  is_equate,
-  lex_line,
-  source_nul_error,
-  split_statements,
+  angleTokens,
+  branchContinuations,
+  directiveError,
+  isEquate,
+  lexLine,
+  sourceNulError,
+  splitStatements,
 } from './lexer.ts';
-import { builtin_includes } from './linker.ts';
+import { builtinIncludes } from './linker.ts';
 
 // ------------------------------------------------------- local helpers
 
@@ -145,7 +145,7 @@ function fsdecode(bytes: Uint8Array): string {
 }
 
 /** words[i] where words may be a generator, which Python cannot index. */
-function index_words(words: Iterable<Token>, i: number): Token {
+function indexWords(words: Iterable<Token>, i: number): Token {
   if (!Array.isArray(words)) throw new TypeError("'generator' object is not subscriptable");
   return (words as Token[])[i]!;
 }
@@ -159,64 +159,64 @@ export type IncludeResolver = (
 ) => PyPath | null | undefined;
 
 export interface PreprocessorOptions {
-  source_filter?: SourceFilter | null;
-  include_resolver?: IncludeResolver | null;
-  package_directives?: Token[] | null;
-  include_depth?: number | null;
-  expansion_steps?: number | null;
-  builtin_includes?: boolean;
-  builtin_used?: Set<string> | null;
-  tafj_syntax?: boolean;
-  tafc_strict?: boolean;
+  sourceFilter?: SourceFilter | null;
+  includeResolver?: IncludeResolver | null;
+  packageDirectives?: Token[] | null;
+  includeDepth?: number | null;
+  expansionSteps?: number | null;
+  builtinIncludes?: boolean;
+  builtinUsed?: Set<string> | null;
+  tafjSyntax?: boolean;
+  tafcStrict?: boolean;
 }
 
 // --------------------------------------------------------- Preprocessor
 
 export class Preprocessor {
-  tafj_syntax: boolean;
-  tafc_strict: boolean;
-  builtin_includes: boolean;
-  builtin_used: Set<string>;
-  include_depth: number | null;
-  expansion_steps: number | null;
+  tafjSyntax: boolean;
+  tafcStrict: boolean;
+  builtinIncludes: boolean;
+  builtinUsed: Set<string>;
+  includeDepth: number | null;
+  expansionSteps: number | null;
   directories: readonly PyPath[];
   encoding: string;
-  source_filter: SourceFilter | null;
-  include_resolver: IncludeResolver | null;
-  package_directives: Token[];
+  sourceFilter: SourceFilter | null;
+  includeResolver: IncludeResolver | null;
+  packageDirectives: Token[];
   package: Token | null;
   equates: Map<string, Token[]>;
-  direct_definitions: Set<string>;
+  directDefinitions: Set<string>;
 
   constructor(
     directories: readonly PyPath[],
     encoding = 'utf-8',
     {
-      source_filter = null,
-      include_resolver = null,
-      package_directives = null,
-      include_depth = null,
-      expansion_steps = null,
-      builtin_includes = true,
-      builtin_used = null,
-      tafj_syntax = false,
-      tafc_strict = false,
+      sourceFilter = null,
+      includeResolver = null,
+      packageDirectives = null,
+      includeDepth = null,
+      expansionSteps = null,
+      builtinIncludes = true,
+      builtinUsed = null,
+      tafjSyntax = false,
+      tafcStrict = false,
     }: PreprocessorOptions = {},
   ) {
-    this.tafj_syntax = tafj_syntax;
-    this.tafc_strict = tafc_strict;
-    this.builtin_includes = builtin_includes;
-    this.builtin_used = builtin_used == null ? new Set() : builtin_used;
-    this.include_depth = include_depth;
-    this.expansion_steps = expansion_steps;
+    this.tafjSyntax = tafjSyntax;
+    this.tafcStrict = tafcStrict;
+    this.builtinIncludes = builtinIncludes;
+    this.builtinUsed = builtinUsed == null ? new Set() : builtinUsed;
+    this.includeDepth = includeDepth;
+    this.expansionSteps = expansionSteps;
     this.directories = directories;
     this.encoding = encoding;
-    this.source_filter = source_filter;
-    this.include_resolver = include_resolver;
-    this.package_directives = package_directives == null ? [] : package_directives;
+    this.sourceFilter = sourceFilter;
+    this.includeResolver = includeResolver;
+    this.packageDirectives = packageDirectives == null ? [] : packageDirectives;
     this.package = null;
     this.equates = new Map();
-    this.direct_definitions = new Set();
+    this.directDefinitions = new Set();
   }
 
   define(words: readonly Token[]): void {
@@ -236,7 +236,7 @@ export class Preprocessor {
         i + 2 >= words.length ||
         !EQUATE_OPERATORS.has(words[i + 1]!.word)
       ) {
-        directive_error(name, 'expected EQUATE name TO expression');
+        directiveError(name, 'expected EQUATE name TO expression');
       }
       let end = i + 2;
       while (end < words.length) {
@@ -251,7 +251,7 @@ export class Preprocessor {
         end += 1;
       }
       if (end === i + 2) {
-        directive_error(name, 'empty EQUATE expression');
+        directiveError(name, 'empty EQUATE expression');
       }
       let replacement = sliceList(words, i + 2, end);
       const literal = replacement[0]!;
@@ -264,11 +264,11 @@ export class Preprocessor {
         replacement = [literal.replace({ kind: 'equate_text' })];
       }
       this.equates.set(name.word, replacement);
-      this.direct_definitions.delete(name.word);
+      this.directDefinitions.delete(name.word);
       i = end + 1;
     }
     if (words.length === 1) {
-      directive_error(words[0]!, 'missing EQUATE definition');
+      directiveError(words[0]!, 'missing EQUATE definition');
     }
   }
 
@@ -276,9 +276,9 @@ export class Preprocessor {
     let i = -1;
     for (const token of words) {
       i++;
-      if (this.expansion_steps != null) {
-        this.expansion_steps -= 1;
-        if (this.expansion_steps < 0 || stack.length > 128) {
+      if (this.expansionSteps != null) {
+        this.expansionSteps -= 1;
+        if (this.expansionSteps < 0 || stack.length > 128) {
           throw new SourceLimitError(
             `${token.path}:${token.line}:${token.column}: ` + 'EQUATE expansion limit exceeded',
           );
@@ -288,15 +288,15 @@ export class Preprocessor {
         const replacement: Token[] = [];
         // Preserve the column within the quoted text, including for lexer errors.
         const text = times(' ', token.column) + slice(token.word, 1, -1);
-        lex_line(text, token.line, token.path, replacement, 0);
-        yield* this.expand([...angle_tokens(replacement)], stack);
+        lexLine(text, token.line, token.path, replacement, 0);
+        yield* this.expand([...angleTokens(replacement)], stack);
       } else if (token.kind === 'name' && this.equates.has(token.word)) {
         // The reference preprocessor skips EQUATE lookup for direct CALL names.
         if (
-          (i > 0 && index_words(words, i - 1).word === 'CALL') ||
+          (i > 0 && indexWords(words, i - 1).word === 'CALL') ||
           (i > 1 &&
-            index_words(words, i - 1).kind === 'bang_prefix' &&
-            index_words(words, i - 2).word === 'CALL')
+            indexWords(words, i - 1).kind === 'bang_prefix' &&
+            indexWords(words, i - 2).word === 'CALL')
         ) {
           yield token;
           continue;
@@ -310,7 +310,7 @@ export class Preprocessor {
           continue;
         }
         const replacement = this.equates.get(token.word)!;
-        if (this.direct_definitions.has(token.word)) {
+        if (this.directDefinitions.has(token.word)) {
           yield* replacement;
         } else {
           yield* this.expand(replacement, [...stack, token.word]);
@@ -321,10 +321,10 @@ export class Preprocessor {
     }
   }
 
-  *expand_line(tokens: Token[]): Generator<Token> {
+  *expandLine(tokens: Token[]): Generator<Token> {
     let emitted = false;
-    for (const [separator, statement] of split_statements(tokens)) {
-      if (is_equate(statement)) {
+    for (const [separator, statement] of splitStatements(tokens)) {
+      if (isEquate(statement)) {
         this.define(statement);
       } else if (statement.length > 0) {
         if (emitted) {
@@ -370,48 +370,48 @@ export class Preprocessor {
     if (['IFDEF', 'IFNDEF', 'DEFINE'].includes(name)) {
       const operand = reMatch(DIRECTIVE_SYMBOL, line, offset);
       if (!operand) {
-        directive_error(opening, `expected a symbol after ${opening.word}`);
+        directiveError(opening, `expected a symbol after ${opening.word}`);
       }
       symbol = operand!.group(1)!;
       offset = operand!.end();
     }
     const args: Token[] = [];
-    lex_line(times(' ', cp(line.slice(0, offset))) + line.slice(offset), n, path, args, 0);
+    lexLine(times(' ', cp(line.slice(0, offset))) + line.slice(offset), n, path, args, 0);
     if (name === 'DEFINE') {
       if (args.length === 0) {
-        directive_error(opening, 'expected a replacement after #DEFINE symbol');
+        directiveError(opening, 'expected a replacement after #DEFINE symbol');
       }
       if (!this.equates.has(symbol!)) {
         // The reference expands existing substitutions while reading #DEFINE.
-        this.equates.set(symbol!, [...this.expand(angle_tokens(args))]);
-        this.direct_definitions.add(symbol!);
+        this.equates.set(symbol!, [...this.expand(angleTokens(args))]);
+        this.directDefinitions.add(symbol!);
       }
     } else {
       if (args.length > 0) {
-        directive_error(args[0]!, `unexpected text after ${opening.word}`);
+        directiveError(args[0]!, `unexpected text after ${opening.word}`);
       }
       if (symbol !== null) {
         const matched = this.equates.has(symbol) === (name === 'IFDEF');
         conditions.push(new ConditionalDirective(opening, active && matched));
       } else if (conditions.length === 0) {
-        directive_error(opening, `${opening.word} without matching #IFDEF or #IFNDEF`);
+        directiveError(opening, `${opening.word} without matching #IFDEF or #IFNDEF`);
       } else {
         const previous = conditions.pop()!;
         if (name === 'ELSE') {
-          if (previous.has_else) {
-            directive_error(opening, 'duplicate #ELSE');
+          if (previous.hasElse) {
+            directiveError(opening, 'duplicate #ELSE');
           }
-          const parent_active =
+          const parentActive =
             conditions.length === 0 || conditions[conditions.length - 1]!.active;
           conditions.push(
-            new ConditionalDirective(previous.opening, parent_active && !previous.active, true),
+            new ConditionalDirective(previous.opening, parentActive && !previous.active, true),
           );
         }
       }
     }
   }
 
-  package_directive(directive: PyMatch, line: string, path: PyPath, number: number): void {
+  packageDirective(directive: PyMatch, line: string, path: PyPath, number: number): void {
     const kind = lower(directive.group(1)!);
     const opening = new Token(
       '$' + upper(kind),
@@ -422,7 +422,7 @@ export class Preprocessor {
     );
     const name = reFullmatch(PACKAGE_ARGUMENT, line, directive.end());
     if (!name) {
-      directive_error(opening, `expected a package name after ${opening.word}`);
+      directiveError(opening, `expected a package name after ${opening.word}`);
     }
     // jpp takes a second $PACKAGE too; the first one names the unit.
     const token = new Token(
@@ -435,12 +435,12 @@ export class Preprocessor {
     if (kind === 'package' && this.package === null) {
       this.package = token;
     }
-    this.package_directives.push(token);
+    this.packageDirectives.push(token);
   }
 
   /** jpp looks for the file of an $INSERT or INCLUDE in a branch it
    * skips too, and stops when there is none (TAFC PB201214). */
-  strict_inactive_include(line: string, path: PyPath, number: number): void {
+  strictInactiveInclude(line: string, path: PyPath, number: number): void {
     const include = reFullmatch(INCLUDE, line);
     if (!include || slice(lstrip(line), 0, 1) === '#') {
       return;
@@ -448,7 +448,7 @@ export class Preprocessor {
     const name = include.group(include.lastindex!)!;
     const opening = new Token('\n', 'newline', number, 1, path);
     let found: boolean;
-    if (this.include_resolver === null) {
+    if (this.includeResolver === null) {
       found = false;
       for (const directory of [path.parent, ...this.directories]) {
         if (host().isFile(directory.join(name))) {
@@ -457,10 +457,10 @@ export class Preprocessor {
         }
       }
     } else {
-      found = this.include_resolver(path, name, this.directories, opening) != null;
+      found = this.includeResolver(path, name, this.directories, opening) != null;
     }
-    if (!found && !(this.builtin_includes && builtin_includes().has(name))) {
-      directive_error(
+    if (!found && !(this.builtinIncludes && builtinIncludes().has(name))) {
+      directiveError(
         opening,
         `TAFC rejects include file '${name}' not found in a skipped ` + 'branch (--tafc-strict)',
       );
@@ -482,14 +482,14 @@ export class Preprocessor {
       }
       throw error;
     }
-    if (this.source_filter !== null) {
-      source = this.source_filter(path, source);
+    if (this.sourceFilter !== null) {
+      source = this.sourceFilter(path, source);
     }
     let words: Token[] = [];
     let parentheses = 0;
     const conditions: ConditionalDirective[] = [];
     const lines = source.split('\n');
-    const joined = branch_continuations(lines);
+    const joined = branchContinuations(lines);
     // Python's loop variable outlives the loop; source.split always gives
     // at least one line, so it is always set.
     let newline!: Token;
@@ -503,19 +503,19 @@ export class Preprocessor {
         continue;
       }
       if (conditions.length > 0 && !conditions[conditions.length - 1]!.active) {
-        if (this.tafc_strict && words.length === 0) {
-          this.strict_inactive_include(line, path, n);
+        if (this.tafcStrict && words.length === 0) {
+          this.strictInactiveInclude(line, path, n);
         }
         continue;
       }
-      if (words.length === 0 && !this.tafj_syntax) {
+      if (words.length === 0 && !this.tafjSyntax) {
         if (reMatch(UNKNOWN_DOLLAR_DIRECTIVE, line)) {
           break;
         }
       }
       const package_ = reMatch(PACKAGE_DIRECTIVE, line);
       if (package_ && words.length === 0) {
-        this.package_directive(package_, line, path, n);
+        this.packageDirective(package_, line, path, n);
         continue;
       }
       const include = reFullmatch(INCLUDE, line);
@@ -523,28 +523,28 @@ export class Preprocessor {
         const group = include.lastindex!;
         let name = include.group(group)!;
         if (
-          this.tafc_strict &&
+          this.tafcStrict &&
           slice(lstrip(line), 0, 1) !== '#' &&
           line.slice(include.end(group)).slice(0, 1) === ';'
         ) {
           // jpp takes a ';' right after the name, and the comment
           // it starts, as part of the file name; after a space
           // the comment is a comment (TAFC PB201214).
-          directive_error(
+          directiveError(
             newline.replace({ column: cp(line.slice(0, include.end(group))) + 1 }),
             "TAFC rejects ';' right after an include file name " + '(--tafc-strict)',
           );
         }
         const nul = name.indexOf('\0');
         if (nul >= 0) {
-          source_nul_error(path, n, cp(line.slice(0, include.start(group))) + cp(name.slice(0, nul)));
+          sourceNulError(path, n, cp(line.slice(0, include.start(group))) + cp(name.slice(0, nul)));
         }
         if (this.encoding === 'latin-1') {
           name = fsdecode(encode(name, this.encoding));
         }
         const opening = newline.replace({ column: 1 });
         let child: PyPath | null = null;
-        if (this.include_resolver === null) {
+        if (this.includeResolver === null) {
           for (const directory of [path.parent, ...this.directories]) {
             const candidate = directory.join(name);
             if (host().isFile(candidate)) {
@@ -553,31 +553,31 @@ export class Preprocessor {
             }
           }
         } else {
-          child = this.include_resolver(path, name, this.directories, opening) ?? null;
+          child = this.includeResolver(path, name, this.directories, opening) ?? null;
         }
-        if (child === null && this.builtin_includes) {
-          child = builtin_includes().get(name) ?? null;
+        if (child === null && this.builtinIncludes) {
+          child = builtinIncludes().get(name) ?? null;
           if (child !== null) {
-            this.builtin_used.add(name);
+            this.builtinUsed.add(name);
           }
         }
         if (child === null) {
-          directive_error(opening, `include file '${name}' not found`);
+          directiveError(opening, `include file '${name}' not found`);
         }
-        if (this.include_depth != null && parents.length >= this.include_depth) {
+        if (this.includeDepth != null && parents.length >= this.includeDepth) {
           throw new SourceLimitError(`${path}:${n}:${opening.column}: include depth limit exceeded`);
         }
         const ancestors = [...parents, host().resolve(path)];
         const resolved = host().resolve(child!).toString();
         if (ancestors.some((ancestor) => ancestor.toString() === resolved)) {
-          directive_error(newline.replace({ column: 1 }), `recursive include '${name}'`);
+          directiveError(newline.replace({ column: 1 }), `recursive include '${name}'`);
         }
         yield* this.read(child!, ancestors);
         continue;
       }
       let continued: boolean;
-      [parentheses, continued] = lex_line(line, n, path, words, parentheses, {
-        source_line: true,
+      [parentheses, continued] = lexLine(line, n, path, words, parentheses, {
+        sourceLine: true,
       });
       if (
         continued ||
@@ -587,8 +587,8 @@ export class Preprocessor {
       ) {
         continue;
       }
-      const tokens = [...angle_tokens(words)];
-      yield* this.expand_line(tokens);
+      const tokens = [...angleTokens(words)];
+      yield* this.expandLine(tokens);
       if (!joined.has(n)) {
         yield newline;
       }
@@ -596,10 +596,10 @@ export class Preprocessor {
       parentheses = 0;
     }
     if (conditions.length > 0) {
-      directive_error(conditions[conditions.length - 1]!.opening, 'missing #ENDIF');
+      directiveError(conditions[conditions.length - 1]!.opening, 'missing #ENDIF');
     }
     if (words.length > 0) {
-      const last = at([...split_statements(words)], -1)[1];
+      const last = at([...splitStatements(words)], -1)[1];
       // jpp ends an EQUATE list at a trailing comma (EQU X TO 2,).
       if (
         parentheses !== 0 ||
@@ -609,9 +609,9 @@ export class Preprocessor {
             ['CRT', 'DISPLAY', 'PRINT', 'EQU', 'EQUATE'].includes(token.word),
         )
       ) {
-        directive_error(words[words.length - 1]!, 'unfinished comma continuation');
+        directiveError(words[words.length - 1]!, 'unfinished comma continuation');
       }
-      yield* this.expand_line([...angle_tokens(words)]);
+      yield* this.expandLine([...angleTokens(words)]);
       yield newline;
     }
     if (parents.length === 0) {

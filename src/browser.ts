@@ -3,10 +3,10 @@
 // (setHost) that serves the project's files, then calls translate().
 
 import { Diagnostic, SourceLimitError, Token, type Expr } from './core.ts';
-import { compile_program, read_runtime } from './linker.ts';
+import { compileProgram, readRuntime } from './linker.ts';
 import { PyPath } from './path.ts';
 
-export { Diagnostic, SourceLimitError, read_runtime };
+export { Diagnostic, SourceLimitError, readRuntime as read_runtime };
 
 export type IncludeResolver = (source: PyPath, name: string, line: number, column: number) => PyPath | null;
 export type SourceFilter = (path: PyPath, source: string) => string;
@@ -16,24 +16,24 @@ export type SourceFilter = (path: PyPath, source: string) => string;
 export function translate(
   paths: readonly PyPath[],
   {
-    include_resolver,
-    include_depth = null,
-    source_filter = null,
+    includeResolver,
+    includeDepth = null,
+    sourceFilter = null,
     emulation = 'prime',
   }: {
-    include_resolver: IncludeResolver;
-    include_depth?: number | null;
-    source_filter?: SourceFilter | null;
+    includeResolver: IncludeResolver;
+    includeDepth?: number | null;
+    sourceFilter?: SourceFilter | null;
     emulation?: string;
   },
 ): string {
   const resolve = (source: PyPath, name: string, _directories: unknown, token: Token) =>
-    include_resolver(source, name, token.line, token.column);
-  const [source] = compile_program(paths, [], [], [], [], {
+    includeResolver(source, name, token.line, token.column);
+  const [source] = compileProgram(paths, [], [], [], [], {
     browser: true,
-    include_resolver: resolve,
-    include_depth,
-    source_filter,
+    includeResolver: resolve,
+    includeDepth,
+    sourceFilter,
     emulation,
   }) as [Expr, unknown];
   return String(source);

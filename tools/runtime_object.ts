@@ -21,7 +21,7 @@ import {
 import path from 'node:path';
 
 import { setHost } from '../src/core.ts';
-import { read_runtime } from '../src/linker.ts';
+import { readRuntime } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 
 export const ROOT = path.resolve(import.meta.dir, '..');
@@ -71,7 +71,7 @@ export function clang_available(): boolean {
 /** The runtime as generated C holds it (read_runtime). */
 export function runtime_text(): Buffer {
   setHost(nodeHost);
-  return Buffer.from(read_runtime(), 'utf8');
+  return Buffer.from(readRuntime(), 'utf8');
 }
 
 function escapeRegExp(text: string): string {
@@ -170,7 +170,7 @@ export class RuntimeObjects {
     this.directory = directory;
     this.flags = [...flags];
     this.runtime = runtime_text();
-    this.runtime_string = read_runtime();
+    this.runtime_string = readRuntime();
     this.digest = createHash('sha256')
       .update(this.runtime)
       .update(JSON.stringify(this.flags))

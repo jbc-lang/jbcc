@@ -9,14 +9,14 @@ export const C_LITERAL_LIMIT = 4000;
 
 /** A jBC string literal as a C expression: a C string literal, or for a
  * longer one, its pieces joined at run time. */
-export function long_string(value: string, encoding = 'utf-8'): string {
+export function longString(value: string, encoding = 'utf-8'): string {
   const data = encode(value, encoding);
   if (data.length <= C_LITERAL_LIMIT) {
-    return c_string(value, encoding);
+    return cString(value, encoding);
   }
   const pieces: string[] = [];
   for (let i = 0; i < data.length; i += C_LITERAL_LIMIT) {
-    pieces.push(c_string(decodeLatin1(data.subarray(i, i + C_LITERAL_LIMIT)), 'latin-1'));
+    pieces.push(cString(decodeLatin1(data.subarray(i, i + C_LITERAL_LIMIT)), 'latin-1'));
   }
   let joined = pieces[pieces.length - 1]!;
   for (const piece of pieces.slice(0, -1).reverse()) {
@@ -25,7 +25,7 @@ export function long_string(value: string, encoding = 'utf-8'): string {
   return joined;
 }
 
-export function c_string(value: string, encoding = 'utf-8'): string {
+export function cString(value: string, encoding = 'utf-8'): string {
   // Octal escapes have a fixed upper bound of three digits in C. Escaping
   // question marks also prevents trigraph substitution on C99 compilers.
   let out = '';

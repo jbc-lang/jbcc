@@ -16,24 +16,24 @@ import {
   SESSION_VARIABLES,
   STEP_OPERATORS,
 } from '../tables.ts';
-import { is_label } from '../lexer.ts';
-import { c_string } from '../text.ts';
-import { ForAssignments, Matrix, matrix_declarations } from '../matrix.ts';
-import { routine_parameters, routine_signature, routine_symbol } from '../render.ts';
+import { isLabel } from '../lexer.ts';
+import { cString } from '../text.ts';
+import { ForAssignments, Matrix, matrixDeclarations } from '../matrix.ts';
+import { routineParameters, routineSignature, routineSymbol } from '../render.ts';
 
 declare module './core.ts' {
   interface Compiler {
     statement(stops: Set<string>): void;
-    statement_boundary_is_target(): boolean;
+    statementBoundaryIsTarget(): boolean;
     sequence(stops: Set<string>, opening?: Token | null): void;
     parameter(): [Token, boolean];
     parse(tokens: Token[]): void;
-    reset_skipped_steps(target: string, active_fors: readonly number[]): string;
+    resetSkippedSteps(target: string, activeFors: readonly number[]): string;
     signature(): string;
     render(
-      memory_files?: Iterable<string>,
-      memory_dicts?: Iterable<string>,
-      memory_locks?: Iterable<readonly [string, string]>,
+      memoryFiles?: Iterable<string>,
+      memoryDicts?: Iterable<string>,
+      memoryLocks?: Iterable<readonly [string, string]>,
     ): string;
   }
 }
@@ -44,52 +44,52 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   } else if (this.word === 'PROGRAM' && [';', '\n', ''].includes(this.following!.word)) {
     this.error('expected a program name', this.following!);
   } else if (this.word === 'MAT') {
-    this.matrix_assignment();
+    this.matrixAssignment();
   } else if (this.word === 'MATPARSE') {
-    this.matparse_statement();
+    this.matparseStatement();
   } else if (
     ['MATREAD', 'MATREADU', 'MATWRITE', 'MATWRITEU'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.matrix_file_statement();
+    this.matrixFileStatement();
   } else if (this.word === 'MATBUILD') {
-    this.matbuild_statement();
+    this.matbuildStatement();
   } else if (
     this.word === 'CONVERT' ||
     (['CHANGE', 'EREPLACE', 'SWAP'].includes(this.word) &&
       !this.matrices.has(this.word) &&
       !ASSIGNMENT_PREFIXES.has(this.following!.word))
   ) {
-    this.change_or_convert_statement();
+    this.changeOrConvertStatement();
   } else if (this.word === 'INS') {
-    this.ins_statement();
+    this.insStatement();
   } else if (this.word === 'DEL') {
-    this.del_statement();
+    this.delStatement();
   } else if (this.word === 'REMOVE') {
-    this.remove_statement();
+    this.removeStatement();
   } else if (
     ['FIND', 'FINDSTR'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.find_statement();
+    this.findStatement();
   } else if (this.word === 'LOCATE') {
-    this.locate_statement();
+    this.locateStatement();
   } else if (this.word === 'NULL') {
     this.advance();
   } else if (this.word === 'PRECISION') {
     const token = this.current;
     this.advance();
-    this.sets_precision = true;
+    this.setsPrecision = true;
     if (
-      this.default_precision == null &&
+      this.defaultPrecision == null &&
       this.current.kind === 'number' &&
       isdigit(this.word) &&
       this.following != null &&
       ['\n', ';', ''].includes(this.following.word)
     ) {
-      this.default_precision = pyInt(this.word);
+      this.defaultPrecision = pyInt(this.word);
       this.advance();
     } else {
       this.emit(`jbc_set_precision(${this.expression()}, ${this.location(token)});`);
@@ -110,7 +110,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.functions.set(function_.word, [...kinds]);
     this.expect(')');
   } else if (this.word === 'DEFC') {
-    this.c_function_declaration();
+    this.cFunctionDeclaration();
   } else if (['DIM', 'DIMENSION', 'COM', 'COMMON'].includes(this.word)) {
     this.declaration();
   } else if (
@@ -119,34 +119,34 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
       this.following!.word !== '(')
   ) {
-    const jump = this.jump_operator();
-    this.emit_jump(this.local_label(), jump);
+    const jump = this.jumpOperator();
+    this.emitJump(this.localLabel(), jump);
   } else if (
     this.word === 'ON' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.indexed_jump();
+    this.indexedJump();
   } else if (this.word === 'RETURN') {
     const opening = this.current;
     this.advance();
     if ((this.word as string) === 'TO') {
-      if (this.is_function) {
+      if (this.isFunction) {
         this.error('RETURN TO is not allowed in a FUNCTION', opening);
       }
       this.advance();
-      const target = this.local_label();
+      const target = this.localLabel();
       if (!truthy(this.routine)) {
         this.emit(
           `if (!entry) jbc_numeric_error(${this.location(opening)}, ` +
             '"RETURN TO without an outstanding GOSUB");',
         );
       }
-      this.return_targets.set(target.word, target);
-      this.emit(`return ${this.label_number(target.word)};`);
+      this.returnTargets.set(target.word, target);
+      this.emit(`return ${this.labelNumber(target.word)};`);
       return;
     }
-    if (this.is_function && !OUTPUT_END.has(this.word) && (this.word as string) !== '') {
+    if (this.isFunction && !OUTPUT_END.has(this.word) && (this.word as string) !== '') {
       let value;
       if ((this.word as string) === '(' && this.following!.word === ')') {
         this.advance();
@@ -163,7 +163,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     (this.word === 'BREAK' &&
       ([';', '\n'].includes(this.following!.word) || stops.has(this.following!.word)))
   ) {
-    this.exit_statement();
+    this.exitStatement();
   } else if (
     this.word === 'BREAK' &&
     ['ON', 'OFF'].includes(this.following!.word) &&
@@ -171,7 +171,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     const opening = this.current;
     this.advance();
-    this.host_only(opening);
+    this.hostOnly(opening);
     const enabled = Number((this.word as string) === 'ON');
     this.advance();
     this.terminal = true;
@@ -189,40 +189,40 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.callj_statement();
+    this.calljStatement();
   } else if (
     ['TRANSTART', 'TRANSEND', 'TRANSABORT'].includes(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.transaction_statement();
+    this.transactionStatement();
   } else if (
     this.word === 'TRANSACTION' &&
     ['START', 'COMMIT', 'ABORT'].includes(this.following!.word)
   ) {
-    this.transaction_statement();
+    this.transactionStatement();
   } else if (
     ['STOP', 'ABORT'].includes(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.termination_statement(stops);
+    this.terminationStatement(stops);
   } else if (
     ['DELETE', 'DELETEU', 'CLEARFILE'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
     if (['DELETE', 'DELETEU'].includes(this.word)) {
-      this.delete_statement();
+      this.deleteStatement();
     } else {
-      this.clearfile_statement();
+      this.clearfileStatement();
     }
   } else if (
     ['FILELOCK', 'FILEUNLOCK'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.file_lock_statement();
+    this.fileLockStatement();
   } else if (
     this.word === 'RELEASE' &&
     !this.matrices.has(this.word) &&
@@ -230,14 +230,14 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     const opening = this.current;
     this.advance();
-    const on_error = (this.word as string) === 'ON' && this.following!.word === 'ERROR';
+    const onError = (this.word as string) === 'ON' && this.following!.word === 'ERROR';
     const [handle, key] =
-      on_error || !truthy(this.word) || OUTPUT_END.has(this.word)
+      onError || !truthy(this.word) || OUTPUT_END.has(this.word)
         ? ['NULL', 'NULL']
-        : this.file_key();
+        : this.fileKey();
     const call = `jbc_release_lock(${handle}, ${key})`;
     if ((this.word as string) === 'ON') {
-      this.file_error_arm(opening, `jbc_file_succeeded(${call})`, 'NULL');
+      this.fileErrorArm(opening, `jbc_file_succeeded(${call})`, 'NULL');
     } else {
       this.emit(`${call};`);
     }
@@ -248,31 +248,31 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     const opening = this.current;
     this.advance();
-    const [handle, key] = this.file_key();
-    const setting = this.file_setting();
+    const [handle, key] = this.fileKey();
+    const setting = this.fileSetting();
     const status = `lock_status_${this.temporaries}`;
     this.temporaries += 1;
     this.emit(`int ${status} = jbc_recordlocku(${handle}, ${key}, ${setting});`);
-    this.record_read_arms(opening, status, setting);
+    this.recordReadArms(opening, status, setting);
   } else if (
     this.word === 'READ' ||
     (['READU', 'READL', 'READXML', 'READXMLU'].includes(this.word) &&
       !this.matrices.has(this.word) &&
       !ASSIGNMENT_PREFIXES.has(this.following!.word))
   ) {
-    this.read_record_statement();
+    this.readRecordStatement();
   } else if (
     ['READV', 'READVU', 'READVL'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.readv_statement();
+    this.readvStatement();
   } else if (
     ['READLIST', 'WRITELIST', 'GETLIST', 'DELETELIST'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.saved_list_statement();
+    this.savedListStatement();
   } else if (
     this.word === 'FORMLIST' &&
     !this.matrices.has(this.word) &&
@@ -280,8 +280,8 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     this.advance();
     const source = this.temporary(this.expression());
-    const dest = this.select_list('TO', { quoted_number: true });
-    const setting = this.file_setting();
+    const dest = this.selectList('TO', { quotedNumber: true });
+    const setting = this.fileSetting();
     this.emit(`jbc_formlist(${source}, ${dest}, ${setting});`);
   } else if (
     this.word === 'SELECTE' &&
@@ -289,8 +289,8 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
     this.advance();
-    const dest = this.select_list('TO', { quoted_number: true });
-    const setting = this.file_setting();
+    const dest = this.selectList('TO', { quotedNumber: true });
+    const setting = this.fileSetting();
     this.emit(`jbc_selecte(${dest}, ${setting});`);
   } else if (
     (SELECT_WORDS.has(this.word) || this.word === 'READNEXT' || this.word === 'CLEARSELECT') &&
@@ -298,19 +298,19 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
     if (SELECT_WORDS.has(this.word)) {
-      this.select_statement();
+      this.selectStatement();
     } else if (this.word === 'CLEARSELECT') {
-      this.clearselect_statement();
+      this.clearselectStatement();
     } else {
       const opening = this.current;
-      this.conditional_arms(opening, this.readnext_call());
+      this.conditionalArms(opening, this.readnextCall());
     }
   } else if (
     ['READT', 'REWIND', 'WEOF', 'WRITET'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.tape_statement();
+    this.tapeStatement();
   } else if (
     [
       'OPENSEQ',
@@ -341,45 +341,45 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.sequential_statement();
+    this.sequentialStatement();
   } else if (
     this.word === 'OPEN' ||
     (this.word === 'OPENPATH' &&
       !this.matrices.has(this.word) &&
       !ASSIGNMENT_PREFIXES.has(this.following!.word))
   ) {
-    this.open_statement();
+    this.openStatement();
   } else if (
     this.word === 'CLOSE' &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.close_statement();
+    this.closeStatement();
   } else if (
     this.word === 'STATUS' &&
     this.following!.kind === 'name' &&
     !this.matrices.has(this.word)
   ) {
-    this.status_statement();
+    this.statusStatement();
   } else if (
     this.word === 'WRITE' ||
     (['WRITEU', 'WRITEV', 'WRITEVU'].includes(this.word) &&
       !this.matrices.has(this.word) &&
       !ASSIGNMENT_PREFIXES.has(this.following!.word))
   ) {
-    this.write_statement();
+    this.writeStatement();
   } else if (this.word === 'BEGIN') {
-    this.case_statement();
+    this.caseStatement();
   } else if (this.word === 'CALL') {
-    this.call_statement();
+    this.callStatement();
   } else if (this.word === 'IF') {
     this.conditional();
   } else if (this.word === 'FOR') {
-    this.for_statement();
+    this.forStatement();
   } else if (this.word === 'CONTINUE') {
-    this.continue_statement();
+    this.continueStatement();
   } else if (this.word === 'LOOP') {
-    this.loop_statement();
+    this.loopStatement();
   } else if (
     this.word === 'ASSIGN' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
@@ -413,7 +413,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.clear_statement();
+    this.clearStatement();
   } else if (
     this.word === 'DATA' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
@@ -432,23 +432,23 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.execute_statement(stops);
+    this.executeStatement(stops);
   } else if (
     this.word === 'HUSH' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
     const opening = this.current;
-    this.host_only(opening);
+    this.hostOnly(opening);
     this.advance();
-    this.uses_hush = true;
+    this.usesHush = true;
     let state;
     if (['ON', 'OFF'].includes(this.word)) {
       state = (this.word as string) === 'ON' ? '"1"' : '"0"';
       this.advance();
     } else if (!truthy(this.word) || OUTPUT_END.has(this.word) || stops.has(this.word)) {
       // jbccom's HUSH takes ON, OFF or an expression.
-      if (!this.tafj_syntax) {
+      if (!this.tafjSyntax) {
         this.error('HUSH requires ON, OFF or an expression', opening);
       }
       state = 'NULL';
@@ -461,7 +461,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.host_only(this.current);
+    this.hostOnly(this.current);
     this.advance();
     this.terminal = true;
     let state;
@@ -479,24 +479,24 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     const opening = this.current;
     this.advance();
-    this.uses_sleep = true;
+    this.usesSleep = true;
     const duration = !truthy(this.word) || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
     this.emit(`jbc_sleep(${duration}, ${this.location(opening)});`);
-  } else if (this.statement_word('RQM')) {
+  } else if (this.statementWord('RQM')) {
     // RQM is SLEEP under another name (guide, RQM).
     const opening = this.current;
     this.advance();
-    this.uses_sleep = true;
+    this.usesSleep = true;
     const duration = !truthy(this.word) || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
     this.emit(`jbc_sleep(${duration}, ${this.location(opening)});`);
-  } else if (this.statement_word('OUT')) {
+  } else if (this.statementWord('OUT')) {
     const opening = this.current;
     this.advance();
     this.emit(`jbc_out(${this.expression()}, ${this.location(opening)});`);
-  } else if (this.statement_word('INPUTNULL')) {
+  } else if (this.statementWord('INPUTNULL')) {
     this.advance();
     this.emit(`jbc_inputnull(${this.expression()});`);
-  } else if (this.statement_word('LOCK')) {
+  } else if (this.statementWord('LOCK')) {
     // One process holds every execution lock it asks for, as TAFC
     // PB201214 lets a program take the same lock twice.
     const opening = this.current;
@@ -504,41 +504,41 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const lock = this.expression();
     this.emit(`(void)(${lock});`);
     if (['THEN', 'ELSE'].includes(this.word)) {
-      this.conditional_arms(opening, '1');
+      this.conditionalArms(opening, '1');
     }
-  } else if (this.statement_word('UNLOCK')) {
+  } else if (this.statementWord('UNLOCK')) {
     this.advance();
     if (truthy(this.word) && !OUTPUT_END.has(this.word)) {
       this.emit(`(void)(${this.expression()});`);
     }
-  } else if (this.statement_word('PROCREAD')) {
+  } else if (this.statementWord('PROCREAD')) {
     // No jCL program starts a jbcc program, so PROCREAD takes ELSE.
     const opening = this.current;
     this.advance();
     this.identifier();
     if (['THEN', 'ELSE'].includes(this.word)) {
-      this.conditional_arms(opening, '0');
+      this.conditionalArms(opening, '0');
     }
-  } else if (this.statement_word('PROCWRITE')) {
+  } else if (this.statementWord('PROCWRITE')) {
     this.advance();
     this.emit(`(void)(${this.expression()});`);
-  } else if (this.statement_word('PAUSE')) {
+  } else if (this.statementWord('PAUSE')) {
     const opening = this.current;
-    this.host_only(opening);
+    this.hostOnly(opening);
     this.advance();
-    this.uses_sleep = true;
+    this.usesSleep = true;
     const timeout = !truthy(this.word) || OUTPUT_END.has(this.word) ? 'NULL' : this.expression();
     this.emit(`jbc_pause(${timeout}, ${this.location(opening)});`);
-  } else if (this.statement_word('WAKE')) {
+  } else if (this.statementWord('WAKE')) {
     this.advance();
     this.emit(`jbc_wake(${this.expression()});`);
-  } else if (this.statement_word('IN')) {
+  } else if (this.statementWord('IN')) {
     const opening = this.current;
-    this.host_only(opening, 'IN');
+    this.hostOnly(opening, 'IN');
     this.terminal = true;
     this.advance();
     const target = this.identifier();
-    const slot = this.variable_slot(target);
+    const slot = this.variableSlot(target);
     let timeout = 'NULL';
     const timed = this.word === 'FOR';
     if (timed) {
@@ -552,19 +552,19 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     // TAFC PB201214 takes THEN and ELSE only after IN ... FOR,
     // and requires one of them there.
     if (timed && ['THEN', 'ELSE'].includes(this.word)) {
-      this.conditional_arms(opening, call);
-    } else if (!timed && this.tafc_arm('IN')) {
-      this.conditional_arms(opening, call);
+      this.conditionalArms(opening, call);
+    } else if (!timed && this.tafcArm('IN')) {
+      this.conditionalArms(opening, call);
     } else {
       if (timed) {
-        this.tafc_rejects('IN FOR without THEN or ELSE', opening);
+        this.tafcRejects('IN FOR without THEN or ELSE', opening);
       }
       this.emit(`${call};`);
     }
-  } else if (this.statement_word('CHAIN') || this.statement_word('ENTER')) {
+  } else if (this.statementWord('CHAIN') || this.statementWord('ENTER')) {
     const opening = this.current;
-    this.host_only(opening);
-    this.uses_execute = this.uses_hashed_files = true;
+    this.hostOnly(opening);
+    this.usesExecute = this.usesHashedFiles = true;
     this.advance();
     let command;
     if (opening.word === 'ENTER' && this.word === '@') {
@@ -572,37 +572,37 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       this.advance();
       const token = this.current;
       this.advance();
-      command = this.read_variable(token);
+      command = this.readVariable(token);
     } else if (
       opening.word === 'ENTER' &&
       this.current.kind === 'name' &&
       !this.names.has(this.word)
     ) {
-      command = c_string(this.word);
+      command = cString(this.word);
       this.advance();
     } else {
       command = this.expression();
     }
     this.emit(`jbc_chain(${command}, ${this.location(opening)});`);
-  } else if (this.statement_word('COLLECTDATA')) {
+  } else if (this.statementWord('COLLECTDATA')) {
     // The PASSDATA of the EXECUTE that ran this program, else ''.
     this.advance();
     const target = this.identifier();
-    const slot = this.variable_slot(target);
+    const slot = this.variableSlot(target);
     if (!this.matrices.has(target.word)) {
       this.assigned.add(target.word);
     }
     this.emit(`jbc_assign_value(&${slot}, jbc_collectdata());`);
-  } else if (this.statement_word('RTNDATA')) {
+  } else if (this.statementWord('RTNDATA')) {
     // For the RTNDATA clause of the EXECUTE that ran this program.
     this.advance();
     this.emit(`jbc_rtndata(${this.expression()});`);
-  } else if (this.statement_word('PRINTERR')) {
+  } else if (this.statementWord('PRINTERR')) {
     const opening = this.current;
     this.advance();
     this.emit(`jbc_printerr(${this.expression()}, ${this.location(opening)});`);
-  } else if (this.statement_word('GROUPSTORE')) {
-    this.groupstore_statement();
+  } else if (this.statementWord('GROUPSTORE')) {
+    this.groupstoreStatement();
   } else if (
     this.word === 'MSLEEP' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
@@ -610,7 +610,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     const opening = this.current;
     this.advance();
-    this.uses_sleep = true;
+    this.usesSleep = true;
     const duration = !truthy(this.word) || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
     this.emit(`jbc_msleep(${duration}, ${this.location(opening)});`);
   } else if (
@@ -622,7 +622,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     if ((this.word as string) === '(') {
       this.advance();
       if ((this.word as string) !== ')') {
-        this.ignored_expression();
+        this.ignoredExpression();
       }
       this.expect(')');
     }
@@ -634,7 +634,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const opening = this.current;
     this.advance();
     this.terminal = true;
-    this.host_only(opening);
+    this.hostOnly(opening);
     this.emit(`jbc_inputclear(${this.location(opening)});`);
   } else if (
     this.word === 'GET' &&
@@ -643,7 +643,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.tokens.length > 1 &&
     this.tokens[1]!.word === 'ARG.'
   ) {
-    this.get_argument_statement();
+    this.getArgumentStatement();
   } else if (
     ['INPUT', 'PROMPT'].includes(this.word) &&
     !this.matrices.has(this.word) &&
@@ -659,15 +659,15 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       if (this.word === '@' && this.following!.word === '(') {
         const position = this.current;
         this.advance();
-        cursor = String(this.cursor_expression(position));
+        cursor = String(this.cursorExpression(position));
         if ((this.word as string) === ':') {
           this.advance();
         }
       }
       const target = this.identifier();
-      const slot = this.variable_slot(target);
+      const slot = this.variableSlot(target);
       let limit = 'NULL';
-      const omitted_before = this.omitted_concatenations;
+      const omittedBefore = this.omittedConcatenations;
       if (this.word === ',') {
         this.advance();
         limit = String(this.expression(1, new Set([...OUTPUT_END, 'FOR', '_'])));
@@ -680,17 +680,17 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
           this.emit(`(void)${fill};`);
         }
       }
-      let suppress = this.omitted_concatenations !== omitted_before;
+      let suppress = this.omittedConcatenations !== omittedBefore;
       if (CONCATENATION.has(this.word)) {
         suppress = true;
         this.advance();
       }
-      let discard_excess = this.word === '_';
-      if (discard_excess) {
+      let discardExcess = this.word === '_';
+      if (discardExcess) {
         // Without a length TAFC PB201214 takes the underscore
         // and reads a whole line.
         if (limit === 'NULL') {
-          discard_excess = false;
+          discardExcess = false;
         }
         this.advance();
         if (!suppress && CONCATENATION.has(this.word)) {
@@ -700,18 +700,18 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       }
       let timeout = 'NULL';
       if (this.word === 'FOR') {
-        this.host_only(opening, 'timed INPUT');
+        this.hostOnly(opening, 'timed INPUT');
         this.advance();
         timeout = String(this.expression());
       }
       const call =
-        `jbc_input(&${slot}, ${cursor}, ${limit}, ${Number(suppress)}, ${Number(discard_excess)}, ` +
+        `jbc_input(&${slot}, ${cursor}, ${limit}, ${Number(suppress)}, ${Number(discardExcess)}, ` +
         `${timeout}, ${this.location(opening)})`;
       this.assigned.add(target.word);
       if (timeout === 'NULL') {
         this.emit(call + ';');
       } else {
-        this.conditional_arms(opening, call);
+        this.conditionalArms(opening, call);
       }
     }
   } else if (
@@ -719,72 +719,72 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.report_statement();
+    this.reportStatement();
   } else if (
     this.word === 'PRINTER' &&
     ['ON', 'OFF', 'CLOSE', 'RESET'].includes(this.following!.word)
   ) {
-    this.printer_statement();
+    this.printerStatement();
   } else if (
     ['CRT', 'PRINT'].includes(this.word) ||
     (this.word === 'DISPLAY' &&
       !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
       !(this.matrices.has(this.word) && this.following!.word === '('))
   ) {
-    this.print_statement();
+    this.printStatement();
   } else if (
     this.word === '@' &&
     (RECORD_VARIABLES.has(this.following!.word) || SESSION_VARIABLES.has(this.following!.word))
   ) {
     this.advance();
-    this.known_system_name();
-    const record_slot = RECORD_VARIABLES.get(this.word);
-    const slot = truthy(record_slot) ? record_slot! : SESSION_VARIABLES.get(this.word)!;
+    this.knownSystemName();
+    const recordSlot = RECORD_VARIABLES.get(this.word);
+    const slot = truthy(recordSlot) ? recordSlot! : SESSION_VARIABLES.get(this.word)!;
     this.advance();
     this.expect('=');
     this.emit(`jbc_assign_value(&${slot}, ${this.expression()});`);
   } else if (this.word === '@' && this.following!.word === 'USER.ROOT') {
     const target = this.current;
-    this.uses_session = true;
+    this.usesSession = true;
     this.advance();
     this.advance();
     this.expect('=');
     this.emit(`jbc_set_user_root(${this.expression()}, ${this.location(target)});`);
   } else if (this.word === 'CALLC' && this.following!.word === 'JBASESubroutineExist') {
-    this.emit(`(void)${this.subroutine_exists_call()};`);
+    this.emit(`(void)${this.subroutineExistsCall()};`);
   } else if (
     this.functions.has(this.word) &&
     this.following!.word === '(' &&
-    !this.uses_matrix(this.word, this.following!.word)
+    !this.usesMatrix(this.word, this.following!.word)
   ) {
-    this.function_call();
-  } else if (this.is_utf_call(this.word)) {
-    this.emit(`(void)${this.utf_call({ statement: true })};`);
+    this.functionCall();
+  } else if (this.isUtfCall(this.word)) {
+    this.emit(`(void)${this.utfCall({ statement: true })};`);
   } else if (
     this.following!.word === '(' &&
-    truthy(this.component_call_member(this.word)) &&
-    !this.uses_matrix(this.word, '(')
+    truthy(this.componentCallMember(this.word)) &&
+    !this.usesMatrix(this.word, '(')
   ) {
-    this.component_call(this.identifier());
-  } else if (this.c_functions.has(this.word) && this.following!.word === '(') {
-    this.emit(`(void)${this.c_function_call()};`);
+    this.componentCall(this.identifier());
+  } else if (this.cFunctions.has(this.word) && this.following!.word === '(') {
+    this.emit(`(void)${this.cFunctionCall()};`);
   } else if (STEP_OPERATORS.has(this.word)) {
-    this.prefix_step(true);
+    this.prefixStep(true);
   } else if (this.current.kind === 'name') {
     const start = this.current;
-    const assignments: ForAssignments | null = this.for_assignments.length
-      ? at(this.for_assignments, -1)
+    const assignments: ForAssignments | null = this.forAssignments.length
+      ? at(this.forAssignments, -1)
       : null;
-    const first_read = assignments ? assignments.reads.length : 0;
+    const firstRead = assignments ? assignments.reads.length : 0;
     this.advance();
-    const matrix = this.uses_matrix(start.word, this.word);
-    let var_ = matrix ? this.matrix_slot(start, false, true) : null;
-    const indices = this.assignment_indices();
+    const matrix = this.usesMatrix(start.word, this.word);
+    let var_ = matrix ? this.matrixSlot(start, false, true) : null;
+    const indices = this.assignmentIndices();
     let substring: string | null = null;
     let delimited = false;
     if (this.word === '[') {
       const location = this.location(this.current);
-      const bounds = this.bracket_arguments(1, 3);
+      const bounds = this.bracketArguments(1, 3);
       delimited = bounds.length === 3;
       if (bounds.length === 1) {
         bounds.unshift('NULL');
@@ -797,7 +797,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
         this.error('increment and decrement require a variable or matrix element');
       }
       this.advance();
-      this.step_value(start, operator, truthy(var_) ? var_! : this.variable(start.word));
+      this.stepValue(start, operator, truthy(var_) ? var_! : this.variable(start.word));
       return;
     }
     if (!ASSIGNMENTS.has(this.word)) {
@@ -816,12 +816,12 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       if (
         !matrix &&
         !this.assigned.has(start.word) &&
-        !this.maybe_assigned.has(start.word) &&
-        !this.has_unstructured_jumps
+        !this.maybeAssigned.has(start.word) &&
+        !this.hasUnstructuredJumps
       ) {
-        this.unassigned_read(start, `unassigned variable '${start.word}'`);
+        this.unassignedRead(start, `unassigned variable '${start.word}'`);
       }
-      previous = String(this.checked_read(var_, start));
+      previous = String(this.checkedRead(var_, start));
     }
     if (truthy(indices) && (truthy(substring) || compound)) {
       text = this.temporary(`jbc_array(${previous}, ${indices}, NULL)`);
@@ -861,7 +861,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       if (
         assignments &&
         !compound &&
-        !sliceList(assignments.reads, first_read).some(([, token]) => token.word === start.word)
+        !sliceList(assignments.reads, firstRead).some(([, token]) => token.word === start.word)
       ) {
         assignments.initializers.add(start.word);
       }
@@ -871,12 +871,12 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   }
 };
 
-Compiler.prototype.statement_boundary_is_target = function (this: Compiler): boolean {
+Compiler.prototype.statementBoundaryIsTarget = function (this: Compiler): boolean {
   // Assignments and labels can use words that also end a statement sequence.
   return (
     ASSIGNMENT_PREFIXES.has(this.following!.word) ||
     (this.matrices.has(this.word) && this.following!.word === '(') ||
-    is_label(this.current, this.following!)
+    isLabel(this.current, this.following!)
   );
 };
 
@@ -885,14 +885,14 @@ Compiler.prototype.sequence = function (
   stops: Set<string>,
   opening: Token | null = null,
 ): void {
-  const enclosing_stops = this.statement_stops;
-  this.statement_stops = stops;
+  const enclosingStops = this.statementStops;
+  this.statementStops = stops;
   while (
     !stops.has(this.word) ||
-    (this.word === 'END' && is_label(this.current, this.following!)) ||
+    (this.word === 'END' && isLabel(this.current, this.following!)) ||
     (LOOP_BOUNDARIES.has(this.word) &&
       opening!.word !== 'LOOP' &&
-      this.statement_boundary_is_target())
+      this.statementBoundaryIsTarget())
   ) {
     if (this.word === '') {
       this.error(`unterminated ${opening!.word}`, opening!);
@@ -901,24 +901,24 @@ Compiler.prototype.sequence = function (
       this.advance();
       continue;
     }
-    if (is_label(this.current, this.following!)) {
+    if (isLabel(this.current, this.following!)) {
       // jbccom takes a label only at the start of a line, not after
       // a semicolon (TAFC PB201214: X = 1; L: Y = 2 is an error).
       const before = this.previous ?? null;
       if (
-        !this.tafj_syntax &&
+        !this.tafjSyntax &&
         before != null &&
         before.word === ';' &&
         before.line === this.current.line
       ) {
         this.error('a label must start a line');
       }
-      const token = this.local_label();
+      const token = this.localLabel();
       if (this.labels.has(token.word)) {
         this.error('duplicate label', token);
       }
-      this.labels.set(token.word, [...this.for_stack]);
-      this.emit(`label_${this.label_number(token.word)}: ;`);
+      this.labels.set(token.word, [...this.forStack]);
+      this.emit(`label_${this.labelNumber(token.word)}: ;`);
       continue;
     }
     this.statement(stops);
@@ -926,29 +926,29 @@ Compiler.prototype.sequence = function (
       this.error(`unexpected '${this.word}'`);
     }
   }
-  this.statement_stops = enclosing_stops;
+  this.statementStops = enclosingStops;
 };
 
 Compiler.prototype.parameter = function (this: Compiler): [Token, boolean] {
-  const is_matrix = this.word === 'MAT';
-  if (is_matrix) {
+  const isMatrix = this.word === 'MAT';
+  if (isMatrix) {
     this.advance();
   }
-  return [this.identifier(), is_matrix];
+  return [this.identifier(), isMatrix];
 };
 
 Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
-  this.has_expression_writes = tokens.some(
+  this.hasExpressionWrites = tokens.some(
     (t, i) =>
       (t.kind === 'symbol' && STEP_OPERATORS.has(t.word)) ||
       (t.kind === 'name' && EXPRESSION_WRITES.has(t.word) && tokens[i + 1]!.word === '(') ||
-      (truthy(this.component_members) &&
+      (truthy(this.componentMembers) &&
         t.kind === 'name' &&
         tokens[i + 1]!.word === '(' &&
-        truthy(this.component_call_member(t.word))) ||
+        truthy(this.componentCallMember(t.word))) ||
       (t.word === 'CALLC' && tokens[i + 1]!.word === 'JBASESubroutineExist'),
   );
-  this.has_unstructured_jumps = tokens.some(
+  this.hasUnstructuredJumps = tokens.some(
     (t, n) =>
       t.kind === 'name' &&
       (['GOTO', 'GOSUB'].includes(t.word) ||
@@ -956,11 +956,11 @@ Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
   );
   // GO is also a legal identifier. Resolve tentative assignment diagnostics
   // once we know whether any use actually emitted a jump.
-  this.possible_go = tokens.some(
+  this.possibleGo = tokens.some(
     (t, i) =>
       t.kind === 'name' && t.word === 'GO' && ['name', 'number'].includes(tokens[i + 1]!.kind),
   );
-  this.pending_assignment_error = null;
+  this.pendingAssignmentError = null;
   this.tokens = [...tokens];
   this.advance();
   while (this.word === '\n') {
@@ -968,29 +968,29 @@ Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
   }
   if (['SUBROUTINE', 'SUB', 'FUNCTION'].includes(this.word)) {
     const header = this.word;
-    this.is_function = header === 'FUNCTION';
+    this.isFunction = header === 'FUNCTION';
     this.advance();
-    this.routine = this.is_function ? this.identifier() : this.subroutine_name();
+    this.routine = this.isFunction ? this.identifier() : this.subroutineName();
     if (slice(this.routine.word, 0, 1) === '"') {
-      this.tafc_rejects(`a double-quoted ${header} name`, this.routine);
+      this.tafcRejects(`a double-quoted ${header} name`, this.routine);
     }
     if (this.word === '(') {
       this.advance();
       if ((this.word as string) === ')') {
-        this.tafc_rejects(`empty parentheses after ${header} name`);
+        this.tafcRejects(`empty parentheses after ${header} name`);
       }
       while ((this.word as string) !== ')') {
-        const [param, is_matrix] = this.parameter();
+        const [param, isMatrix] = this.parameter();
         if (this.formals.has(param.word)) {
           this.error('duplicate parameter', param);
         }
         const i = this.formals.size;
-        this.formals.set(param.word, is_matrix);
-        if (is_matrix) {
-          this.reserved_name(param.word, param);
+        this.formals.set(param.word, isMatrix);
+        if (isMatrix) {
+          this.reservedName(param.word, param);
           this.matrices.set(param.word, new Matrix(`arg${i}`, null));
         } else {
-          this.reserved_name(param.word, param);
+          this.reservedName(param.word, param);
           this.names.set(param.word, `(*frame->arg${i})`);
           this.assigned.add(param.word);
         }
@@ -1009,10 +1009,10 @@ Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
     }
   }
   let index = 0;
-  for (const [token, shape, block] of matrix_declarations(tokens)) {
+  for (const [token, shape, block] of matrixDeclarations(tokens)) {
     if (!this.formals.has(token.word)) {
       this.matrices.set(token.word, new Matrix(`declared_matrix${index}`, shape, block));
-      this.pending_matrices.set(token.word, token);
+      this.pendingMatrices.set(token.word, token);
     }
     index += 1;
   }
@@ -1039,11 +1039,11 @@ Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
       this.error('unexpected text after final END');
     }
   }
-  if (truthy(this.pending_assignment_error) && !this.has_goto) {
-    const [message, token] = this.pending_assignment_error!;
+  if (truthy(this.pendingAssignmentError) && !this.hasGoto) {
+    const [message, token] = this.pendingAssignmentError!;
     this.error(message, token);
   }
-  if (this.has_goto) {
+  if (this.hasGoto) {
     // GOTO makes the deferred-read warnings unreliable; keep the
     // component warnings, which do not depend on control flow.
     const kept = this.warnings.filter(
@@ -1054,10 +1054,10 @@ Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
     );
     this.warnings.splice(0, this.warnings.length, ...kept);
   }
-  for (const token of this.pending_matrices.values()) {
+  for (const token of this.pendingMatrices.values()) {
     this.error(`expected a declaration of '${token.word}'`, token);
   }
-  for (const [name, target] of this.return_targets) {
+  for (const [name, target] of this.returnTargets) {
     if (!this.labels.has(name)) {
       this.error(`unknown label '${name}'`, target);
     }
@@ -1069,10 +1069,10 @@ Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
   }
 };
 
-Compiler.prototype.reset_skipped_steps = function (
+Compiler.prototype.resetSkippedSteps = function (
   this: Compiler,
   target: string,
-  active_fors: readonly number[],
+  activeFors: readonly number[],
 ): string {
   // A jump can enter a loop that ran before. Discard its stale STEP.
   const entered = this.labels.get(target)!;
@@ -1080,10 +1080,10 @@ Compiler.prototype.reset_skipped_steps = function (
   for (let depth = 1; depth <= entered.length; depth++) {
     const loop = entered[depth - 1]!;
     if (
-      this.saved_steps.has(loop) &&
-      !pyEquals(sliceList(entered, 0, depth), sliceList(active_fors, 0, depth))
+      this.savedSteps.has(loop) &&
+      !pyEquals(sliceList(entered, 0, depth), sliceList(activeFors, 0, depth))
     ) {
-      out += `${this.saved_steps.get(loop)} = NULL; `;
+      out += `${this.savedSteps.get(loop)} = NULL; `;
     }
   }
   return out;
@@ -1091,33 +1091,33 @@ Compiler.prototype.reset_skipped_steps = function (
 
 Compiler.prototype.signature = function (this: Compiler): string {
   if (!truthy(this.routine)) {
-    return this.needs_arguments ? 'int main(int argc, char **argv)' : 'int main(void)';
+    return this.needsArguments ? 'int main(int argc, char **argv)' : 'int main(void)';
   }
-  return routine_signature(
-    routine_symbol(this.routine!.word),
+  return routineSignature(
+    routineSymbol(this.routine!.word),
     [...this.formals.values()],
-    this.is_function,
+    this.isFunction,
   );
 };
 
 Compiler.prototype.render = function (
   this: Compiler,
-  memory_files: Iterable<string> = [],
-  memory_dicts: Iterable<string> = [],
-  memory_locks: Iterable<readonly [string, string]> = [],
+  memoryFiles: Iterable<string> = [],
+  memoryDicts: Iterable<string> = [],
+  memoryLocks: Iterable<readonly [string, string]> = [],
 ): string {
   const u = this.unit;
-  const fields = routine_parameters([...this.formals.values()]).map((arg) => arg + ';');
-  if (this.is_function) {
+  const fields = routineParameters([...this.formals.values()]).map((arg) => arg + ';');
+  if (this.isFunction) {
     fields.push('const char *result;');
   }
-  const local_scalars: string[] = [];
+  const localScalars: string[] = [];
   for (const [name, var_] of this.names) {
-    if (!this.formals.has(name) && !this.common_scalars.has(name)) {
-      local_scalars.push(var_);
+    if (!this.formals.has(name) && !this.commonScalars.has(name)) {
+      localScalars.push(var_);
     }
   }
-  fields.push(...local_scalars.map((var_) => `jbc_variable ${var_.split('->')[1]};`));
+  fields.push(...localScalars.map((var_) => `jbc_variable ${var_.split('->')[1]};`));
   fields.push(...[...this.commons.values()].map((b) => `jbc_variable *${b.field};`));
   fields.push(
     ...[...this.matrices.values()]
@@ -1125,21 +1125,21 @@ Compiler.prototype.render = function (
       .map((m) => `struct jbc_slots *${m.field};`),
   );
   fields.push(
-    ...sorted(this.mat_parameter_storage).map((field) => `struct jbc_slots *${field};`),
+    ...sorted(this.matParameterStorage).map((field) => `struct jbc_slots *${field};`),
   );
   const lines: string[] = [
     `struct frame_${u} {`,
     ...(fields.length ? fields : ['char unused;']).map((f) => '    ' + f),
     '};',
   ];
-  if (this.clear_assignments != null) {
+  if (this.clearAssignments != null) {
     lines.push(
       `static void clear_locals_${u}(struct frame_${u} *frame)`,
       '{',
       '    (void)frame;',
     );
-    lines.push(...local_scalars.map((var_) => `    jbc_assign_value(&${var_}, "0");`));
-    for (const field of this.local_arrays.keys()) {
+    lines.push(...localScalars.map((var_) => `    jbc_assign_value(&${var_}, "0");`));
+    for (const field of this.localArrays.keys()) {
       lines.push(
         `    if (frame->${field}) jbc_matrix_fill(frame->${field}->values, ` +
           `frame->${field}->count, "0");`,
@@ -1151,16 +1151,16 @@ Compiler.prototype.render = function (
   lines.push('    (void)frame;', '    (void)entry;');
   if (
     truthy(this.loops) ||
-    this.has_goto ||
-    (truthy(this.return_targets) && truthy(this.gosub_sites))
+    this.hasGoto ||
+    (truthy(this.returnTargets) && truthy(this.gosubSites))
   ) {
     lines.push('    struct jbc_buffer *entry_mark = jbc_buffers;');
-    for (const step of [...this.saved_steps.values(), ...this.for_candidates]) {
+    for (const step of [...this.savedSteps.values(), ...this.forCandidates]) {
       lines.push(`    const char *${step} = NULL;`);
     }
     const roots = [...this.names.values()].map((var_) => '&' + var_ + '.value');
-    roots.push(...[...this.saved_steps.values()].map((step) => '&' + step));
-    roots.push(...this.for_candidates.map((name: string) => '&' + name));
+    roots.push(...[...this.savedSteps.values()].map((step) => '&' + step));
+    roots.push(...this.forCandidates.map((name: string) => '&' + name));
     roots.push('NULL');
     lines.push('    const char **live[] = {' + roots.join(', ') + '};');
   }
@@ -1174,24 +1174,24 @@ Compiler.prototype.render = function (
   }
   for (let i = 0; i < this.body.length; i++) {
     let line = this.body[i]!;
-    if (this.gosub_sites.has(i) && truthy(this.return_targets)) {
+    if (this.gosubSites.has(i) && truthy(this.returnTargets)) {
       const indent = '    ' + line.slice(0, line.length - lstrip(line).length);
       lines.push(indent + '{');
       lines.push(indent + '    int resume = ' + lstrip(line));
       lines.push(indent + '    if (resume) {');
       lines.push(indent + '        jbc_collect(entry_mark, live);');
       lines.push(indent + '        switch (resume) {');
-      const active_fors = this.gosub_sites.get(i)!;
-      for (const name of this.return_targets.keys()) {
+      const activeFors = this.gosubSites.get(i)!;
+      for (const name of this.returnTargets.keys()) {
         const n = this.targets.get(name);
-        const resets = this.reset_skipped_steps(name, active_fors);
+        const resets = this.resetSkippedSteps(name, activeFors);
         lines.push(indent + `        case ${n}: ${resets}goto label_${n};`);
       }
       lines.push(indent + '        }', indent + '    }', indent + '}');
     } else {
-      if (this.goto_sites.has(i)) {
-        const [goto_target, goto_fors] = this.goto_sites.get(i)!;
-        const resets = this.reset_skipped_steps(goto_target, goto_fors);
+      if (this.gotoSites.has(i)) {
+        const [gotoTarget, gotoFors] = this.gotoSites.get(i)!;
+        const resets = this.resetSkippedSteps(gotoTarget, gotoFors);
         if (truthy(resets)) {
           const indent = times(' ', line.length - lstrip(line).length);
           line = indent + resets + lstrip(line);
@@ -1210,10 +1210,10 @@ Compiler.prototype.render = function (
     lines.push('    jbc_emulation_prime = 0;');
   }
   for (const [name, block] of this.commons) {
-    lines.push(`    frame.${block.field} = jbc_storage(${block.shapes.length}, ${c_string(name)});`);
+    lines.push(`    frame.${block.field} = jbc_storage(${block.shapes.length}, ${cString(name)});`);
     lines.push(...block.initializers.map((init: string) => '    ' + init));
   }
-  for (const [field, static_] of this.local_arrays) {
+  for (const [field, static_] of this.localArrays) {
     if (static_ != null) {
       const [bounds, location] = static_;
       lines.push(
@@ -1225,25 +1225,25 @@ Compiler.prototype.render = function (
   if (!truthy(this.routine)) {
     // The default select list an EXECUTE caller passed.
     lines.push('    jbc_init_lists();');
-    if (this.uses_startup_clock) {
+    if (this.usesStartupClock) {
       lines.push('    jbc_init_startup_clock();');
     }
-    if (this.uses_session) {
+    if (this.usesSession) {
       lines.push('    jbc_init_session();');
     }
-    if (this.needs_arguments) {
+    if (this.needsArguments) {
       lines.push('    jbc_init_arguments(argc, argv);');
     }
     for (const [section, names] of [
-      ['', memory_files],
-      ['DICT', memory_dicts],
+      ['', memoryFiles],
+      ['DICT', memoryDicts],
     ] as const) {
       for (const name of names) {
-        lines.push(`    jbc_create_memory_file(${c_string(section)}, ${c_string(name)});`);
+        lines.push(`    jbc_create_memory_file(${cString(section)}, ${cString(name)});`);
       }
     }
-    for (const [name, key] of memory_locks) {
-      lines.push(`    jbc_seed_memory_lock(${c_string(name)}, ${c_string(key)});`);
+    for (const [name, key] of memoryLocks) {
+      lines.push(`    jbc_seed_memory_lock(${cString(name)}, ${cString(key)});`);
     }
   }
   // Each unit runs at its own precision: the first PRECISION in it, or
@@ -1251,31 +1251,31 @@ Compiler.prototype.render = function (
   if (truthy(this.routine)) {
     lines.push('    int saved_precision = jbc_precision;');
   }
-  const precision = this.default_precision == null ? DEFAULT_PRECISION : this.default_precision;
+  const precision = this.defaultPrecision == null ? DEFAULT_PRECISION : this.defaultPrecision;
   lines.push(`    jbc_precision = ${precision};`);
-  const seq_scope =
+  const seqScope =
     truthy(this.routine) &&
-    (this.uses_sequential || truthy(this.calls) || this.has_indirect_call);
-  if (seq_scope) {
+    (this.usesSequential || truthy(this.calls) || this.hasIndirectCall);
+  if (seqScope) {
     lines.push('#ifdef JBC_SEQUENTIAL', '    ++jbc_seq_depth;', '#endif');
   }
   lines.push(`    body_${u}(&frame, 0);`);
-  if (this.opens_local_files) {
+  if (this.opensLocalFiles) {
     lines.push('    jbc_close_local_files(&frame);');
   }
   if (truthy(this.routine)) {
     lines.push('    jbc_precision = saved_precision;');
   }
-  if (this.is_function) {
+  if (this.isFunction) {
     lines.push('    *result = frame.result ? frame.result : "";');
   }
-  for (const field of this.local_arrays.keys()) {
+  for (const field of this.localArrays.keys()) {
     lines.push(`    if (frame.${field}) jbc_release(frame.${field}->values);`);
   }
-  for (const field of sorted(this.mat_parameter_storage)) {
+  for (const field of sorted(this.matParameterStorage)) {
     lines.push(`    if (frame.${field}) jbc_release(frame.${field}->values);`);
   }
-  if (seq_scope) {
+  if (seqScope) {
     const roots: string[] = [];
     let i = 0;
     for (const matrix of this.formals.values()) {
@@ -1284,7 +1284,7 @@ Compiler.prototype.render = function (
       }
       i += 1;
     }
-    if (this.is_function) {
+    if (this.isFunction) {
       roots.push('result');
     }
     roots.push('NULL');

@@ -37,7 +37,7 @@ function codePointIndex(s: string, i: number): number {
 // class Token(NamedTuple) (compiler.py:939-944) is in src/core.ts.
 
 // compiler.py:947
-export function* angle_tokens(words: Token[]): Generator<Token> {
+export function* angleTokens(words: Token[]): Generator<Token> {
   // jpp pairs angle brackets within an expression, excluding logical and
   // statement boundaries. Parenthesized expressions have their own pairs.
   const scopes: [number, boolean][][] = [[]];
@@ -108,7 +108,7 @@ export function* angle_tokens(words: Token[]): Generator<Token> {
 }
 
 // compiler.py:1011
-export function is_label(name: Token, colon: Token): boolean {
+export function isLabel(name: Token, colon: Token): boolean {
   return (
     name.kind === 'line_label' ||
     ((name.kind === 'name' || name.kind === 'number') &&
@@ -120,7 +120,7 @@ export function is_label(name: Token, colon: Token): boolean {
 }
 
 // compiler.py:1021
-export function routine_name_at(
+export function routineNameAt(
   line: string,
   offset: number,
   n: number,
@@ -140,11 +140,11 @@ export function routine_name_at(
   if (call && "\"'\\".includes(name[0]!)) {
     const quoted = QUOTED_ROUTINE_NAME.match(line, offset);
     if (!quoted) {
-      directive_error(token, 'unterminated quoted routine name');
+      directiveError(token, 'unterminated quoted routine name');
     }
     name = quoted.group(1)!.slice(1, -1);
     if (!name) {
-      directive_error(token, 'expected a subroutine name');
+      directiveError(token, 'expected a subroutine name');
     }
     return [token.replace({ word: name }), quoted.end()];
   }
@@ -160,20 +160,20 @@ export function routine_name_at(
 }
 
 // compiler.py:1047
-export function lex_line(
+export function lexLine(
   line: string,
   n: number,
   path: PyPath,
   words: Token[],
   parentheses: number,
-  { source_line = false }: { source_line?: boolean } = {},
+  { sourceLine = false }: { sourceLine?: boolean } = {},
 ): [number, boolean] {
   if (strip(line) === '//') {
     return [parentheses, false];
   }
   let continued = false;
-  const first_on_line = words.length;
-  let statement_start = 0;
+  const firstOnLine = words.length;
+  let statementStart = 0;
   let offset = 0;
   const nul = line.indexOf('\0');
   while (offset < line.length) {
@@ -192,9 +192,9 @@ export function lex_line(
       break;
     }
     if (
-      ((words.length === first_on_line || words.length === statement_start) &&
+      ((words.length === firstOnLine || words.length === statementStart) &&
         (word.startsWith('*') || word === '!')) ||
-      (word === 'REM' && words.length === statement_start)
+      (word === 'REM' && words.length === statementStart)
     ) {
       // A comma continues the expression onto this physical line.
       // jpp's leading REM comment rule requires whitespace or end of line.
@@ -232,7 +232,7 @@ export function lex_line(
     if (
       word === '.' &&
       words.length > 0 &&
-      words.length === statement_start &&
+      words.length === statementStart &&
       DOTS_LINE.fullmatch(line, match.start())
     ) {
       // Dots in place of a statement are skipped, not a continuation:
@@ -240,7 +240,7 @@ export function lex_line(
       break;
     }
     if (
-      source_line &&
+      sourceLine &&
       (word === '\\' || word === '.') &&
       SOURCE_CONTINUATION.fullmatch(line, match.start())
     ) {
@@ -250,7 +250,7 @@ export function lex_line(
     if (
       words.length === 0 &&
       (word === '.' ||
-        (source_line &&
+        (sourceLine &&
           kind === 'number' &&
           isdigit(word) &&
           ['', ' ', '\t', ':', ';', '*', '!'].includes(line.slice(offset, offset + 1))))
@@ -282,7 +282,7 @@ export function lex_line(
     let name: PyMatch | Token | null;
     if (
       (word === 'PROGRAM' &&
-        (words.length === statement_start ||
+        (words.length === statementStart ||
           ['THEN', 'ELSE'].includes(words[words.length - 1]!.word))) ||
       (word === 'TESTCASE' && words.length === 0)
     ) {
@@ -300,24 +300,24 @@ export function lex_line(
       kind = 'argument_separator';
     }
     const call = word === 'CALL';
-    const is_routine_header =
-      (word === 'SUB' || word === 'SUBROUTINE') && words.length === first_on_line;
+    const isRoutineHeader =
+      (word === 'SUB' || word === 'SUBROUTINE') && words.length === firstOnLine;
     name = null;
-    if (!parentheses && (call || is_routine_header)) {
-      const starts_statement =
-        words.length === first_on_line ||
-        words.length === statement_start ||
+    if (!parentheses && (call || isRoutineHeader)) {
+      const startsStatement =
+        words.length === firstOnLine ||
+        words.length === statementStart ||
         ['THEN', 'ELSE', 'ERROR', 'LOCKED', 'DO', 'LOOP'].includes(
           words[words.length - 1]!.word,
         ) ||
-        words[statement_start]!.word === 'CASE';
-      if (starts_statement && !line.startsWith(':', offset)) {
-        [name, offset] = routine_name_at(line, offset, n, path, call);
+        words[statementStart]!.word === 'CASE';
+      if (startsStatement && !line.startsWith(':', offset)) {
+        [name, offset] = routineNameAt(line, offset, n, path, call);
       }
     }
     if (0 <= nul && nul < offset) {
       // Python's offset is a code point position.
-      source_nul_error(path, n, codePointIndex(line, nul));
+      sourceNulError(path, n, codePointIndex(line, nul));
     }
     words.push(new Token(word, kind, n, codePointIndex(line, match.start()) + 1, path));
     if (name) {
@@ -326,10 +326,10 @@ export function lex_line(
     if (
       kind === 'line_label' ||
       (word === ';' && !parentheses) ||
-      (words.length === statement_start + 2 &&
-        is_label(words[statement_start]!, words[words.length - 1]!))
+      (words.length === statementStart + 2 &&
+        isLabel(words[statementStart]!, words[words.length - 1]!))
     ) {
-      statement_start = words.length;
+      statementStart = words.length;
     }
   }
   while (
@@ -402,7 +402,7 @@ export class ConditionalDirective {
   constructor(
     readonly opening: Token,
     readonly active: boolean,
-    readonly has_else: boolean = false,
+    readonly hasElse: boolean = false,
   ) {}
 
   /** Tuple equality, as Python compares NamedTuples. */
@@ -411,18 +411,18 @@ export class ConditionalDirective {
       other instanceof ConditionalDirective &&
       other.opening.equals(this.opening) &&
       other.active === this.active &&
-      other.has_else === this.has_else
+      other.hasElse === this.hasElse
     );
   }
 
   /** A Map or Set key with the same equality as equals(). */
   key(): string {
-    return [this.opening.key(), this.active, this.has_else].join('\0');
+    return [this.opening.key(), this.active, this.hasElse].join('\0');
   }
 }
 
 // compiler.py:1228
-export function branch_continuations(lines: Iterable<string>): Set<number> {
+export function branchContinuations(lines: Iterable<string>): Set<number> {
   // jpp joins the preceding line to a branch keyword, skipping comment lines.
   const joined = new Set<number>();
   let previous = 0;
@@ -444,17 +444,17 @@ export function branch_continuations(lines: Iterable<string>): Set<number> {
 }
 
 // compiler.py:1242
-export function directive_error(token: Token, message: string): never {
+export function directiveError(token: Token, message: string): never {
   throw new Diagnostic(`${token.path}:${token.line}:${token.column}: ${message}`);
 }
 
 // compiler.py:1246
-export function source_nul_error(path: PyPath, line: number, offset: number): never {
+export function sourceNulError(path: PyPath, line: number, offset: number): never {
   throw new Diagnostic(`${path}:${line}:${offset + 1}: NUL bytes in source are unsupported`);
 }
 
 // compiler.py:1252
-export function* split_statements(
+export function* splitStatements(
   tokens: readonly Token[],
 ): Generator<[Token | null, Token[]]> {
   let start = 0;
@@ -471,7 +471,7 @@ export function* split_statements(
 }
 
 // compiler.py:1263
-export function is_equate(statement: readonly Token[]): boolean {
+export function isEquate(statement: readonly Token[]): boolean {
   if (statement.length === 0 || !['EQU', 'EQUATE'].includes(statement[0]!.word)) {
     return false;
   }

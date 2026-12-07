@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 
 import { setHost } from '../src/core.ts';
-import { compile_program, type CompileUnitOptions } from '../src/linker.ts';
+import { compileProgram, type CompileUnitOptions } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { PyPath } from '../src/path.ts';
 import { splitlines } from '../tools/corpus_py.ts';
@@ -953,26 +953,28 @@ async function utf_build(
     unit_options?: { stub_c_functions?: boolean; component_members?: Record<string, unknown[]> };
   } = {},
 ): Promise<Run> {
-  const unit_options = options.unit_options
+  const unit_options: CompileUnitOptions | undefined = options.unit_options
     ? {
-        ...options.unit_options,
+        ...(options.unit_options.stub_c_functions !== undefined
+          ? { stubCFunctions: options.unit_options.stub_c_functions }
+          : {}),
         ...(options.unit_options.component_members
-          ? { component_members: new Map(Object.entries(options.unit_options.component_members)) }
+          ? { componentMembers: new Map(Object.entries(options.unit_options.component_members)) }
           : {}),
       }
     : undefined;
-  const [source] = compile_program(
+  const [source] = compileProgram(
     sources.map((s) => new PyPath(path.join(TESTCASES, s))),
     [],
     [],
     [],
     [],
     {
-      stub_missing: options.stub_missing,
-      utf_aliases: as_map(options.utf_aliases),
-      utf_routines: as_map(options.utf_routines),
-      utf_tables: as_map(options.utf_tables),
-      unit_options: unit_options as CompileUnitOptions | undefined,
+      stubMissing: options.stub_missing,
+      utfAliases: as_map(options.utf_aliases),
+      utfRoutines: as_map(options.utf_routines),
+      utfTables: as_map(options.utf_tables),
+      unitOptions: unit_options,
     },
   );
   writeFileSync(c.c, source);

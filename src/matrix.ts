@@ -3,7 +3,7 @@
 
 import { Token } from './core.ts';
 import { isdigit, pyEquals, pyInt, tupleKey } from './py.ts';
-import { is_label } from './lexer.ts';
+import { isLabel } from './lexer.ts';
 
 /** A matrix shape: a bound per dimension, null where it is not a literal. */
 export type Shape = readonly (number | null)[];
@@ -12,16 +12,16 @@ export class CommonBlock {
   field: string;
   token: Token;
   shapes: (Shape | null)[];
-  matrix_slots: Map<string, number>;
-  scalar_slots: Map<string, number>;
+  matrixSlots: Map<string, number>;
+  scalarSlots: Map<string, number>;
   initializers: string[];
 
   constructor(field: string, token: Token) {
     this.field = field;
     this.token = token;
     this.shapes = [];
-    this.matrix_slots = new Map();
-    this.scalar_slots = new Map();
+    this.matrixSlots = new Map();
+    this.scalarSlots = new Map();
     this.initializers = [];
   }
 }
@@ -31,7 +31,7 @@ export class Matrix {
   constructor(
     readonly field: string,
     readonly shape: Shape | null, // A caller supplies the shape of a MAT parameter.
-    readonly common_block: string | null = null,
+    readonly commonBlock: string | null = null,
   ) {}
 
   get base(): string {
@@ -69,11 +69,11 @@ export class Matrix {
   }
 
   /** matrix._replace(**fields) */
-  replace(fields: { field?: string; shape?: Shape | null; common_block?: string | null }): Matrix {
+  replace(fields: { field?: string; shape?: Shape | null; commonBlock?: string | null }): Matrix {
     return new Matrix(
       'field' in fields ? fields.field! : this.field,
       'shape' in fields ? fields.shape! : this.shape,
-      'common_block' in fields ? fields.common_block! : this.common_block,
+      'commonBlock' in fields ? fields.commonBlock! : this.commonBlock,
     );
   }
 
@@ -83,24 +83,24 @@ export class Matrix {
       other instanceof Matrix &&
       other.field === this.field &&
       pyEquals(other.shape, this.shape) &&
-      other.common_block === this.common_block
+      other.commonBlock === this.commonBlock
     );
   }
 
   /** A Map or Set key with the same equality as equals(). */
   key(): string {
-    return tupleKey(this.field, this.shape, this.common_block);
+    return tupleKey(this.field, this.shape, this.commonBlock);
   }
 
   /** Destructuring: const [field, shape, common_block] = matrix. */
   *[Symbol.iterator](): Generator<string | Shape | null> {
     yield this.field;
     yield this.shape;
-    yield this.common_block;
+    yield this.commonBlock;
   }
 }
 
-export function compatible_dimensions(a: Shape, b: Shape): boolean {
+export function compatibleDimensions(a: Shape, b: Shape): boolean {
   if (a.length !== b.length) return false;
   for (let k = 0; k < Math.min(a.length, b.length); k++) {
     const x = a[k]!;
@@ -110,7 +110,7 @@ export function compatible_dimensions(a: Shape, b: Shape): boolean {
   return true;
 }
 
-export function constant_dimension(tokens: readonly Token[], start: number, end: number): number | null {
+export function constantDimension(tokens: readonly Token[], start: number, end: number): number | null {
   const token = tokens[start]!;
   if (
     end === start + 1 &&
@@ -125,7 +125,7 @@ export function constant_dimension(tokens: readonly Token[], start: number, end:
 }
 
 /** Read the rank and literal bounds without evaluating any expressions. */
-export function dimension_shape(tokens: readonly Token[], opening: number): [Shape, number] {
+export function dimensionShape(tokens: readonly Token[], opening: number): [Shape, number] {
   const stack = [')'];
   const shape: (number | null)[] = [];
   let start = opening + 1;
@@ -141,23 +141,23 @@ export function dimension_shape(tokens: readonly Token[], opening: number): [Sha
     ) {
       stack.pop();
       if (stack.length === 0) {
-        shape.push(constant_dimension(tokens, start, i));
+        shape.push(constantDimension(tokens, start, i));
         return [shape, i + 1];
       }
     } else if (token.word === ',' && stack.length === 1) {
-      shape.push(constant_dimension(tokens, start, i));
+      shape.push(constantDimension(tokens, start, i));
       start = i + 1;
     }
   }
   return [[], tokens.length - 1];
 }
 
-export function is_common_block_name(token: Token): boolean {
+export function isCommonBlockName(token: Token): boolean {
   return token.kind === 'name' || (token.kind === 'number' && isdigit(token.word));
 }
 
 /** Index the dimensions of each member before generating code. */
-export function matrix_declarations(
+export function matrixDeclarations(
   tokens: readonly Token[],
 ): Generator<[Token, Shape, string | null]> {
   const members = new Map<string, [Token, Shape, string | null]>();
@@ -174,18 +174,18 @@ export function matrix_declarations(
       i &&
       tokens[i - 1]!.kind !== 'line_label' &&
       !['\n', ';', 'THEN', 'ELSE', 'ERROR', 'LOCKED'].includes(tokens[i - 1]!.word) &&
-      !(i > 1 && tokens[i - 1]!.word === ':' && is_label(tokens[i - 2]!, tokens[i - 1]!))
+      !(i > 1 && tokens[i - 1]!.word === ':' && isLabel(tokens[i - 2]!, tokens[i - 1]!))
     ) {
       continue;
     }
     i += 1;
-    let block_name: string | null = null;
+    let blockName: string | null = null;
     if (opening.word === 'COM' || opening.word === 'COMMON') {
-      block_name = '';
+      blockName = '';
       if (tokens[i]!.word === '/') {
         i += 1;
-        if (is_common_block_name(tokens[i]!)) {
-          block_name = tokens[i]!.word;
+        if (isCommonBlockName(tokens[i]!)) {
+          blockName = tokens[i]!.word;
           i += 1;
         }
         if (tokens[i]!.word !== '/') {
@@ -199,19 +199,19 @@ export function matrix_declarations(
       i += 1;
       let shape: Shape = [];
       if (tokens[i]!.word === '(') {
-        [shape, i] = dimension_shape(tokens, i);
-      } else if (block_name === null) {
+        [shape, i] = dimensionShape(tokens, i);
+      } else if (blockName === null) {
         break;
       }
       const previous = members.get(member.word);
       if (
         previous === undefined ||
         (shape.length > 0 &&
-          block_name !== null &&
+          blockName !== null &&
           previous[1].length === 0 &&
-          previous[2] === block_name)
+          previous[2] === blockName)
       ) {
-        members.set(member.word, [member, shape, block_name]);
+        members.set(member.word, [member, shape, blockName]);
       }
       if (tokens[i]!.word !== ',') {
         break;

@@ -24,7 +24,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { setHost, type Token } from '../src/core.ts';
-import { lex_line } from '../src/lexer.ts';
+import { lexLine } from '../src/lexer.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { PyPath } from '../src/path.ts';
 import { isdigit, strip, upper } from '../src/py.ts';
@@ -124,7 +124,7 @@ function* lines_tokens(file: string): Generator<Token[]> {
     n += 1;
     const words: Token[] = [];
     try {
-      [parentheses] = lex_line(line, n, source, words, parentheses);
+      [parentheses] = lexLine(line, n, source, words, parentheses);
     } catch {
       parentheses = 0;
       continue;

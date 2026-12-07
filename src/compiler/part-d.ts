@@ -31,8 +31,8 @@ import {
   TAFC_FILE_VARIABLE_STATEMENTS,
 } from '../tables.ts';
 import { ForAssignments } from '../matrix.ts';
-import { type CallKinds, compatible_call_kinds, direct_arguments } from '../render.ts';
-import { c_string } from '../text.ts';
+import { type CallKinds, compatibleCallKinds, directArguments } from '../render.ts';
+import { cString } from '../text.ts';
 
 // Local set helpers (Python set operations); py.ts has none.
 
@@ -74,56 +74,56 @@ type ComponentMember = any;
 
 declare module './core.ts' {
   interface Compiler {
-    record_read_destination(): [string | null, string];
-    readv_statement(): void;
-    matrix_file_statement(): void;
-    file_key(opening?: Token | null): [Expr, Expr];
-    field_file_key(): [Expr, Expr, Expr];
-    read_record_statement(): void;
-    record_read_arms(opening: Token, status: string, setting?: Expr): void;
-    select_list(keyword: string, options?: { quoted_number?: boolean }): string;
-    list_operand(assigning?: boolean, maximum?: number, options?: { quoted_number?: boolean }): string;
-    clearselect_statement(): void;
-    saved_list_statement(): void;
-    select_statement(): void;
-    readnext_call(): string;
-    close_statement(): void;
-    status_statement(): void;
-    open_statement(): void;
-    write_statement(): void;
-    case_statement(): void;
-    report_statement(): void;
-    printer_statement(): void;
-    print_statement(): void;
-    begin_loop(): void;
-    end_loop_body(): void;
-    continue_statement(): void;
-    exit_statement(): void;
-    clear_statement(): void;
-    termination_statement(stops: ReadonlySet<string> | readonly string[]): void;
-    end_loop(): Set<string> | null;
+    recordReadDestination(): [string | null, string];
+    readvStatement(): void;
+    matrixFileStatement(): void;
+    fileKey(opening?: Token | null): [Expr, Expr];
+    fieldFileKey(): [Expr, Expr, Expr];
+    readRecordStatement(): void;
+    recordReadArms(opening: Token, status: string, setting?: Expr): void;
+    selectList(keyword: string, options?: { quotedNumber?: boolean }): string;
+    listOperand(assigning?: boolean, maximum?: number, options?: { quotedNumber?: boolean }): string;
+    clearselectStatement(): void;
+    savedListStatement(): void;
+    selectStatement(): void;
+    readnextCall(): string;
+    closeStatement(): void;
+    statusStatement(): void;
+    openStatement(): void;
+    writeStatement(): void;
+    caseStatement(): void;
+    reportStatement(): void;
+    printerStatement(): void;
+    printStatement(): void;
+    beginLoop(): void;
+    endLoopBody(): void;
+    continueStatement(): void;
+    exitStatement(): void;
+    clearStatement(): void;
+    terminationStatement(stops: ReadonlySet<string> | readonly string[]): void;
+    endLoop(): Set<string> | null;
     guard(): Set<string>;
-    for_statement(): void;
-    guarded_body(opening: Token, terminator: string): Set<string> | null;
-    loop_statement(): void;
+    forStatement(): void;
+    guardedBody(opening: Token, terminator: string): Set<string> | null;
+    loopStatement(): void;
     identifier(): Token;
-    value_argument(expression: Expr): string;
-    scalar_argument(): [string, string | null];
-    ioctl_expression(): string;
-    subroutine_exists_call(): string;
-    function_call(): string | null;
-    emit_direct_call(target: Token, args: string[], kinds: CallKinds, options?: { is_function?: boolean }): string | null;
-    component_call_member(word: string): ComponentMember | null;
-    component_constant(word: string): ComponentMember | null;
-    check_component_access(target: Token, access: string, owner: string | null): void;
-    is_utf_call(word: string): boolean;
-    utf_call(options?: { statement?: boolean }): string;
-    utf_arguments(): string[];
-    component_call(target: Token, options?: { expression?: boolean }): string | null;
+    valueArgument(expression: Expr): string;
+    scalarArgument(): [string, string | null];
+    ioctlExpression(): string;
+    subroutineExistsCall(): string;
+    functionCall(): string | null;
+    emitDirectCall(target: Token, args: string[], kinds: CallKinds, options?: { isFunction?: boolean }): string | null;
+    componentCallMember(word: string): ComponentMember | null;
+    componentConstant(word: string): ComponentMember | null;
+    checkComponentAccess(target: Token, access: string, owner: string | null): void;
+    isUtfCall(word: string): boolean;
+    utfCall(options?: { statement?: boolean }): string;
+    utfArguments(): string[];
+    componentCall(target: Token, options?: { expression?: boolean }): string | null;
   }
 }
 
-Compiler.prototype.record_read_destination = function (this: Compiler): [string | null, string] {
+Compiler.prototype.recordReadDestination = function (this: Compiler): [string | null, string] {
   if (this.word === '@') {
     this.advance();
     if (!RECORD_VARIABLES.has(this.word)) {
@@ -134,16 +134,16 @@ Compiler.prototype.record_read_destination = function (this: Compiler): [string 
     return [null, slot];
   }
   const target = this.identifier();
-  return [target.word, this.variable_slot(target)];
+  return [target.word, this.variableSlot(target)];
 };
 
-Compiler.prototype.readv_statement = function (this: Compiler): void {
+Compiler.prototype.readvStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
-  const [target, out] = this.record_read_destination();
+  const [target, out] = this.recordReadDestination();
   this.expect('FROM');
-  const [handle, key, field] = this.field_file_key();
-  const setting = this.file_setting();
+  const [handle, key, field] = this.fieldFileKey();
+  const setting = this.fileSetting();
   const status = `readv_status_${this.temporaries}`;
   this.temporaries += 1;
   const update = new Map<string, number>([
@@ -157,14 +157,14 @@ Compiler.prototype.readv_statement = function (this: Compiler): void {
   if (target !== null) {
     this.assigned.add(target);
   }
-  this.record_read_arms(opening, status);
+  this.recordReadArms(opening, status);
 };
 
-Compiler.prototype.matrix_file_statement = function (this: Compiler): void {
+Compiler.prototype.matrixFileStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
-  const target = this.matrix_name();
-  const matrix = this.checked_matrix(target);
+  const target = this.matrixName();
+  const matrix = this.checkedMatrix(target);
   const writing = opening.word === 'MATWRITE' || opening.word === 'MATWRITEU';
   if (writing) {
     if (this.word !== 'TO' && this.word !== 'ON') {
@@ -174,19 +174,19 @@ Compiler.prototype.matrix_file_statement = function (this: Compiler): void {
   } else {
     this.expect('FROM');
   }
-  const [handle, key] = this.file_key(opening);
-  const setting = this.file_setting();
+  const [handle, key] = this.fileKey(opening);
+  const setting = this.fileSetting();
   const args = `${handle}, ${key}, ${matrix.base}, ${matrix.rank}, ${matrix.limits}`;
   if (!writing) {
     const status = `matread_status_${this.temporaries}`;
     this.temporaries += 1;
     const update = opening.word === 'MATREADU' ? 1 : 0;
     this.emit(`int ${status} = jbc_matread(${args}, ${matrix.count}, ${setting}, ${update});`);
-    this.record_read_arms(opening, status);
+    this.recordReadArms(opening, status);
     return;
   }
-  const keep_lock = opening.word === 'MATWRITEU' ? 1 : 0;
-  const call = `jbc_matwrite(${args}, ${setting}, ${keep_lock}, ${c_string(target.word)}, ${this.location(opening)})`;
+  const keepLock = opening.word === 'MATWRITEU' ? 1 : 0;
+  const call = `jbc_matwrite(${args}, ${setting}, ${keepLock}, ${cString(target.word)}, ${this.location(opening)})`;
   if (this.word === 'ON') {
     this.advance();
     this.expect('ERROR');
@@ -199,13 +199,13 @@ Compiler.prototype.matrix_file_statement = function (this: Compiler): void {
     intersectionUpdate(this.assigned, before);
     this.emit('}');
   } else if (String(setting) === 'NULL') {
-    this.emit(`if (${call}) ${this.file_failed(opening)}`);
+    this.emit(`if (${call}) ${this.fileFailed(opening)}`);
   } else {
     this.emit(`${call};`);
   }
 };
 
-Compiler.prototype.file_key = function (this: Compiler, opening: Token | null = null): [Expr, Expr] {
+Compiler.prototype.fileKey = function (this: Compiler, opening: Token | null = null): [Expr, Expr] {
   const start = this.current;
   const key = this.expression();
   if (this.word === ',') {
@@ -218,40 +218,40 @@ Compiler.prototype.file_key = function (this: Compiler, opening: Token | null = 
         (pyEquals(this.previous, start) || (this.matrices.has(start.word) && this.previous!.word === ')'))
       )
     ) {
-      this.tafc_rejects(`a file after ${opening.word} that is not a variable`, start);
+      this.tafcRejects(`a file after ${opening.word} that is not a variable`, start);
     }
-    this.handle_name(start);
+    this.handleName(start);
     this.advance();
     return [key, this.expression()];
   }
-  this.handle_name();
+  this.handleName();
   return ['jbc_default_file.value', key];
 };
 
-Compiler.prototype.field_file_key = function (this: Compiler): [Expr, Expr, Expr] {
+Compiler.prototype.fieldFileKey = function (this: Compiler): [Expr, Expr, Expr] {
   const start = this.current;
   let key: Expr = this.expression();
   const previous = this.previous;
   this.expect(',');
   let field: Expr = this.expression();
   let handle: Expr = 'jbc_default_file.value';
-  this.handle_name();
+  this.handleName();
   if (this.word === ',') {
     this.advance();
-    this.file_handle_name =
-      pyEquals(previous, start) && start.kind === 'name' ? c_string(start.word) : c_string('(UNKNOWN)');
+    this.fileHandleName =
+      pyEquals(previous, start) && start.kind === 'name' ? cString(start.word) : cString('(UNKNOWN)');
     [handle, key, field] = [key, field, this.expression()];
   }
   return [handle, key, field];
 };
 
-Compiler.prototype.read_record_statement = function (this: Compiler): void {
+Compiler.prototype.readRecordStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
-  const [target, out] = this.record_read_destination();
+  const [target, out] = this.recordReadDestination();
   this.expect('FROM');
-  const [handle, key] = this.file_key(opening);
-  const setting = this.file_setting();
+  const [handle, key] = this.fileKey(opening);
+  const setting = this.fileSetting();
   // READL takes a shared lock; within one process it holds the record
   // as READU does (TAFC PB201214, tests/tafc/shared-locks.b).
   const update = opening.word === 'READU' || opening.word === 'READXMLU' || opening.word === 'READL';
@@ -262,7 +262,7 @@ Compiler.prototype.read_record_statement = function (this: Compiler): void {
   this.temporaries += 1;
   if (opening.word === 'READXML' || opening.word === 'READXMLU') {
     // The transform uses the file's DICT @READXML style sheet.
-    const reason = c_string(`${opening.word} requires an XML backend`);
+    const reason = cString(`${opening.word} requires an XML backend`);
     this.emit(
       `int ${status} = jbc_readxml(${handle}, ${key}, &${out}, ${setting}, ` +
         `${reason}, ${this.location(opening)});`,
@@ -270,7 +270,7 @@ Compiler.prototype.read_record_statement = function (this: Compiler): void {
     if (target !== null) {
       this.assigned.add(target);
     }
-    this.record_read_arms(opening, status);
+    this.recordReadArms(opening, status);
     return;
   }
   const fn = opening.word === 'READL' ? 'jbc_readl' : update ? 'jbc_readu' : 'jbc_read_record';
@@ -278,10 +278,10 @@ Compiler.prototype.read_record_statement = function (this: Compiler): void {
   if (target !== null) {
     this.assigned.add(target);
   }
-  this.record_read_arms(opening, status);
+  this.recordReadArms(opening, status);
 };
 
-Compiler.prototype.record_read_arms = function (
+Compiler.prototype.recordReadArms = function (
   this: Compiler,
   opening: Token,
   status: string,
@@ -301,12 +301,12 @@ Compiler.prototype.record_read_arms = function (
   } else if (opening.word === 'OSREAD') {
     this.emit(`if (${status} > 128) jbc_numeric_error(${this.location(opening)}, "OSREAD failed");`);
   } else if (RECORD_READS.has(opening.word) || SEQUENTIAL_CHECKED.has(opening.word)) {
-    const args = this.file_failure_arguments(opening);
+    const args = this.fileFailureArguments(opening);
     this.emit(`if (${status} > 128) jbc_check_file(${args});`);
   }
-  const sequential_open = ['OPENSEQ', 'OPENDEV', 'OSOPEN', 'DELETESEQ'].includes(opening.word);
+  const sequentialOpen = ['OPENSEQ', 'OPENDEV', 'OSOPEN', 'DELETESEQ'].includes(opening.word);
   if (
-    sequential_open ||
+    sequentialOpen ||
     ['READU', 'READL', 'READXMLU', 'READVU', 'READVL', 'MATREADU', 'RECORDLOCKU'].includes(opening.word)
   ) {
     if (this.word === 'LOCKED') {
@@ -317,7 +317,7 @@ Compiler.prototype.record_read_arms = function (
       this.assigned = new Set<string>(before);
       this.emit('} else {');
       this.depth += 1;
-    } else if (!sequential_open) {
+    } else if (!sequentialOpen) {
       // Without LOCKED the statement waits for another process.
       // The call was emitted before the arms were seen, so the
       // flag goes around it now, on its line: the jump sites
@@ -335,9 +335,9 @@ Compiler.prototype.record_read_arms = function (
       );
     }
   }
-  if (opening.word === 'RECORDLOCKU' && !this.tafc_arm('RECORDLOCKU')) {
+  if (opening.word === 'RECORDLOCKU' && !this.tafcArm('RECORDLOCKU')) {
     if (String(setting) === 'NULL') {
-      this.emit(`if (${status}) ${this.file_failed(opening)}`);
+      this.emit(`if (${status}) ${this.fileFailed(opening)}`);
     }
   } else if (
     ['WEOFSEQ', 'FLUSH', 'NOBUF'].includes(opening.word) &&
@@ -345,10 +345,10 @@ Compiler.prototype.record_read_arms = function (
     this.word !== 'ELSE'
   ) {
     if (String(setting) === 'NULL') {
-      this.emit(`if (${status}) ${this.file_failed(opening)}`);
+      this.emit(`if (${status}) ${this.fileFailed(opening)}`);
     }
   } else {
-    this.conditional_arms(opening, `!${status}`);
+    this.conditionalArms(opening, `!${status}`);
   }
   for (const branch of [...branches].reverse()) {
     this.depth -= 1;
@@ -357,25 +357,25 @@ Compiler.prototype.record_read_arms = function (
   }
 };
 
-Compiler.prototype.select_list = function (
+Compiler.prototype.selectList = function (
   this: Compiler,
   keyword: string,
-  { quoted_number = false }: { quoted_number?: boolean } = {},
+  { quotedNumber = false }: { quotedNumber?: boolean } = {},
 ): string {
   if (this.word !== keyword) {
     return '&jbc_select_lists[0]';
   }
   this.advance();
-  return this.list_operand(keyword === 'TO', undefined, { quoted_number: quoted_number });
+  return this.listOperand(keyword === 'TO', undefined, { quotedNumber: quotedNumber });
 };
 
-Compiler.prototype.list_operand = function (
+Compiler.prototype.listOperand = function (
   this: Compiler,
   assigning = false,
   maximum = 10,
-  { quoted_number = false }: { quoted_number?: boolean } = {},
+  { quotedNumber = false }: { quotedNumber?: boolean } = {},
 ): string {
-  const quoted = quoted_number && this.current.kind === 'string';
+  const quoted = quotedNumber && this.current.kind === 'string';
   if (this.current.kind === 'number' || quoted) {
     const text = quoted ? slice(this.word, 1, -1) : this.word;
     const stripped = lstrip(text, '0');
@@ -397,14 +397,14 @@ Compiler.prototype.list_operand = function (
     return `&jbc_select_lists[${number}]`;
   }
   const target = this.identifier();
-  const slot = this.variable_slot(target);
+  const slot = this.variableSlot(target);
   if (assigning) {
     this.assigned.add(target.word);
   }
   return '&' + slot;
 };
 
-Compiler.prototype.clearselect_statement = function (this: Compiler): void {
+Compiler.prototype.clearselectStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
   let slot = '&jbc_select_lists[0]';
@@ -416,25 +416,25 @@ Compiler.prototype.clearselect_statement = function (this: Compiler): void {
     return;
   }
   if (truthy(this.word) && !OUTPUT_END.has(this.word)) {
-    slot = this.list_operand(false, 11);
+    slot = this.listOperand(false, 11);
   }
   this.emit(`jbc_clearselect(${slot}, ${this.location(opening)});`);
 };
 
-Compiler.prototype.saved_list_statement = function (this: Compiler): void {
+Compiler.prototype.savedListStatement = function (this: Compiler): void {
   const opening = this.current;
-  this.host_only(opening);
+  this.hostOnly(opening);
   this.advance();
-  this.uses_saved_lists = true;
+  this.usesSavedLists = true;
   if (opening.word === 'DELETELIST') {
     this.emit(`jbc_deletelist(${this.expression()}, ${this.location(opening)});`);
     return;
   }
   if (opening.word === 'GETLIST') {
     const name = this.temporary(this.expression());
-    const dest = this.select_list('TO');
-    const setting = this.file_setting();
-    this.conditional_arms(opening, `jbc_readlist(${name}, ${dest}, ${setting})`);
+    const dest = this.selectList('TO');
+    const setting = this.fileSetting();
+    this.conditionalArms(opening, `jbc_readlist(${name}, ${dest}, ${setting})`);
     return;
   }
   if (opening.word === 'WRITELIST') {
@@ -444,12 +444,12 @@ Compiler.prototype.saved_list_statement = function (this: Compiler): void {
     }
     this.advance();
     const name = this.expression();
-    const setting = this.file_setting();
-    this.file_error_arm(opening, `jbc_writelist(${value}, ${name}, ${setting})`, setting);
+    const setting = this.fileSetting();
+    this.fileErrorArm(opening, `jbc_writelist(${value}, ${name}, ${setting})`, setting);
     return;
   }
   const target = this.identifier();
-  const slot = this.variable_slot(target);
+  const slot = this.variableSlot(target);
   let name: Expr = '""';
   if (this.word === 'FROM') {
     this.advance();
@@ -459,36 +459,36 @@ Compiler.prototype.saved_list_statement = function (this: Compiler): void {
       name = this.expression();
     }
   }
-  const setting = this.file_setting();
+  const setting = this.fileSetting();
   this.assigned.add(target.word);
-  this.conditional_arms(opening, `jbc_readlist_from(${name}, &${slot}, ${setting})`);
+  this.conditionalArms(opening, `jbc_readlist_from(${name}, &${slot}, ${setting})`);
 };
 
-Compiler.prototype.select_statement = function (this: Compiler): void {
+Compiler.prototype.selectStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
   let source: Expr = 'NULL';
-  const sorted_selection = opening.word.startsWith('SS');
+  const sortedSelection = opening.word.startsWith('SS');
   if (!OUTPUT_END.has(this.word) && !['', 'TO', 'SETTING'].includes(this.word)) {
     if (this.word !== 'ON' || this.following!.word !== 'ERROR') {
       // jbccom's SELECT takes a variable (ident_options), not an
       // expression: SELECT '10' TO L is a syntax error in TAFC.
-      if (!this.tafj_syntax && this.current.kind !== 'name') {
+      if (!this.tafjSyntax && this.current.kind !== 'name') {
         this.error(`${opening.word} takes a variable, not '${this.word}'`);
       }
       source = this.expression();
     }
   }
-  const dest = this.select_list('TO');
-  const setting = this.file_setting();
-  if (sorted_selection) {
-    this.file_error_arm(opening, `jbc_sselect(${source}, ${dest}, ${setting})`, setting);
+  const dest = this.selectList('TO');
+  const setting = this.fileSetting();
+  if (sortedSelection) {
+    this.fileErrorArm(opening, `jbc_sselect(${source}, ${dest}, ${setting})`, setting);
     return;
   }
   const call = `jbc_select(${source}, ${dest}, ${setting})`;
   if (this.word === 'ON') {
     // TAFC PB201214 takes ON ERROR after SELECT too.
-    this.file_error_arm(opening, call, setting);
+    this.fileErrorArm(opening, call, setting);
   } else if (String(setting) === 'NULL') {
     this.emit(
       `if (!${call}) jbc_numeric_error(${this.location(opening)}, "SELECT requires an open default file");`,
@@ -498,7 +498,7 @@ Compiler.prototype.select_statement = function (this: Compiler): void {
   }
 };
 
-Compiler.prototype.readnext_call = function (this: Compiler): string {
+Compiler.prototype.readnextCall = function (this: Compiler): string {
   const opening = this.current;
   this.advance();
   let key: Token | null = null;
@@ -509,17 +509,17 @@ Compiler.prototype.readnext_call = function (this: Compiler): string {
     out = 'jbc_record_id';
   } else {
     key = this.identifier();
-    out = this.variable_slot(key);
+    out = this.variableSlot(key);
   }
   let mv = 'NULL';
   if (this.word === ',') {
     this.advance();
     const target = this.identifier();
-    mv = '&' + this.variable_slot(target);
+    mv = '&' + this.variableSlot(target);
     this.assigned.add(target.word);
   }
-  const source = this.select_list('FROM');
-  const setting = this.file_setting();
+  const source = this.selectList('FROM');
+  const setting = this.fileSetting();
   // A Token is a non-empty tuple, so `if key:` is a None test.
   if (key !== null) {
     this.assigned.add(key.word);
@@ -527,13 +527,13 @@ Compiler.prototype.readnext_call = function (this: Compiler): string {
   return `jbc_readnext(${source}, &${out}, ${mv}, ${setting}, ${this.location(opening)})`;
 };
 
-Compiler.prototype.close_statement = function (this: Compiler): void {
+Compiler.prototype.closeStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
   let multiple = false;
   while (true) {
     const target = this.identifier();
-    const slot = this.variable_slot(target);
+    const slot = this.variableSlot(target);
     const call = `jbc_close_file(&${slot})`;
     if (!multiple && this.word === 'ON') {
       this.advance();
@@ -556,23 +556,23 @@ Compiler.prototype.close_statement = function (this: Compiler): void {
   }
 };
 
-Compiler.prototype.status_statement = function (this: Compiler): void {
+Compiler.prototype.statusStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
   const target = this.identifier();
-  const slot = this.variable_slot(target);
+  const slot = this.variableSlot(target);
   this.expect('FROM');
   const handle = this.expression();
-  const setting = this.file_setting();
+  const setting = this.fileSetting();
   this.assigned.add(target.word);
-  this.uses_session = true; // field 30 is the user
+  this.usesSession = true; // field 30 is the user
   const call = `jbc_file_status(${handle}, &${slot}, ${setting}, ${this.location(opening)})`;
-  this.conditional_arms(opening, call);
+  this.conditionalArms(opening, call);
 };
 
-Compiler.prototype.open_statement = function (this: Compiler): void {
+Compiler.prototype.openStatement = function (this: Compiler): void {
   const opening = this.current;
-  this.uses_hashed_files = true;
+  this.usesHashedFiles = true;
   this.advance();
   let section: Expr = '""';
   let name = this.expression();
@@ -585,35 +585,35 @@ Compiler.prototype.open_statement = function (this: Compiler): void {
   let scope = 'NULL';
   if (this.word === 'TO') {
     this.advance();
-    const setting_clause =
+    const settingClause =
       (this.word as string) === 'SETTING' &&
       this.following!.kind === 'name' &&
       !['THEN', 'ELSE', 'SETTING', 'ON'].includes(this.following!.word);
-    const error_clause = (this.word as string) === 'ON' && this.following!.word === 'ERROR';
-    if ((this.word as string) !== 'THEN' && (this.word as string) !== 'ELSE' && !setting_clause && !error_clause) {
+    const errorClause = (this.word as string) === 'ON' && this.following!.word === 'ERROR';
+    if ((this.word as string) !== 'THEN' && (this.word as string) !== 'ELSE' && !settingClause && !errorClause) {
       const target = this.identifier();
-      slot = this.variable_slot(target);
+      slot = this.variableSlot(target);
       this.assigned.add(target.word);
       const matrix = this.matrices.get(target.word);
       if (
         truthy(this.routine) &&
         !this.formals.has(target.word) &&
-        !this.common_scalars.has(target.word) &&
-        !(truthy(matrix) && matrix!.common_block !== null && matrix!.common_block !== undefined)
+        !this.commonScalars.has(target.word) &&
+        !(truthy(matrix) && matrix!.commonBlock !== null && matrix!.commonBlock !== undefined)
       ) {
-        this.opens_local_files = true;
+        this.opensLocalFiles = true;
         scope = 'frame';
       }
     }
   }
-  const setting = this.file_setting();
+  const setting = this.fileSetting();
   const status = `open_status_${this.temporaries}`;
   this.temporaries += 1;
   this.emit(`int ${status} = jbc_open_file(${section}, ${name}, &${slot}, ${scope}, ${setting});`);
-  this.record_read_arms(opening, status);
+  this.recordReadArms(opening, status);
 };
 
-Compiler.prototype.write_statement = function (this: Compiler): void {
+Compiler.prototype.writeStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
   const op = opening.word;
@@ -623,27 +623,27 @@ Compiler.prototype.write_statement = function (this: Compiler): void {
   }
   this.advance();
   if (op === 'WRITEV' || op === 'WRITEVU') {
-    const [handle, key, field] = this.field_file_key();
-    const setting = this.file_setting();
-    const keep_lock = op === 'WRITEVU' ? 1 : 0;
+    const [handle, key, field] = this.fieldFileKey();
+    const setting = this.fileSetting();
+    const keepLock = op === 'WRITEVU' ? 1 : 0;
     const call =
       `jbc_write_field(${handle}, ${key}, ${field}, ${value}, ${setting}, ` +
-      `${keep_lock}, ${this.location(opening)})`;
-    this.file_error_arm(opening, call, setting);
+      `${keepLock}, ${this.location(opening)})`;
+    this.fileErrorArm(opening, call, setting);
     return;
   }
-  const [handle, key] = this.file_key(opening);
-  const setting = this.file_setting();
-  const keep_lock = op === 'WRITEU' ? 1 : 0;
-  const call = `jbc_write_record(${handle}, ${key}, ${value}, ${setting}, ${keep_lock})`;
-  if (op === 'WRITE' && this.tafc_arm('WRITE')) {
-    this.conditional_arms(opening, call);
+  const [handle, key] = this.fileKey(opening);
+  const setting = this.fileSetting();
+  const keepLock = op === 'WRITEU' ? 1 : 0;
+  const call = `jbc_write_record(${handle}, ${key}, ${value}, ${setting}, ${keepLock})`;
+  if (op === 'WRITE' && this.tafcArm('WRITE')) {
+    this.conditionalArms(opening, call);
   } else {
-    this.file_error_arm(opening, call, setting);
+    this.fileErrorArm(opening, call, setting);
   }
 };
 
-Compiler.prototype.case_statement = function (this: Compiler): void {
+Compiler.prototype.caseStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
   this.expect('CASE');
@@ -661,16 +661,16 @@ Compiler.prototype.case_statement = function (this: Compiler): void {
     this.error('expected CASE clause', opening);
   }
   const before = new Set<string>(this.assigned);
-  const before_maybe = new Set<string>(this.maybe_assigned);
+  const beforeMaybe = new Set<string>(this.maybeAssigned);
   const outcomes: Set<string>[] = [];
-  const possible = new Set<string>(before_maybe);
+  const possible = new Set<string>(beforeMaybe);
   let exhaustive = false;
   this.emit('do {');
   this.depth += 1;
   while (this.word === 'CASE') {
     this.advance();
     this.assigned = new Set<string>(before);
-    this.maybe_assigned = new Set<string>(before_maybe);
+    this.maybeAssigned = new Set<string>(beforeMaybe);
     const condition = this.expression();
     if (
       (this.word as string) !== ';' &&
@@ -681,16 +681,16 @@ Compiler.prototype.case_statement = function (this: Compiler): void {
         ['=', '(', '<'].includes(this.following!.word)
       )
     ) {
-      this.tafc_rejects("a statement other than an assignment after a CASE condition without ';'");
+      this.tafcRejects("a statement other than an assignment after a CASE condition without ';'");
     }
     this.emit(`if (jbc_truth(${condition})) {`);
     this.depth += 1;
-    update(this.assigned, this.assignment_facts.get(tupleKey(condition, true)) ?? []);
+    update(this.assigned, this.assignmentFacts.get(tupleKey(condition, true)) ?? []);
     this.sequence(new Set(['CASE', 'END']), opening);
     if (!exhaustive && String(condition) !== '""' && String(condition) !== '"0"') {
       outcomes.push(this.assigned);
       update(possible, this.assigned);
-      update(possible, this.maybe_assigned);
+      update(possible, this.maybeAssigned);
       exhaustive = String(condition) === '"1"';
     }
     this.emit('break;');
@@ -708,14 +708,14 @@ Compiler.prototype.case_statement = function (this: Compiler): void {
   let assigned = new Set(outcomes[0]);
   for (const outcome of outcomes.slice(1)) assigned = intersection(assigned, outcome);
   this.assigned = assigned;
-  this.maybe_assigned = intersection(difference(possible, this.assigned), this.names);
+  this.maybeAssigned = intersection(difference(possible, this.assigned), this.names);
 };
 
-Compiler.prototype.report_statement = function (this: Compiler): void {
+Compiler.prototype.reportStatement = function (this: Compiler): void {
   const opening = this.current;
-  this.host_only(opening);
+  this.hostOnly(opening);
   this.advance();
-  this.uses_report = true;
+  this.usesReport = true;
   let unit: Expr = 'NULL';
   if (this.word === 'ON') {
     this.advance();
@@ -733,9 +733,9 @@ Compiler.prototype.report_statement = function (this: Compiler): void {
   }
 };
 
-Compiler.prototype.printer_statement = function (this: Compiler): void {
+Compiler.prototype.printerStatement = function (this: Compiler): void {
   const opening = this.current;
-  this.host_only(opening);
+  this.hostOnly(opening);
   this.advance();
   const mode = this.word;
   this.advance();
@@ -744,19 +744,19 @@ Compiler.prototype.printer_statement = function (this: Compiler): void {
     this.advance();
     unit = this.primary();
   }
-  this.uses_report = true;
+  this.usesReport = true;
   this.emit(`jbc_printer(JBC_PRINTER_${mode}, ${unit}, ${this.location(opening)});`);
 };
 
-Compiler.prototype.print_statement = function (this: Compiler): void {
+Compiler.prototype.printStatement = function (this: Compiler): void {
   const opening = this.current;
   const location = this.location(opening);
-  const omitted_before = this.omitted_concatenations;
+  const omittedBefore = this.omittedConcatenations;
   this.advance();
   let destination = opening.word === 'PRINT' ? 'jbc_print_channel' : 'JBC_SCREEN';
   if (opening.word === 'PRINT' && this.word === 'ON') {
-    this.host_only(opening, 'PRINT ON');
-    this.uses_report = true;
+    this.hostOnly(opening, 'PRINT ON');
+    this.usesReport = true;
     this.advance();
     let unit: Expr = this.primary();
     while ((this.word as string) === '+' || (this.word as string) === '-') {
@@ -791,38 +791,38 @@ Compiler.prototype.print_statement = function (this: Compiler): void {
     this.emit(`jbc_output(${destination}, "\\t", ${location});`);
     this.advance();
   }
-  if (this.omitted_concatenations === omitted_before) {
+  if (this.omittedConcatenations === omittedBefore) {
     this.emit(`jbc_output(${destination}, "\\n", ${location});`);
   }
 };
 
-Compiler.prototype.begin_loop = function (this: Compiler): void {
+Compiler.prototype.beginLoop = function (this: Compiler): void {
   this.loops += 1;
-  this.loop_stack.push(this.loops);
+  this.loopStack.push(this.loops);
   this.emit('for (;;) {');
   this.depth += 1;
 };
 
-Compiler.prototype.end_loop_body = function (this: Compiler): void {
-  const loop = at(this.loop_stack, -1);
-  if (this.continued_loops.has(loop)) {
+Compiler.prototype.endLoopBody = function (this: Compiler): void {
+  const loop = at(this.loopStack, -1);
+  if (this.continuedLoops.has(loop)) {
     this.emit(`continue_${loop}: ;`);
   }
 };
 
-Compiler.prototype.continue_statement = function (this: Compiler): void {
+Compiler.prototype.continueStatement = function (this: Compiler): void {
   const token = this.current;
   this.advance();
-  if (truthy(this.loop_stack)) {
-    const loop = at(this.loop_stack, -1);
-    this.continued_loops.add(loop);
+  if (truthy(this.loopStack)) {
+    const loop = at(this.loopStack, -1);
+    this.continuedLoops.add(loop);
     this.emit(`goto continue_${loop};`);
   } else {
     printStderr(`${token.path}:${token.line}:${token.column}: warning: CONTINUE outside a loop ignored`);
   }
 };
 
-Compiler.prototype.exit_statement = function (this: Compiler): void {
+Compiler.prototype.exitStatement = function (this: Compiler): void {
   const token = this.current;
   this.advance();
   if (this.word === '(') {
@@ -830,12 +830,12 @@ Compiler.prototype.exit_statement = function (this: Compiler): void {
     const status = this.expression();
     this.expect(')');
     this.emit(`jbc_exit(${status}, ${this.location(token)});`);
-  } else if (truthy(this.loop_stack)) {
-    const loop = at(this.loop_stack, -1);
-    if (this.loop_exit_assignments.has(loop)) {
-      intersectionUpdate(this.loop_exit_assignments.get(loop)!, this.assigned);
+  } else if (truthy(this.loopStack)) {
+    const loop = at(this.loopStack, -1);
+    if (this.loopExitAssignments.has(loop)) {
+      intersectionUpdate(this.loopExitAssignments.get(loop)!, this.assigned);
     } else {
-      this.loop_exit_assignments.set(loop, new Set<string>(this.assigned));
+      this.loopExitAssignments.set(loop, new Set<string>(this.assigned));
     }
     this.emit(`goto exit_loop_${loop};`);
   } else {
@@ -843,20 +843,20 @@ Compiler.prototype.exit_statement = function (this: Compiler): void {
   }
 };
 
-Compiler.prototype.clear_statement = function (this: Compiler): void {
+Compiler.prototype.clearStatement = function (this: Compiler): void {
   this.advance();
-  if (this.clear_assignments === null || this.clear_assignments === undefined) {
+  if (this.clearAssignments === null || this.clearAssignments === undefined) {
     // Locals first mentioned after CLEAR also get a slot at routine entry.
-    this.clear_assignments = new Set(this.names.keys());
+    this.clearAssignments = new Set(this.names.keys());
     for (const token of this.tokens) {
-      if (token.kind === 'name' && token.word !== 'IF') this.clear_assignments.add(token.word);
+      if (token.kind === 'name' && token.word !== 'IF') this.clearAssignments.add(token.word);
     }
   }
-  update(this.assigned, this.clear_assignments);
+  update(this.assigned, this.clearAssignments);
   this.emit(`clear_locals_${this.unit}(frame);`);
 };
 
-Compiler.prototype.termination_statement = function (
+Compiler.prototype.terminationStatement = function (
   this: Compiler,
   stops: ReadonlySet<string> | readonly string[],
 ): void {
@@ -874,18 +874,18 @@ Compiler.prototype.termination_statement = function (
   this.emit(`jbc_stop(${aborting}, (const char *[]){${args.join(', ')}}, ${args.length});`);
 };
 
-Compiler.prototype.end_loop = function (this: Compiler): Set<string> | null {
+Compiler.prototype.endLoop = function (this: Compiler): Set<string> | null {
   this.emit('jbc_collect(entry_mark, live);');
   this.depth -= 1;
   this.emit('}');
-  const loop = this.loop_stack.pop()!;
-  const exit_assigned = this.loop_exit_assignments.get(loop) ?? null;
-  this.loop_exit_assignments.delete(loop);
-  if (exit_assigned !== null) {
+  const loop = this.loopStack.pop()!;
+  const exitAssigned = this.loopExitAssignments.get(loop) ?? null;
+  this.loopExitAssignments.delete(loop);
+  if (exitAssigned !== null) {
     this.emit(`exit_loop_${loop}: ;`);
   }
   this.emit('jbc_collect(entry_mark, live);');
-  return exit_assigned;
+  return exitAssigned;
 };
 
 Compiler.prototype.guard = function (this: Compiler): Set<string> {
@@ -893,12 +893,12 @@ Compiler.prototype.guard = function (this: Compiler): Set<string> {
   this.advance();
   const condition = this.expression();
   this.emit(`if (${until ? '' : '!'}jbc_truth(${condition})) break;`);
-  const exit_assigned = union(this.assigned, this.assignment_facts.get(tupleKey(condition, until)) ?? []);
-  update(this.assigned, this.assignment_facts.get(tupleKey(condition, !until)) ?? []);
-  return exit_assigned;
+  const exitAssigned = union(this.assigned, this.assignmentFacts.get(tupleKey(condition, until)) ?? []);
+  update(this.assigned, this.assignmentFacts.get(tupleKey(condition, !until)) ?? []);
+  return exitAssigned;
 };
 
-Compiler.prototype.for_statement = function (this: Compiler): void {
+Compiler.prototype.forStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
   const counter = this.current;
@@ -914,27 +914,27 @@ Compiler.prototype.for_statement = function (this: Compiler): void {
   // alone, and the variable ends at its last value, not one step past
   // it (tests/tafc/for-step.b). jbase assigns first and checks after.
   const candidate = `for_next_${this.loops + 1}`;
-  this.for_candidates.push(candidate);
+  this.forCandidates.push(candidate);
   this.emit(
     `${candidate} = jbc_for_start(${initial}); ` +
       `if (!jbc_emulation_prime) jbc_assign_value(&${symbol}, ${candidate});`,
   );
-  const was_assigned = this.assigned.has(counter.word);
+  const wasAssigned = this.assigned.has(counter.word);
   this.assigned.add(counter.word);
   this.expect('TO');
-  this.begin_loop();
-  this.for_assignments.push(new ForAssignments(new Set(), []));
+  this.beginLoop();
+  this.forAssignments.push(new ForAssignments(new Set(), []));
   const limit = this.expression();
-  this.for_stack.push(this.loops);
+  this.forStack.push(this.loops);
   let step = '"1"';
-  let step_tokens: Token[] | null = null;
+  let stepTokens: Token[] | null = null;
   if (this.word === 'STEP') {
     this.advance();
     // Capture even a plain variable before the loop body can change it.
     step = `step_${this.loops}`;
-    this.saved_steps.set(this.loops, step);
+    this.savedSteps.set(this.loops, step);
     let expression: Expr;
-    [expression, step_tokens] = this.recorded_expression();
+    [expression, stepTokens] = this.recordedExpression();
     this.emit(`${step} = ${expression};`);
   }
   const location = this.location(opening);
@@ -950,7 +950,7 @@ Compiler.prototype.for_statement = function (this: Compiler): void {
   if (this.word !== ';' && this.word !== '\n') {
     this.error('expected statement separator after FOR');
   }
-  this.guarded_body(opening, 'NEXT');
+  this.guardedBody(opening, 'NEXT');
   const terminator = this.current;
   this.advance();
   if (this.current.kind === 'name' && !OUTPUT_END.has(this.word)) {
@@ -958,82 +958,82 @@ Compiler.prototype.for_statement = function (this: Compiler): void {
       const name = this.current;
       const message =
         `${name.path}:${name.line}:${name.column}: warning: NEXT ${name.word} ` + `closes FOR ${counter.word}`;
-      if (this.next_warning === null || this.next_warning === undefined) {
+      if (this.nextWarning === null || this.nextWarning === undefined) {
         printStderr(message);
       } else {
-        this.next_warning(message);
+        this.nextWarning(message);
       }
     }
     this.advance();
   }
-  this.end_loop_body();
-  if (this.saved_steps.has(at(this.for_stack, -1))) {
+  this.endLoopBody();
+  if (this.savedSteps.has(at(this.forStack, -1))) {
     this.emit(
       `if (!${step}) jbc_numeric_error(${this.location(terminator)}, ` +
         '"NEXT requires the STEP expression from the FOR header");',
     );
   }
-  if (step_tokens !== null) {
+  if (stepTokens !== null) {
     // NEXT adds the STEP as it is now: TAFC PB201214 reads it again,
     // as it reads the TO limit on each pass (tests/tafc/for-step.b).
-    this.emit(`${step} = ${this.replayed_expression(step_tokens)};`);
+    this.emit(`${step} = ${this.replayedExpression(stepTokens)};`);
   }
-  const value = this.checked_read(symbol, counter);
+  const value = this.checkedRead(symbol, counter);
   const increment = this.arithmetic(opening, value, step, '+');
   this.emit(
     `${candidate} = ${increment}; ` + `if (!jbc_emulation_prime) jbc_assign_value(&${symbol}, ${candidate});`,
   );
-  this.for_stack.pop();
-  this.end_loop();
+  this.forStack.pop();
+  this.endLoop();
   // A plain assignment in the loop can supply a read on a later iteration.
-  const assignments = this.for_assignments.pop()!;
-  if (truthy(this.for_assignments)) {
-    update(at(this.for_assignments, -1).initializers, assignments.initializers);
+  const assignments = this.forAssignments.pop()!;
+  if (truthy(this.forAssignments)) {
+    update(at(this.forAssignments, -1).initializers, assignments.initializers);
   }
   for (const [message, token, warn] of assignments.reads) {
     if (!assignments.initializers.has(token.word)) {
-      this.assignment_error(message, token, { warn: warn });
+      this.assignmentError(message, token, { warn: warn });
     }
   }
   // The first bounds check can skip the body, so check its new scalars on read.
-  update(this.maybe_assigned, intersection(difference(this.assigned, before), this.names));
+  update(this.maybeAssigned, intersection(difference(this.assigned, before), this.names));
   this.assigned = before;
-  if (!was_assigned) {
+  if (!wasAssigned) {
     // Under prime a loop that does not run leaves it unassigned.
     this.assigned.delete(counter.word);
-    this.maybe_assigned.add(counter.word);
+    this.maybeAssigned.add(counter.word);
   }
 };
 
-Compiler.prototype.guarded_body = function (this: Compiler, opening: Token, terminator: string): Set<string> | null {
+Compiler.prototype.guardedBody = function (this: Compiler, opening: Token, terminator: string): Set<string> | null {
   let exits: Set<string> | null = null;
   while (true) {
     this.sequence(new Set(['WHILE', 'UNTIL', terminator]), opening);
     if (this.word === terminator) {
       return exits;
     }
-    const exit_assigned = this.guard();
-    exits = exits === null ? exit_assigned : intersection(exits, exit_assigned);
+    const exitAssigned = this.guard();
+    exits = exits === null ? exitAssigned : intersection(exits, exitAssigned);
     if (this.word === 'DO') {
       this.advance();
     }
   }
 };
 
-Compiler.prototype.loop_statement = function (this: Compiler): void {
+Compiler.prototype.loopStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
-  this.begin_loop();
-  let exits = this.guarded_body(opening, 'REPEAT');
+  this.beginLoop();
+  let exits = this.guardedBody(opening, 'REPEAT');
   this.advance();
-  this.end_loop_body();
-  const bare_exits = this.end_loop();
-  if (bare_exits !== null) {
-    exits = exits === null ? bare_exits : intersection(exits, bare_exits);
+  this.endLoopBody();
+  const bareExits = this.endLoop();
+  if (bareExits !== null) {
+    exits = exits === null ? bareExits : intersection(exits, bareExits);
   }
   if (exits !== null) {
     // A later iteration can exit before revisiting an assignment.
-    update(this.maybe_assigned, intersection(difference(this.assigned, exits), this.names));
+    update(this.maybeAssigned, intersection(difference(this.assigned, exits), this.names));
     this.assigned = exits;
   }
 };
@@ -1047,34 +1047,34 @@ Compiler.prototype.identifier = function (this: Compiler): Token {
   return token;
 };
 
-Compiler.prototype.value_argument = function (this: Compiler, expression: Expr): string {
+Compiler.prototype.valueArgument = function (this: Compiler, expression: Expr): string {
   // Capture the expression before a later argument can change its value.
   const value = this.temporary(expression);
   return `&(jbc_variable){${value}, 0, 0}`;
 };
 
-Compiler.prototype.scalar_argument = function (this: Compiler): [string, string | null] {
-  if (this.uses_matrix(this.word, this.following!.word)) {
+Compiler.prototype.scalarArgument = function (this: Compiler): [string, string | null] {
+  if (this.usesMatrix(this.word, this.following!.word)) {
     const target = this.identifier();
-    const slot = this.matrix_slot(target);
+    const slot = this.matrixSlot(target);
     if (this.word === ',' || this.word === ')') {
       return ['&' + slot, null];
     }
-    const value = this.variable_expression(target, slot);
-    return [this.value_argument(this.expression_tail(value)), null];
+    const value = this.variableExpression(target, slot);
+    return [this.valueArgument(this.expressionTail(value)), null];
   }
   if (
     this.current.kind === 'name' &&
     [',', ')'].includes(this.following!.word) &&
-    !truthy(this.component_constant(this.word))
+    !truthy(this.componentConstant(this.word))
   ) {
     const name = this.identifier().word;
     return ['&' + this.variable(name), name];
   }
-  return [this.value_argument(this.expression()), null];
+  return [this.valueArgument(this.expression()), null];
 };
 
-Compiler.prototype.ioctl_expression = function (this: Compiler): string {
+Compiler.prototype.ioctlExpression = function (this: Compiler): string {
   const opening = this.identifier();
   this.expect('(');
   let handle: string;
@@ -1087,17 +1087,17 @@ Compiler.prototype.ioctl_expression = function (this: Compiler): string {
   this.expect(',');
   const command = this.temporary(this.expression());
   this.expect(',');
-  const [output, name] = this.scalar_argument();
+  const [output, name] = this.scalarArgument();
   this.expect(')');
-  this.record_api_call(opening, 3);
+  this.recordApiCall(opening, 3);
   const value = this.temporary(`jbc_ioctl(${handle}, ${command}, ${output}, ${this.location(opening)})`);
   if (name !== null) {
-    this.assignment_facts.set(tupleKey(value, true), new Set([name]));
+    this.assignmentFacts.set(tupleKey(value, true), new Set([name]));
   }
   return value;
 };
 
-Compiler.prototype.subroutine_exists_call = function (this: Compiler): string {
+Compiler.prototype.subroutineExistsCall = function (this: Compiler): string {
   const opening = this.current;
   this.advance();
   const fn = this.current;
@@ -1105,21 +1105,21 @@ Compiler.prototype.subroutine_exists_call = function (this: Compiler): string {
   this.expect('(');
   const name = this.expression();
   this.expect(',');
-  const [info, target] = this.scalar_argument();
+  const [info, target] = this.scalarArgument();
   this.expect(')');
   // record_api_call(opening, 2, form=function.word)
-  this.record_api_call(opening, 2, 'expression', fn.word);
-  this.record_api_call(fn, 2);
+  this.recordApiCall(opening, 2, 'expression', fn.word);
+  this.recordApiCall(fn, 2);
   if (target !== null) {
     this.assigned.add(target);
   }
-  this.uses_subroutine_exists = true;
+  this.usesSubroutineExists = true;
   return `jbc_subroutine_exists(${name}, ${info})`;
 };
 
-Compiler.prototype.function_call = function (this: Compiler): string | null {
+Compiler.prototype.functionCall = function (this: Compiler): string | null {
   const target = this.identifier();
-  const [args, kinds] = this.call_arguments();
+  const [args, kinds] = this.callArguments();
   // self.functions[target.word]: a KeyError if missing.
   if (!this.functions.has(target.word)) {
     throw new PyError('KeyError', repr(target.word));
@@ -1128,25 +1128,25 @@ Compiler.prototype.function_call = function (this: Compiler): string | null {
   if (
     truthy(declared) &&
     (declared.some((kind: unknown) => truthy(kind)) || kinds.some((kind: unknown) => truthy(kind))) &&
-    !compatible_call_kinds(kinds, declared)
+    !compatibleCallKinds(kinds, declared)
   ) {
     this.error(`arguments disagree with DEFFUN for '${target.word}'`, target);
   }
-  return this.emit_direct_call(target, args, kinds, { is_function: true });
+  return this.emitDirectCall(target, args, kinds, { isFunction: true });
 };
 
-Compiler.prototype.emit_direct_call = function (
+Compiler.prototype.emitDirectCall = function (
   this: Compiler,
   target: Token,
   args: string[],
   kinds: CallKinds,
-  { is_function = false }: { is_function?: boolean } = {},
+  { isFunction = false }: { isFunction?: boolean } = {},
 ): string | null {
-  this.calls.push([target, kinds, is_function]);
-  const symbol = this.call_symbol(target.word, kinds);
-  const direct = direct_arguments(symbol, args, kinds);
+  this.calls.push([target, kinds, isFunction]);
+  const symbol = this.callSymbol(target.word, kinds);
+  const direct = directArguments(symbol, args, kinds);
   let result: string | null = null;
-  if (is_function) {
+  if (isFunction) {
     result = this.temporary('NULL');
     direct.unshift('&' + result);
   }
@@ -1154,11 +1154,11 @@ Compiler.prototype.emit_direct_call = function (
   return result;
 };
 
-Compiler.prototype.component_call_member = function (this: Compiler, word: string): ComponentMember | null {
-  if (!truthy(this.component_members)) {
+Compiler.prototype.componentCallMember = function (this: Compiler, word: string): ComponentMember | null {
+  if (!truthy(this.componentMembers)) {
     return null;
   }
-  let member: ComponentMember | null = this.component_members.get(casefold(word)) ?? null;
+  let member: ComponentMember | null = this.componentMembers.get(casefold(word)) ?? null;
   if (member === null && count(word, '.') >= 3) {
     // A standard operation on a table the export does not declare,
     // with a known component: see read_component_members. Generated
@@ -1166,10 +1166,10 @@ Compiler.prototype.component_call_member = function (this: Compiler, word: strin
     // routine name such as EB.CONVERSION.LOG.WRITE never matches.
     const [component, table, operation] = rsplit(word, '.', 2) as [string, string, string];
     if (table !== upper(table) && operation !== upper(operation)) {
-      member = this.component_members.get(`${casefold(component)}.*.${casefold(operation)}`) ?? null;
+      member = this.componentMembers.get(`${casefold(component)}.*.${casefold(operation)}`) ?? null;
     }
     if (member !== null) {
-      this.undeclared_tables.add(rsplit(word, '.', 1)[0]!);
+      this.undeclaredTables.add(rsplit(word, '.', 1)[0]!);
     }
   }
   if (member === null && count(word, '.') >= 2) {
@@ -1183,22 +1183,22 @@ Compiler.prototype.component_call_member = function (this: Compiler, word: strin
     const owner = casefold(component);
     if (
       prefix !== null &&
-      this.component_members.has(`${owner}.*.read`) &&
-      !this.component_members.has(`${owner}.!${casefold(accessor)}`)
+      this.componentMembers.has(`${owner}.*.read`) &&
+      !this.componentMembers.has(`${owner}.!${casefold(accessor)}`)
     ) {
       member = ['public', prefix[1] === 'get' ? 'function' : 'subroutine', null, owner];
-      this.undeclared_accessors.add(word);
+      this.undeclaredAccessors.add(word);
     }
   }
   return truthy(member) && member[1] !== 'constant' ? member : null;
 };
 
-Compiler.prototype.component_constant = function (this: Compiler, word: string): ComponentMember | null {
-  const member = truthy(this.component_members) ? (this.component_members.get(casefold(word)) ?? null) : null;
+Compiler.prototype.componentConstant = function (this: Compiler, word: string): ComponentMember | null {
+  const member = truthy(this.componentMembers) ? (this.componentMembers.get(casefold(word)) ?? null) : null;
   return truthy(member) && member![1] === 'constant' ? member : null;
 };
 
-Compiler.prototype.check_component_access = function (
+Compiler.prototype.checkComponentAccess = function (
   this: Compiler,
   target: Token,
   access: string,
@@ -1212,7 +1212,7 @@ Compiler.prototype.check_component_access = function (
     return;
   }
   const message = `component member '${target.word}' has ${access} access`;
-  if (truthy(this.relax_access)) {
+  if (truthy(this.relaxAccess)) {
     // Corpus testing only (--t24-relax-access).
     this.warnings.push(`${target.path}:${target.line}:${target.column}: warning: ` + `${message}; allowed for testing`);
     return;
@@ -1222,32 +1222,32 @@ Compiler.prototype.check_component_access = function (
 
 /** UTF.method(...): a call into the T24 unit-test framework that
  * .tut files drive (TUT.md). */
-Compiler.prototype.is_utf_call = function (this: Compiler, word: string): boolean {
+Compiler.prototype.isUtfCall = function (this: Compiler, word: string): boolean {
   return (
     word.startsWith('UTF.') &&
     word.length > 4 &&
     this.following!.word === '(' &&
-    !truthy(this.uses_matrix(word, '('))
+    !truthy(this.usesMatrix(word, '('))
   );
 };
 
 /** Each argument is passed by reference when it is a variable, as
  * UTF.addParam(X) needs: the test reads X back after UTF.runTest(). */
-Compiler.prototype.utf_call = function (
+Compiler.prototype.utfCall = function (
   this: Compiler,
   { statement = false }: { statement?: boolean } = {},
 ): string {
   const target = this.identifier();
-  this.uses_utf = true;
-  const args = this.utf_arguments();
+  this.usesUtf = true;
+  const args = this.utfArguments();
   const vector = truthy(args) ? `(jbc_utf_argument[]){${args.join(', ')}}` : 'NULL';
-  const call = `jbc_utf(${c_string(slice(target.word, 4))}, ${args.length}, ${vector}, ` + `${this.location(target)})`;
+  const call = `jbc_utf(${cString(slice(target.word, 4))}, ${args.length}, ${vector}, ` + `${this.location(target)})`;
   return statement ? call : this.temporary(call);
 };
 
 /** UTF arguments: a scalar by reference, or a whole matrix, written
  * MAT X or, as the tests often do, just X when X is dimensioned. */
-Compiler.prototype.utf_arguments = function (this: Compiler): string[] {
+Compiler.prototype.utfArguments = function (this: Compiler): string[] {
   const args: string[] = [];
   this.expect('(');
   while (this.word !== ')') {
@@ -1258,17 +1258,17 @@ Compiler.prototype.utf_arguments = function (this: Compiler): string[] {
       if (this.word === 'MAT') {
         this.advance();
       }
-      const matrix = this.checked_matrix(this.matrix_name());
+      const matrix = this.checkedMatrix(this.matrixName());
       args.push(`{NULL, ${matrix.argument()}, 0}`);
     } else {
-      const [argument, name] = this.scalar_argument();
+      const [argument, name] = this.scalarArgument();
       if (name !== null) {
         this.assigned.add(name);
       }
       // An expression's temporary lives only for this statement,
       // so the runtime copies it before keeping it.
-      const by_value = argument.startsWith('&(jbc_variable)') ? 1 : 0;
-      args.push(`{${argument}, {0}, ${by_value}}`);
+      const byValue = argument.startsWith('&(jbc_variable)') ? 1 : 0;
+      args.push(`{${argument}, {0}, ${byValue}}`);
     }
     if (this.word !== ',') {
       break;
@@ -1279,46 +1279,46 @@ Compiler.prototype.utf_arguments = function (this: Compiler): string[] {
   return args;
 };
 
-Compiler.prototype.component_call = function (
+Compiler.prototype.componentCall = function (
   this: Compiler,
   target: Token,
   { expression = false }: { expression?: boolean } = {},
 ): string | null {
   // A TypeError in Python if the member is None.
-  const [access, kind, signature0, owner] = this.component_call_member(target.word)!;
+  const [access, kind, signature0, owner] = this.componentCallMember(target.word)!;
   let signature = signature0;
   const table = rsplit(target.word, '.', 1)[0]!;
-  if (this.undeclared_tables.has(table) && !this.warned_tables.has(table)) {
-    this.warned_tables.add(table);
+  if (this.undeclaredTables.has(table) && !this.warnedTables.has(table)) {
+    this.warnedTables.add(table);
     this.warnings.push(
       `${target.path}:${target.line}:${target.column}: warning: table ` +
         `'${table}' is not declared by its component; ` +
         'using the standard table operations',
     );
   }
-  this.check_component_access(target, access, owner);
-  const is_function = kind === 'function';
-  let stub_result = false;
-  if (expression && !is_function) {
-    if (!truthy(this.stub_void_results)) {
+  this.checkComponentAccess(target, access, owner);
+  const isFunction = kind === 'function';
+  let stubResult = false;
+  if (expression && !isFunction) {
+    if (!truthy(this.stubVoidResults)) {
       this.error(`component method '${target.word}' has no return value`, target);
     }
     // Corpus testing only: R19 uses a few methods without a result
     // as values, as in AF = EB.SystemTables.setAf(X). Call the method
     // and use 0, and report it.
-    stub_result = true;
+    stubResult = true;
     this.warnings.push(
       `${target.path}:${target.line}:${target.column}: warning: ` +
         `component method '${target.word}' has no return value; ` +
         'using 0 for testing',
     );
   }
-  const [args, kinds] = this.call_arguments();
+  const [args, kinds] = this.callArguments();
   if (signature === null || signature === undefined) {
     // An undeclared accessor, or a member stubbed for corpus testing
     // (--t24-stub-members): accept the arguments as given and report.
     signature = kinds.map((kind: unknown) => truthy(kind));
-    const detail = this.undeclared_accessors.has(target.word)
+    const detail = this.undeclaredAccessors.has(target.word)
       ? 'is not declared by its component; accepting its arguments'
       : 'is stubbed for testing';
     this.warnings.push(
@@ -1332,7 +1332,7 @@ Compiler.prototype.component_call = function (
   const placeholders: CallKinds = kinds.map((actual: boolean | null, i: number): boolean | null =>
     actual === false && i < signature.length && truthy(signature[i]) ? null : actual,
   );
-  if (!compatible_call_kinds(placeholders, signature)) {
+  if (!compatibleCallKinds(placeholders, signature)) {
     this.error(`arguments disagree with component declaration for '${target.word}'`, target);
   }
   for (let i = 0; i < Math.min(placeholders.length, signature.length); i++) {
@@ -1342,8 +1342,8 @@ Compiler.prototype.component_call = function (
       args[i] = '((jbc_matrix){0})';
     }
   }
-  const result = this.emit_direct_call(target.replace({ word: casefold(target.word) }), args, signature, {
-    is_function: is_function,
+  const result = this.emitDirectCall(target.replace({ word: casefold(target.word) }), args, signature, {
+    isFunction: isFunction,
   });
-  return stub_result ? '"0"' : result;
+  return stubResult ? '"0"' : result;
 };
