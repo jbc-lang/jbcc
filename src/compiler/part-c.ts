@@ -3,7 +3,7 @@
 
 import { Compiler } from './core.ts';
 import { type Expr, NumericConstant, Token } from '../core.ts';
-import { PyError, at, contains, lower, lstrip, pyEquals, truthy, tupleKey } from '../py.ts';
+import { PyError, at, contains, lower, lstrip, pyEquals, tupleKey } from '../py.ts';
 import {
   ASSIGNMENT_PREFIXES,
   COMPARISONS,
@@ -334,7 +334,7 @@ Compiler.prototype.logicalExpression = function (
   update(this.assigned, leftFacts);
   const right = this.expression(item(PRECEDENCE, operator) + 1, colonStops, locateSource, formatStops);
   const facts = union(leftFacts, this.assignmentFacts.get(tupleKey(right, both)) ?? new Set<string>());
-  if (truthy(facts)) {
+  if (facts.size > 0) {
     this.assignmentFacts.set(tupleKey(result, both), facts);
   }
   this.assigned = before;
@@ -372,7 +372,7 @@ Compiler.prototype.conditionalExpression = function (this: Compiler): string {
     const yesFacts = union(yesAssigned, this.assignmentFacts.get(tupleKey(yes, truth)) ?? []);
     const noFacts = union(noAssigned, this.assignmentFacts.get(tupleKey(no, truth)) ?? []);
     const facts = difference(intersection(yesFacts, noFacts), this.assigned);
-    if (truthy(facts)) {
+    if (facts.size > 0) {
       this.assignmentFacts.set(tupleKey(result, truth), facts);
     }
   }
@@ -415,7 +415,7 @@ Compiler.prototype.clause = function (
     this.expect('END');
   } else {
     const stops = union(
-      truthy(inlineStops) ? inlineStops! : new Set(['ELSE', '\n']),
+      inlineStops !== null && inlineStops.size > 0 ? inlineStops : new Set(['ELSE', '\n']),
       intersection(this.statementStops, LOOP_BOUNDARIES),
     );
     this.sequence(stops, opening);
@@ -525,7 +525,7 @@ Compiler.prototype.changeOrConvertStatement = function (this: Compiler): void {
   }
   const indices = this.current.kind === 'array_open' ? this.arrayIndices() : null;
   let value: Expr = this.checkedRead(slot, target);
-  if (truthy(indices)) {
+  if (indices) {
     value = this.temporary(`jbc_array(${value}, ${indices}, NULL)`);
   }
   if (change) {
@@ -533,7 +533,7 @@ Compiler.prototype.changeOrConvertStatement = function (this: Compiler): void {
   } else {
     value = this.temporary(`jbc_convert(${value}, ${search}, ${replacements})`);
   }
-  if (truthy(indices)) {
+  if (indices) {
     value = this.temporary(`jbc_array(${slot}.value, ${indices}, ${value})`);
   }
   this.emit(`jbc_assign_value(&${slot}, ${value});`);
@@ -843,14 +843,14 @@ Compiler.prototype.locateCall = function (
   // The runtime reads the coordinates as the emulation does, as TAFC
   // decides LOCATE at run time (TAFC-CROSSCHECK.md section 1).
   let array: string;
-  if (truthy(coordinates)) {
+  if (coordinates.length > 0) {
     array = `(const char *[]){${coordinates.join(', ')}}`;
   } else {
     array = 'NULL';
   }
   const call =
     `jbc_locate_at(${needle}, ${source}, ${array}, ${coordinates.length}, ` +
-    `${truthy(start) ? start : '"' + '1' + '"'}, ${order}, &${slot}, ` +
+    `${start !== null && start.length > 0 ? start : '"' + '1' + '"'}, ${order}, &${slot}, ` +
     `${this.location(opening)})`;
   this.conditionalArms(opening, call);
 };
@@ -998,7 +998,7 @@ Compiler.prototype.fileFailed = function (this: Compiler, opening: Token): strin
 Compiler.prototype.fileFailureArguments = function (this: Compiler, opening: Token): string {
   // getattr(self, 'file_handle_name', None) or c_string('(UNKNOWN)')
   const handleName = this.fileHandleName;
-  let name = truthy(handleName) ? (handleName as string) : cString('(UNKNOWN)');
+  let name = handleName ? (handleName as string) : cString('(UNKNOWN)');
   if (SEQUENTIAL_CHECKED.has(opening.word)) {
     name = 'NULL';
   }
@@ -1091,7 +1091,7 @@ Compiler.prototype.executeStatement = function (this: Compiler, stops: Stops): v
       // Without an expression, the default select list, which
       // the child shares anyway.
       if (
-        truthy(this.word) &&
+        this.word &&
         !OUTPUT_END.has(this.word) &&
         !contains(stops, this.word) &&
         !clauses.includes(this.word)
@@ -1102,7 +1102,7 @@ Compiler.prototype.executeStatement = function (this: Compiler, stops: Stops): v
     }
     if (clause === 'RTNLIST') {
       if (
-        !truthy(this.word) ||
+        !this.word ||
         OUTPUT_END.has(this.word) ||
         contains(stops, this.word) ||
         clauses.includes(this.word)

@@ -17,7 +17,6 @@ import {
   repr,
   rsplit,
   slice,
-  truthy,
   tupleKey,
   upper,
 } from '../py.ts';
@@ -379,8 +378,8 @@ Compiler.prototype.listOperand = function (
   if (this.current.kind === 'number' || quoted) {
     const text = quoted ? slice(this.word, 1, -1) : this.word;
     const stripped = lstrip(text, '0');
-    const number = truthy(stripped) ? stripped : '0';
-    if (!truthy(text) || !isascii(number) || !isdigit(number)) {
+    const number = stripped ? stripped : '0';
+    if (!text || !isascii(number) || !isdigit(number)) {
       this.error(`select list number must be between 0 and ${maximum}`);
     }
     if (assigning && (number.length > 2 || pyInt(number) > maximum)) {
@@ -415,7 +414,7 @@ Compiler.prototype.clearselectStatement = function (this: Compiler): void {
     this.emit('jbc_clearselect_all();');
     return;
   }
-  if (truthy(this.word) && !OUTPUT_END.has(this.word)) {
+  if (this.word && !OUTPUT_END.has(this.word)) {
     slot = this.listOperand(false, 11);
   }
   this.emit(`jbc_clearselect(${slot}, ${this.location(opening)});`);
@@ -596,10 +595,10 @@ Compiler.prototype.openStatement = function (this: Compiler): void {
       this.assigned.add(target.word);
       const matrix = this.matrices.get(target.word);
       if (
-        truthy(this.routine) &&
+        this.routine &&
         !this.formals.has(target.word) &&
         !this.commonScalars.has(target.word) &&
-        !(truthy(matrix) && matrix!.commonBlock !== null && matrix!.commonBlock !== undefined)
+        !(matrix && matrix!.commonBlock !== null && matrix!.commonBlock !== undefined)
       ) {
         this.opensLocalFiles = true;
         scope = 'frame';
@@ -723,7 +722,7 @@ Compiler.prototype.reportStatement = function (this: Compiler): void {
   }
   const location = this.location(opening);
   if (opening.word === 'PAGE') {
-    const number = !truthy(this.word) || OUTPUT_END.has(this.word) ? 'NULL' : this.expression();
+    const number = !this.word || OUTPUT_END.has(this.word) ? 'NULL' : this.expression();
     this.emit(`jbc_page(${unit}, ${number}, ${location});`);
   } else if (opening.word === 'FOOTING') {
     this.emit(`jbc_footing(${unit}, ${this.expression()}, ${location});`);
@@ -775,7 +774,7 @@ Compiler.prototype.printStatement = function (this: Compiler): void {
     }
     destination = channel;
   }
-  while (truthy(this.word) && !OUTPUT_END.has(this.word)) {
+  while (this.word && !OUTPUT_END.has(this.word)) {
     if (this.word !== ':' && this.word !== ',') {
       // expression(minimum=1, colon_stops=OUTPUT_END)
       const value = this.expression(1, OUTPUT_END);
@@ -813,7 +812,7 @@ Compiler.prototype.endLoopBody = function (this: Compiler): void {
 Compiler.prototype.continueStatement = function (this: Compiler): void {
   const token = this.current;
   this.advance();
-  if (truthy(this.loopStack)) {
+  if (this.loopStack.length > 0) {
     const loop = at(this.loopStack, -1);
     this.continuedLoops.add(loop);
     this.emit(`goto continue_${loop};`);
@@ -830,7 +829,7 @@ Compiler.prototype.exitStatement = function (this: Compiler): void {
     const status = this.expression();
     this.expect(')');
     this.emit(`jbc_exit(${status}, ${this.location(token)});`);
-  } else if (truthy(this.loopStack)) {
+  } else if (this.loopStack.length > 0) {
     const loop = at(this.loopStack, -1);
     if (this.loopExitAssignments.has(loop)) {
       intersectionUpdate(this.loopExitAssignments.get(loop)!, this.assigned);
@@ -862,7 +861,7 @@ Compiler.prototype.terminationStatement = function (
 ): void {
   const aborting = this.word === 'ABORT' ? 1 : 0;
   this.advance();
-  if (!truthy(this.word) || OUTPUT_END.has(this.word) || contains(stops, this.word)) {
+  if (!this.word || OUTPUT_END.has(this.word) || contains(stops, this.word)) {
     this.emit(`jbc_stop(${aborting}, NULL, 0);`);
     return;
   }
@@ -987,7 +986,7 @@ Compiler.prototype.forStatement = function (this: Compiler): void {
   this.endLoop();
   // A plain assignment in the loop can supply a read on a later iteration.
   const assignments = this.forAssignments.pop()!;
-  if (truthy(this.forAssignments)) {
+  if (this.forAssignments.length > 0) {
     update(at(this.forAssignments, -1).initializers, assignments.initializers);
   }
   for (const [message, token, warn] of assignments.reads) {
@@ -1066,7 +1065,7 @@ Compiler.prototype.scalarArgument = function (this: Compiler): [string, string |
   if (
     this.current.kind === 'name' &&
     [',', ')'].includes(this.following!.word) &&
-    !truthy(this.componentConstant(this.word))
+    this.componentConstant(this.word) === null
   ) {
     const name = this.identifier().word;
     return ['&' + this.variable(name), name];
@@ -1126,8 +1125,8 @@ Compiler.prototype.functionCall = function (this: Compiler): string | null {
   }
   const declared = this.functions.get(target.word)!;
   if (
-    truthy(declared) &&
-    (declared.some((kind: unknown) => truthy(kind)) || kinds.some((kind: unknown) => truthy(kind))) &&
+    declared.length > 0 &&
+    (declared.some((kind) => kind) || kinds.some((kind) => kind === true)) &&
     !compatibleCallKinds(kinds, declared)
   ) {
     this.error(`arguments disagree with DEFFUN for '${target.word}'`, target);
@@ -1155,7 +1154,7 @@ Compiler.prototype.emitDirectCall = function (
 };
 
 Compiler.prototype.componentCallMember = function (this: Compiler, word: string): ComponentMember | null {
-  if (!truthy(this.componentMembers)) {
+  if (this.componentMembers.size === 0) {
     return null;
   }
   let member: ComponentMember | null = this.componentMembers.get(casefold(word)) ?? null;
@@ -1190,12 +1189,12 @@ Compiler.prototype.componentCallMember = function (this: Compiler, word: string)
       this.undeclaredAccessors.add(word);
     }
   }
-  return truthy(member) && member[1] !== 'constant' ? member : null;
+  return member && member[1] !== 'constant' ? member : null;
 };
 
 Compiler.prototype.componentConstant = function (this: Compiler, word: string): ComponentMember | null {
-  const member = truthy(this.componentMembers) ? (this.componentMembers.get(casefold(word)) ?? null) : null;
-  return truthy(member) && member![1] === 'constant' ? member : null;
+  const member = this.componentMembers.size > 0 ? (this.componentMembers.get(casefold(word)) ?? null) : null;
+  return member !== null && member![1] === 'constant' ? member : null;
 };
 
 Compiler.prototype.checkComponentAccess = function (
@@ -1212,7 +1211,7 @@ Compiler.prototype.checkComponentAccess = function (
     return;
   }
   const message = `component member '${target.word}' has ${access} access`;
-  if (truthy(this.relaxAccess)) {
+  if (this.relaxAccess) {
     // Corpus testing only (--t24-relax-access).
     this.warnings.push(`${target.path}:${target.line}:${target.column}: warning: ` + `${message}; allowed for testing`);
     return;
@@ -1227,7 +1226,7 @@ Compiler.prototype.isUtfCall = function (this: Compiler, word: string): boolean 
     word.startsWith('UTF.') &&
     word.length > 4 &&
     this.following!.word === '(' &&
-    !truthy(this.usesMatrix(word, '('))
+    !this.usesMatrix(word, '(')
   );
 };
 
@@ -1240,7 +1239,7 @@ Compiler.prototype.utfCall = function (
   const target = this.identifier();
   this.usesUtf = true;
   const args = this.utfArguments();
-  const vector = truthy(args) ? `(jbc_utf_argument[]){${args.join(', ')}}` : 'NULL';
+  const vector = args.length > 0 ? `(jbc_utf_argument[]){${args.join(', ')}}` : 'NULL';
   const call = `jbc_utf(${cString(slice(target.word, 4))}, ${args.length}, ${vector}, ` + `${this.location(target)})`;
   return statement ? call : this.temporary(call);
 };
@@ -1300,7 +1299,7 @@ Compiler.prototype.componentCall = function (
   const isFunction = kind === 'function';
   let stubResult = false;
   if (expression && !isFunction) {
-    if (!truthy(this.stubVoidResults)) {
+    if (!this.stubVoidResults) {
       this.error(`component method '${target.word}' has no return value`, target);
     }
     // Corpus testing only: R19 uses a few methods without a result
@@ -1317,7 +1316,7 @@ Compiler.prototype.componentCall = function (
   if (signature === null || signature === undefined) {
     // An undeclared accessor, or a member stubbed for corpus testing
     // (--t24-stub-members): accept the arguments as given and report.
-    signature = kinds.map((kind: unknown) => truthy(kind));
+    signature = kinds.map((kind) => kind === true);
     const detail = this.undeclaredAccessors.has(target.word)
       ? 'is not declared by its component; accepting its arguments'
       : 'is stubbed for testing';
@@ -1330,7 +1329,7 @@ Compiler.prototype.componentCall = function (
   // R.REC, ...) where the caller reads only the dynamic record. The
   // scalar is passed as an empty matrix, like '', and keeps its value.
   const placeholders: CallKinds = kinds.map((actual: boolean | null, i: number): boolean | null =>
-    actual === false && i < signature.length && truthy(signature[i]) ? null : actual,
+    actual === false && i < signature.length && signature[i] ? null : actual,
   );
   if (!compatibleCallKinds(placeholders, signature)) {
     this.error(`arguments disagree with component declaration for '${target.word}'`, target);
@@ -1338,7 +1337,7 @@ Compiler.prototype.componentCall = function (
   for (let i = 0; i < Math.min(placeholders.length, signature.length); i++) {
     const actual = placeholders[i];
     const matrix = signature[i];
-    if (actual === null && truthy(matrix)) {
+    if (actual === null && matrix) {
       args[i] = '((jbc_matrix){0})';
     }
   }

@@ -6,7 +6,7 @@
 import { Diagnostic, NumericConstant, Token } from '../core.ts';
 import type { Expr } from '../core.ts';
 import type { PyPath } from '../path.ts';
-import { PyError, at, casefold, contains, lstrip, partition, rstrip, slice, times, truthy, tupleKey } from '../py.ts';
+import { PyError, at, casefold, contains, lstrip, partition, rstrip, slice, times, tupleKey } from '../py.ts';
 import { Rational } from '../py.ts';
 import {
   BUILTINS,
@@ -223,7 +223,7 @@ export class Compiler {
     this.deferUnassignedReads = deferUnassignedReads;
     this.nextWarning = nextWarning;
     this.apiCall = apiCall;
-    this.componentMembers = truthy(componentMembers) ? componentMembers! : new Map();
+    this.componentMembers = componentMembers ?? new Map();
     this.undeclaredTables = new Set();
     this.undeclaredAccessors = new Set();
     this.warnedTables = new Set();
@@ -306,7 +306,7 @@ export class Compiler {
   }
 
   get following(): Token | null {
-    return truthy(this.tokens) ? this.tokens[0]! : null;
+    return this.tokens.length > 0 ? this.tokens[0]! : null;
   }
 
   advance(): void {
@@ -384,7 +384,7 @@ export class Compiler {
 
   hostOnly(token: Token, operation: string | null = null): void {
     if (this.browser) {
-      this.error(`${truthy(operation) ? operation : token.word} is unavailable in the browser`, token);
+      this.error(`${operation ? operation : token.word} is unavailable in the browser`, token);
     }
   }
 
@@ -428,7 +428,7 @@ export class Compiler {
   }
 
   assignmentError(message: string, token: Token, { warn = false }: { warn?: boolean } = {}): void {
-    if (truthy(this.forAssignments)) {
+    if (this.forAssignments.length > 0) {
       at(this.forAssignments, -1).reads.push([message, token, warn]);
       return;
     }
@@ -475,7 +475,7 @@ export class Compiler {
   checkedRead(v: Expr, token: Token): Expr {
     const read = `jbc_read(&(${v}), ${cString(token.word)}, ${this.location(token)})`;
     // Capture the value before a later operand can overwrite this slot.
-    return truthy(this.functions) || this.hasExpressionWrites ? this.temporary(read) : read;
+    return this.functions.size > 0 || this.hasExpressionWrites ? this.temporary(read) : read;
   }
 
   location(token: Token): string {
@@ -546,7 +546,7 @@ export class Compiler {
       }
       if (RECORD_VARIABLES.has(this.word) || SESSION_VARIABLES.has(this.word)) {
         const record = RECORD_VARIABLES.get(this.word);
-        const slot = truthy(record) ? record! : SESSION_VARIABLES.get(this.word)!;
+        const slot = record || SESSION_VARIABLES.get(this.word)!;
         this.advance();
         return this.postfix(this.temporary(`${slot}.value`), locateSource);
       }
@@ -668,9 +668,9 @@ export class Compiler {
       return this.postfix(this.functionCall()!, locateSource);
     } else if (this.tafcStrict && this.functions.has(word) && !this.names.has(word)) {
       this.tafcRejects(`the function '${word}' without parentheses`);
-    } else if (truthy(this.isUtfCall(word))) {
+    } else if (this.isUtfCall(word)) {
       return this.postfix(this.utfCall(), locateSource);
-    } else if (this.following!.word === '(' && truthy(this.componentCallMember(word))) {
+    } else if (this.following!.word === '(' && this.componentCallMember(word) !== null) {
       return this.postfix(this.componentCall(this.identifier(), { expression: true })!, locateSource);
     } else if (this.cFunctions.has(word) && this.following!.word === '(') {
       return this.postfix(this.temporary(this.cFunctionCall()), locateSource);
@@ -741,7 +741,7 @@ export class Compiler {
       return this.postfix(this.temporary(call), locateSource);
     } else if (word === 'INMAT' && this.following!.word === '(') {
       const opening = this.current;
-      if (truthy(this.argumentPositions) && truthy(at(this.argumentPositions, -1))) {
+      if (this.argumentPositions.length > 0 && at(this.argumentPositions, -1) !== 0) {
         this.tafcRejects('INMAT() in a later argument of a function');
       }
       this.advance();
@@ -768,7 +768,7 @@ export class Compiler {
         this.current.kind !== 'name' ||
         !(followingWord === ')' || followingWord === '(' || followingWord === '<') ||
         (followingWord === '<' && !this.matrices.has(this.word)) ||
-        (followingWord === '(' && truthy(this.componentCallMember(this.word)))
+        (followingWord === '(' && this.componentCallMember(this.word) !== null)
       ) {
         // An expression that is not a variable is assigned, as TAFC
         // PB201214 gives ASSIGNED(2) as 1 and UNASSIGNED(X + 1) as 0.
@@ -891,7 +891,7 @@ export class Compiler {
       ) {
         args.push('NULL');
       }
-      if (word === 'BITLOAD' && !truthy(args)) {
+      if (word === 'BITLOAD' && args.length === 0) {
         args.push('NULL');
       }
       if (word === 'COMPARE' && args.length === 2) {
@@ -961,7 +961,7 @@ export class Compiler {
       }
       if (word === 'SENTENCE') {
         this.needsArguments = true;
-        if (!truthy(args)) {
+        if (args.length === 0) {
           args.push('NULL');
         }
         args.push(this.location(target));
@@ -1123,7 +1123,7 @@ export class Compiler {
     } else if (this.current.kind === 'name' && STEP_OPERATORS.has(this.following!.word)) {
       const target = this.identifier();
       return this.variableExpression(target, this.variable(target.word), locateSource);
-    } else if (truthy(this.componentConstant(word))) {
+    } else if (this.componentConstant(word) !== null) {
       const [access, , literal, owner] = this.componentMembers.get(casefold(word))!;
       this.checkComponentAccess(this.current, access, owner);
       value = cString(literal);
@@ -1134,12 +1134,12 @@ export class Compiler {
       // TAFC PB201214 keeps a literal with a point as written (.5,
       // 1.50) and writes an integer without leading zeros (007 is 7)
       // (tests/tafc/literals-and-trim.b).
-      if (truthy(dot) && this.tafjLiterals) {
+      if (dot && this.tafjLiterals) {
         fraction = rstrip(fraction, '0');
-        word = (lstrip(whole, '0') || '0') + (truthy(fraction) ? dot + fraction : '');
+        word = (lstrip(whole, '0') || '0') + (fraction ? dot + fraction : '');
       }
       value = new NumericConstant(
-        cString(truthy(dot) ? word : lstrip(whole, '0') || '0'),
+        cString(dot ? word : lstrip(whole, '0') || '0'),
         Rational.parse(word[0] !== '.' ? word : '0' + word),
       );
     } else if (this.current.kind === 'string') {

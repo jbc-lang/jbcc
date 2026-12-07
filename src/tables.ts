@@ -8,7 +8,7 @@
 // expressions").
 
 import { NumericConstant } from './core.ts';
-import { PyError, Rational, truthy } from './py.ts';
+import { PyError, Rational } from './py.ts';
 
 // ------------------------------------------------- Python re, as needed
 
@@ -1127,7 +1127,7 @@ export function foldConstants(op: string, left: unknown, right: unknown): Ration
       (op === '^' || op === '**') &&
       b.denominator === 1n &&
       b.abs().compare(Rational.of(64)) <= 0 &&
-      (truthy(a) || b.compare(Rational.of(0)) >= 0)
+      (!a.isZero() || b.compare(Rational.of(0)) >= 0)
     ) {
       return a.pow(b.toBigInt());
     }

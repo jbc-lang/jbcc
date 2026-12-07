@@ -2,7 +2,7 @@
 
 import { Compiler } from './core.ts';
 import { Token, type Expr } from '../core.ts';
-import { isdigit, lower, pyEquals, pyInt, slice, truthy, tupleKey } from '../py.ts';
+import { isdigit, lower, pyEquals, pyInt, slice, tupleKey } from '../py.ts';
 import { C_FUNCTION_TYPES, RUNTIME_C_FUNCTIONS, SYSTEM_CONSTANTS } from '../tables.ts';
 import { cString } from '../text.ts';
 import { CommonBlock, Matrix, isCommonBlockName } from '../matrix.ts';
@@ -294,7 +294,7 @@ Compiler.prototype.callStatement = function (this: Compiler) {
     return;
   }
   const target = this.subroutineName();
-  if (this.word === '(' && truthy(this.componentCallMember(target.word))) {
+  if (this.word === '(' && this.componentCallMember(target.word) !== null) {
     this.componentCall(target);
     return;
   }
@@ -494,7 +494,7 @@ Compiler.prototype.declarationMember = function (
     this.dimensionCommonScalar(token);
     return;
   }
-  if (!common && truthy(this.formals.get(name))) {
+  if (!common && this.formals.get(name)) {
     const bounds = this.dimensionBounds();
     matrix = this.matrices.get(name)! as Matrix;
     const field = `${matrix.field}_storage`;

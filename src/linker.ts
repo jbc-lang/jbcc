@@ -3,7 +3,7 @@
 
 import { Diagnostic, host, packagePath, printStderr, readText, type Token } from './core.ts';
 import { PyPath } from './path.ts';
-import { PyError, casefold, repr, shlexJoin, shlexSplit, sorted, truthy } from './py.ts';
+import { PyError, casefold, repr, shlexJoin, shlexSplit, sorted } from './py.ts';
 import { Compiler } from './compiler/index.ts';
 import { Preprocessor } from './preprocessor.ts';
 import { SOURCE_ENCODINGS } from './tables.ts';
@@ -245,7 +245,7 @@ export function compileProgram(
       }
       throw new Diagnostic(`${path}:1:1: linked unit must declare a routine`);
     }
-    if (paths.length > 1 && truthy(unit.packageDirectives) && !linkPackages) {
+    if (paths.length > 1 && unit.packageDirectives.length > 0 && !linkPackages) {
       unit.error('package-aware linkage is unsupported', unit.packageDirectives[0]);
     }
     units.push(unit);
@@ -461,14 +461,14 @@ export function linkParts(
     // Only a linked program defines jbc_common_size (render_common_sizes);
     // a unit rendered alone, as the corpus checker does, sizes each
     // block from its own declaration.
-    features = [features, '#define JBC_COMMON_SIZES 1'].filter((x) => truthy(x)).join('\n');
+    features = [features, '#define JBC_COMMON_SIZES 1'].filter((x) => x !== '').join('\n');
   }
   for (const unit of units) {
     for (const warning of unit.warnings) {
       printStderr(String(warning));
     }
   }
-  if (truthy(builtinUsed)) {
+  if (('size' in builtinUsed ? builtinUsed.size : builtinUsed.length) > 0) {
     printStderr(builtinIncludeNote(builtinUsed), '');
   }
   const libraries = units.some((unit) => unit.usesMath) ? ['-lm'] : [];

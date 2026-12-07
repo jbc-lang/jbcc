@@ -2,7 +2,7 @@
 
 import { Compiler } from './core.ts';
 import { Token, printStderr } from '../core.ts';
-import { at, isdigit, lstrip, pyEquals, pyInt, slice, sliceList, sorted, times, truthy } from '../py.ts';
+import { at, isdigit, lstrip, pyEquals, pyInt, slice, sliceList, sorted, times } from '../py.ts';
 import {
   ASSIGNMENTS,
   ASSIGNMENT_PREFIXES,
@@ -136,7 +136,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       }
       this.advance();
       const target = this.localLabel();
-      if (!truthy(this.routine)) {
+      if (!this.routine) {
         this.emit(
           `if (!entry) jbc_numeric_error(${this.location(opening)}, ` +
             '"RETURN TO without an outstanding GOSUB");',
@@ -232,7 +232,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.advance();
     const onError = (this.word as string) === 'ON' && this.following!.word === 'ERROR';
     const [handle, key] =
-      onError || !truthy(this.word) || OUTPUT_END.has(this.word)
+      onError || !this.word || OUTPUT_END.has(this.word)
         ? ['NULL', 'NULL']
         : this.fileKey();
     const call = `jbc_release_lock(${handle}, ${key})`;
@@ -446,7 +446,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     if (['ON', 'OFF'].includes(this.word)) {
       state = (this.word as string) === 'ON' ? '"1"' : '"0"';
       this.advance();
-    } else if (!truthy(this.word) || OUTPUT_END.has(this.word) || stops.has(this.word)) {
+    } else if (!this.word || OUTPUT_END.has(this.word) || stops.has(this.word)) {
       // jbccom's HUSH takes ON, OFF or an expression.
       if (!this.tafjSyntax) {
         this.error('HUSH requires ON, OFF or an expression', opening);
@@ -480,14 +480,14 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const opening = this.current;
     this.advance();
     this.usesSleep = true;
-    const duration = !truthy(this.word) || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
+    const duration = !this.word || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
     this.emit(`jbc_sleep(${duration}, ${this.location(opening)});`);
   } else if (this.statementWord('RQM')) {
     // RQM is SLEEP under another name (guide, RQM).
     const opening = this.current;
     this.advance();
     this.usesSleep = true;
-    const duration = !truthy(this.word) || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
+    const duration = !this.word || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
     this.emit(`jbc_sleep(${duration}, ${this.location(opening)});`);
   } else if (this.statementWord('OUT')) {
     const opening = this.current;
@@ -508,7 +508,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     }
   } else if (this.statementWord('UNLOCK')) {
     this.advance();
-    if (truthy(this.word) && !OUTPUT_END.has(this.word)) {
+    if (this.word && !OUTPUT_END.has(this.word)) {
       this.emit(`(void)(${this.expression()});`);
     }
   } else if (this.statementWord('PROCREAD')) {
@@ -527,7 +527,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.hostOnly(opening);
     this.advance();
     this.usesSleep = true;
-    const timeout = !truthy(this.word) || OUTPUT_END.has(this.word) ? 'NULL' : this.expression();
+    const timeout = !this.word || OUTPUT_END.has(this.word) ? 'NULL' : this.expression();
     this.emit(`jbc_pause(${timeout}, ${this.location(opening)});`);
   } else if (this.statementWord('WAKE')) {
     this.advance();
@@ -611,7 +611,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const opening = this.current;
     this.advance();
     this.usesSleep = true;
-    const duration = !truthy(this.word) || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
+    const duration = !this.word || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
     this.emit(`jbc_msleep(${duration}, ${this.location(opening)});`);
   } else if (
     this.word === 'RANDOMIZE' &&
@@ -739,7 +739,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.advance();
     this.knownSystemName();
     const recordSlot = RECORD_VARIABLES.get(this.word);
-    const slot = truthy(recordSlot) ? recordSlot! : SESSION_VARIABLES.get(this.word)!;
+    const slot = recordSlot || SESSION_VARIABLES.get(this.word)!;
     this.advance();
     this.expect('=');
     this.emit(`jbc_assign_value(&${slot}, ${this.expression()});`);
@@ -762,7 +762,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.emit(`(void)${this.utfCall({ statement: true })};`);
   } else if (
     this.following!.word === '(' &&
-    truthy(this.componentCallMember(this.word)) &&
+    this.componentCallMember(this.word) !== null &&
     !this.usesMatrix(this.word, '(')
   ) {
     this.componentCall(this.identifier());
@@ -793,11 +793,11 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     }
     const operator = this.current;
     if (STEP_OPERATORS.has(this.word)) {
-      if (truthy(indices) || truthy(substring)) {
+      if (indices || substring) {
         this.error('increment and decrement require a variable or matrix element');
       }
       this.advance();
-      this.stepValue(start, operator, truthy(var_) ? var_! : this.variable(start.word));
+      this.stepValue(start, operator, var_ || this.variable(start.word));
       return;
     }
     if (!ASSIGNMENTS.has(this.word)) {
@@ -805,7 +805,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     }
     this.advance();
     let value = this.expression();
-    var_ = truthy(var_) ? var_! : this.variable(start.word);
+    var_ = var_ || this.variable(start.word);
     const base = `(${var_}.value ? ${var_}.value : "")`;
     // TAFC PB201214 compiles Text[1] += 1 too: the substring is read,
     // changed and written back.
@@ -823,15 +823,15 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       }
       previous = String(this.checkedRead(var_, start));
     }
-    if (truthy(indices) && (truthy(substring) || compound)) {
+    if (indices && (substring || compound)) {
       text = this.temporary(`jbc_array(${previous}, ${indices}, NULL)`);
     }
     if (compound) {
-      let old = truthy(indices) ? text : previous;
+      let old = indices ? text : previous;
       if (delimited) {
         text = old;
       } else {
-        if (truthy(substring)) {
+        if (substring) {
           old = this.temporary(`jbc_substring(${old}, ${substring}, NULL)`);
           if (operator.word !== ':=') {
             // TAFC PB201214 takes text in the substring as 0
@@ -849,10 +849,10 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     if (delimited) {
       const append = Number(operator.word === ':=');
       value = this.temporary(`jbc_field_replace(${text}, ${substring}, ${value}, ${append})`);
-    } else if (truthy(substring)) {
+    } else if (substring) {
       value = this.temporary(`jbc_substring(${text}, ${substring}, ${value})`);
     }
-    if (truthy(indices)) {
+    if (indices) {
       value = this.temporary(`jbc_array(${base}, ${indices}, ${value})`);
     }
     this.emit(`jbc_assign_value(&${var_}, ${value});`);
@@ -942,10 +942,10 @@ Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
     (t, i) =>
       (t.kind === 'symbol' && STEP_OPERATORS.has(t.word)) ||
       (t.kind === 'name' && EXPRESSION_WRITES.has(t.word) && tokens[i + 1]!.word === '(') ||
-      (truthy(this.componentMembers) &&
+      (this.componentMembers.size > 0 &&
         t.kind === 'name' &&
         tokens[i + 1]!.word === '(' &&
-        truthy(this.componentCallMember(t.word))) ||
+        this.componentCallMember(t.word) !== null) ||
       (t.word === 'CALLC' && tokens[i + 1]!.word === 'JBASESubroutineExist'),
   );
   this.hasUnstructuredJumps = tokens.some(
@@ -1035,12 +1035,14 @@ Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
         this.advance();
       }
     }
-    if (truthy(this.word)) {
+    if (this.word) {
       this.error('unexpected text after final END');
     }
   }
-  if (truthy(this.pendingAssignmentError) && !this.hasGoto) {
-    const [message, token] = this.pendingAssignmentError!;
+  // Set by this.sequence(), which TypeScript cannot see.
+  const pending = this.pendingAssignmentError as readonly [string, Token] | null;
+  if (pending && !this.hasGoto) {
+    const [message, token] = pending;
     this.error(message, token);
   }
   if (this.hasGoto) {
@@ -1090,7 +1092,7 @@ Compiler.prototype.resetSkippedSteps = function (
 };
 
 Compiler.prototype.signature = function (this: Compiler): string {
-  if (!truthy(this.routine)) {
+  if (!this.routine) {
     return this.needsArguments ? 'int main(int argc, char **argv)' : 'int main(void)';
   }
   return routineSignature(
@@ -1150,9 +1152,9 @@ Compiler.prototype.render = function (
   lines.push(`static int body_${u}(struct frame_${u} *frame, int entry)`, '{');
   lines.push('    (void)frame;', '    (void)entry;');
   if (
-    truthy(this.loops) ||
+    this.loops !== 0 ||
     this.hasGoto ||
-    (truthy(this.returnTargets) && truthy(this.gosubSites))
+    (this.returnTargets.size > 0 && this.gosubSites.size > 0)
   ) {
     lines.push('    struct jbc_buffer *entry_mark = jbc_buffers;');
     for (const step of [...this.savedSteps.values(), ...this.forCandidates]) {
@@ -1164,7 +1166,7 @@ Compiler.prototype.render = function (
     roots.push('NULL');
     lines.push('    const char **live[] = {' + roots.join(', ') + '};');
   }
-  if (truthy(this.labels)) {
+  if (this.labels.size > 0) {
     lines.push('    switch (entry) {');
     for (const name of this.labels.keys()) {
       const n = this.targets.get(name);
@@ -1174,7 +1176,7 @@ Compiler.prototype.render = function (
   }
   for (let i = 0; i < this.body.length; i++) {
     let line = this.body[i]!;
-    if (this.gosubSites.has(i) && truthy(this.returnTargets)) {
+    if (this.gosubSites.has(i) && this.returnTargets.size > 0) {
       const indent = '    ' + line.slice(0, line.length - lstrip(line).length);
       lines.push(indent + '{');
       lines.push(indent + '    int resume = ' + lstrip(line));
@@ -1192,7 +1194,7 @@ Compiler.prototype.render = function (
       if (this.gotoSites.has(i)) {
         const [gotoTarget, gotoFors] = this.gotoSites.get(i)!;
         const resets = this.resetSkippedSteps(gotoTarget, gotoFors);
-        if (truthy(resets)) {
+        if (resets) {
           const indent = times(' ', line.length - lstrip(line).length);
           line = indent + resets + lstrip(line);
         }
@@ -1206,7 +1208,7 @@ Compiler.prototype.render = function (
     lines.push(`    frame.arg${i} = arg${i};`);
   }
   // Before any COMMON storage exists, whose start depends on it.
-  if (!truthy(this.routine) && !this.prime) {
+  if (!this.routine && !this.prime) {
     lines.push('    jbc_emulation_prime = 0;');
   }
   for (const [name, block] of this.commons) {
@@ -1222,7 +1224,7 @@ Compiler.prototype.render = function (
       );
     }
   }
-  if (!truthy(this.routine)) {
+  if (!this.routine) {
     // The default select list an EXECUTE caller passed.
     lines.push('    jbc_init_lists();');
     if (this.usesStartupClock) {
@@ -1248,14 +1250,14 @@ Compiler.prototype.render = function (
   }
   // Each unit runs at its own precision: the first PRECISION in it, or
   // 4. A routine restores its caller's on return (observed TAFC run).
-  if (truthy(this.routine)) {
+  if (this.routine) {
     lines.push('    int saved_precision = jbc_precision;');
   }
   const precision = this.defaultPrecision == null ? DEFAULT_PRECISION : this.defaultPrecision;
   lines.push(`    jbc_precision = ${precision};`);
   const seqScope =
-    truthy(this.routine) &&
-    (this.usesSequential || truthy(this.calls) || this.hasIndirectCall);
+    Boolean(this.routine) &&
+    (this.usesSequential || this.calls.length > 0 || this.hasIndirectCall);
   if (seqScope) {
     lines.push('#ifdef JBC_SEQUENTIAL', '    ++jbc_seq_depth;', '#endif');
   }
@@ -1263,7 +1265,7 @@ Compiler.prototype.render = function (
   if (this.opensLocalFiles) {
     lines.push('    jbc_close_local_files(&frame);');
   }
-  if (truthy(this.routine)) {
+  if (this.routine) {
     lines.push('    jbc_precision = saved_precision;');
   }
   if (this.isFunction) {
@@ -1294,7 +1296,7 @@ Compiler.prototype.render = function (
       '#endif',
     );
   }
-  if (!truthy(this.routine)) {
+  if (!this.routine) {
     lines.push('    jbc_finish();', '    return 0;');
   }
   return [...lines, '}', ''].join('\n');
