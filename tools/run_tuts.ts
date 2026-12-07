@@ -358,9 +358,10 @@ function compile_cached(path: string, root: string, directories: string[], { cac
         if (unit instanceof Diagnostic) {
           store_unit(entry, 'diagnostic', unit.message);
         } else {
-          const state: Record<string, unknown> = { ...unit };
-          delete state.component_members;
-          delete state.next_warning;
+          // The members and the warning callback are the worker's, not the unit's.
+          const { componentMembers, nextWarning, ...state } = unit;
+          void componentMembers;
+          void nextWarning;
           store_unit(entry, 'unit', state);
         }
       }
