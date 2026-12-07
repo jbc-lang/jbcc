@@ -126,10 +126,36 @@ checks below, and each step ends with the full replay.
   from `src/`, so the tools' `instanceof` checks see the compiler's
   errors. It goes with the tools in step 6.
 
-### Step 3: paths
+### Step 3: paths (done for the compiler)
 
-Replace `PyPath` with plain strings and `node:path`, or a small path type
-only where one earns its place. `src/path.ts` goes.
+- `src/` takes plain path strings: `Token.path`, `Compiler`, the
+  preprocessor's directories and resolvers, `compileUnit`,
+  `compileProgram`, `translate`, the `Host` (`readBytes`, `isFile`,
+  `resolve`, `packageDir`), `DriverSystem` and `CliSystem`. Paths are
+  compared and keyed by their text. The Node host uses `node:path`; the
+  compiler modules import nothing from `node:`, so they still run in a
+  browser.
+- Kind 2 kept, in `src/paths.ts` with tests in `tests/paths.test.ts`:
+  `joinPath` (`str(PurePosixPath(*segments))`: repeated slashes and `.`
+  dropped, a trailing slash dropped, `..` kept, exactly two leading
+  slashes kept, `''` is `.`, an absolute segment starts again) and
+  `parentPath` (`.parent`). The text reaches diagnostics and the C's
+  source locations through the CLI's path arguments (`-o`, sources,
+  `-I`, normalised as argparse's `type=Path` did), the paths of included
+  files (the including file's parent or an include directory joined with
+  the name as written, `..` and all) and the built-in `JBC.h`.
+  `path.posix.normalize` and `join` would resolve `..` and change them.
+- Recorded jobs pass their paths through unchanged: the recorder kept
+  `str(Path)`, already in that form.
+- `src/path.ts` moved to `tools/py_path.ts` for `check_corpus`,
+  `api_coverage`, `run_tuts` and `tafc_crosscheck`, whose reports print
+  paths and take names, stems, parents and relative paths the pathlib
+  way; they convert with `String()` and `new PyPath()` where they call
+  the compiler or the Host, and `check_corpus` turns its path options
+  into `PyPath`s after parsing. `t24_components`, `count_usage`,
+  `probe_coverage`, the replay and the Bun suites (except
+  `tafc_probes`, which calls `tafc_crosscheck`) use strings. It goes with
+  the tools in step 6.
 
 ### Step 4: regular expressions
 
@@ -180,7 +206,7 @@ differ (16 tests in the R19 TUT run).
 
 ## Done when
 
-- `tools/py_compat.ts`, `src/path.ts`, `tools/corpus_py.ts` and the argparse copies
+- `tools/py_compat.ts`, `tools/py_path.ts`, `tools/corpus_py.ts` and the argparse copies
   are gone, and no name starts with `Py` or `py`.
 - No snake_case function or method names, and no `any` outside
   deliberate JSON boundaries.
