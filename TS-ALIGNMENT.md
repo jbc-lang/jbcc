@@ -157,11 +157,40 @@ checks below, and each step ends with the full replay.
   `tafc_probes`, which calls `tafc_crosscheck`) use strings. It goes with
   the tools in step 6.
 
-### Step 4: regular expressions
+### Step 4: regular expressions (done for the compiler)
 
-Write the patterns as JavaScript regex literals, with the `u` or `v` flag
-where Unicode classes matter. `PyPattern` and `PyMatch` go. Python's
-Unicode `\s` and `\w` stay explicit classes where they reach the output.
+- `PyPattern`, `PyMatch` (both copies) and the preprocessor's `reMatch`
+  and `reFullmatch` are gone. The lexer's and preprocessor's patterns are
+  regex literals, or `new RegExp` where they are built from `NAME` or
+  the jBC classes. `re.match(s, pos)` became a sticky (`y`) pattern run
+  with `matchAt` (set `lastIndex`, `exec`), `fullmatch` a pattern that
+  ends in `$`, `start(n)` the `d` flag's indices, `end()` `matchEnd`.
+  TOKEN's `lastgroup` is the named group that matched (`tokenKind`),
+  INCLUDE's `lastindex` the quoted or bare name group (`includeName`),
+  and a routine header's `TOKEN.fullmatch(name).lastgroup == 'name'` is
+  `NAME` matching the name whole.
+- Kind 2 kept, with tests in `tests/text.test.ts` and
+  `tests/patterns.test.ts` (expected values from Python): Python's
+  Unicode `\s` and `\w` are `JBC_SPACE` and `JBC_WORD` in
+  `src/jbc-text.ts` (equal to Python 3.15's over every code point). They
+  reach the output where PROGRAM names end (white space), where an
+  INCLUDE line separates and ends its name, and in INCLUDE's `REM\b`
+  (`REM(?![JBC_WORD])`), which decides whether `$INSERT X ; REMé` is an
+  include. Python's `.` stays `[^\n]` (JavaScript's `.` also stops at
+  `\r`, U+2028 and U+2029) in TOKEN, SOURCE_CONTINUATION, INCLUDE and
+  PACKAGE_ARGUMENT; TOKEN keeps the `u` flag so an astral character is
+  one symbol. Spans are UTF-16 indices, and columns are still counted in
+  code points where a token is made.
+- Plain JavaScript where Python's behaviour cannot differ: the
+  directive patterns (ASCII words under `re.IGNORECASE | re.ASCII`) use
+  `i` without `u`, which folds ASCII letters only, and JavaScript's ASCII
+  `\b`; Python's `$` before a final newline needs no lookahead, because
+  every pattern runs on single lines, which hold no `\n`, and
+  `fullmatch` anchors at the very end anyway. `Rational.parse` reads
+  number tokens, which are ASCII digits.
+- The tools keep their own Python regex translation in
+  `tools/corpus_py.ts` until step 6; it takes `JBC_SPACE` and `JBC_WORD`
+  from `src/jbc-text.ts`.
 
 ### Step 5: the compiler's structure
 
