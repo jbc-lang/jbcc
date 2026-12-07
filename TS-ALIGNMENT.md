@@ -326,14 +326,54 @@ checks below, and each step ends with the full replay.
   `TextDecoder` (an invalid byte becomes U+FFFD) where Python used
   surrogateescape; R19's files are valid UTF-8, so the parity runs do
   not show a difference. `pyFormat` and `pyText` in `tests/support.ts`
-  wait for step 7. The worker-memory question (Node against Bun) is
+  waited for step 7. The worker-memory question (Node against Bun) is
   not decided here.
 
-### Step 7: tests
+### Step 7: tests (done)
 
-The Bun suites are a translation of the pytest suites. Rename and group
-them as TypeScript tests would be, keep every case, and drop helpers that
-only existed to mirror pytest fixtures.
+- Test names are sentences in bun:test style: `test_snake_case` became
+  `'snake case'`, with jBC keywords and acronyms upper case (`'STOP and
+  ABORT from routine'`, `'TAFC strict rejects'`). A parametrised
+  `test_name[id]` is a `describe('name')` around its loop, with one test
+  per case named by the case's id, so `bun test -t 'damaged file'` runs
+  one group. Three ids were rewritten to say what they mean: the C units
+  of c_batch are named by their JSON, `constant division by zero` cases
+  end in "is rejected" or "divides at runtime", and `run mode` cases say
+  whether the program is kept and whether -v is on.
+- Every case is kept. The suites ran on hpz with bun's JUnit reporter
+  before and after: 1,706 tests both times, all passing, and every name
+  before maps by the renaming rule (plus the three rewritten ids and the
+  moved files) onto exactly one name after, with none left over.
+- `tests/support.ts` names its helpers after what they do:
+  `fillTemplate` (was `pyFormat`), `decodeOutput` (`pyText`),
+  `temporaryDirectory` (`tmp_path`), `runOrThrow` (`check`),
+  `nativeCompiler` (the `compiler` fixture) with `compileAndRun`, `cFile`
+  and `directory`, `expectRunMatches`, `expectUnassignedWarning`; a run's
+  `returncode` is its `status`. `withEnv` (process.env plus and minus
+  variables), `latin1`, `expectBytes` and `expectRun` replace five local
+  copies of the status/stdout/stderr comparison, four of the latin1 view
+  and three environment builders. Local helpers named after Python
+  calls are named after what they do (`runWithPid`, `stdoutOf`,
+  `shellQuote` and `shellWords`, `outputLines`, `textLines`, the terminal
+  suite's `Child`), and their comments no longer describe the Python.
+- The suites' snake_case names (125 locals, parameters, helpers and
+  `utfBuild`'s options) are camelCase, by the codemod of steps 1 and 6.
+  The JSON keys the corpus tests read (`nominal_arity`, `jbcc_support`,
+  `c99_checked_units`, `include_lookups`, …) keep their names.
+- Files: `corpus.test.ts` held four areas; the missing backends moved to
+  `backends.test.ts` and the UTF unit tests and run_tuts to
+  `unit_tests.test.ts`. The terminal suite's libc bindings, pty modes and
+  child processes moved to `tests/pty.ts`. Each suite starts with what it
+  tests and names its pytest twin.
+- `any`: the corpus report is one JSON boundary (`type Report = any`);
+  the callbacks that took `any` take `ApiEntry`, `ApiForm` and
+  `IncludeLookup`.
+- Left as they are: the jBC text, path and pattern tests still name
+  Python, whose behaviour they pin (kind 2), and `hashed_files` runs the
+  jfiles models, which are Python. The expect() count went from 5,470 to
+  about 5,444 (it varies by a few between runs, with polling loops):
+  `routines`' comparison made three expect() calls where the shared
+  `expectRun` makes one that checks the same status and bytes.
 
 ## Checks
 
@@ -359,9 +399,19 @@ differ (16 tests in the R19 TUT run).
 
 - `tools/py_compat.ts`, `tools/py_path.ts`, `tools/corpus_py.ts` and the argparse copies
   are gone (step 6), and no name starts with `Py` or `py` (step 7 for
-  `tests/support.ts`).
+  `tests/support.ts`). *Holds:* no identifier in `src/`, `tools/`,
+  `tests/` or `bin/` starts with `Py` or `py`.
 - No snake_case function or method names, and no `any` outside
-  deliberate JSON boundaries.
+  deliberate JSON boundaries. *Holds:* the codemod lists no snake_case
+  declaration left except the JSON keys it keeps (the tools' report keys,
+  the replay store's recorded keys, three API coverage keys the corpus
+  tests read); `any` is left in two places, the replay's recorded JSON
+  (`type Json`) and the corpus report (`type Report`).
 - The compiler is split by concern, not by `compiler.py` line ranges.
+  *Holds* (step 5).
 - The full replay passes, and the corpus and TUT runs agree by content
-  with the phase 5 reports.
+  with the phase 5 reports. *The replay holds* (every step, last at the
+  end of step 7). *Left:* step 6 compared the tools by content on R19's
+  ST components, all of R13 and `run_tuts --limit 200`; the full corpus
+  scans (R07–R19) and the whole R19 TUT run are still to be compared with
+  the phase 5 reports on hpz before the realignment merges.
