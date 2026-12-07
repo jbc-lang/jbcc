@@ -5,6 +5,14 @@ npm as `@jbc-lang/jbcc`. Everything moves: the compiler, the tests, the
 tools and jfiles. When the move is done no Python is left in the
 repository and jbcc is no longer released on PyPI.
 
+## Where the work lives
+
+All of the rewrite, this plan included, is on one branch, `port/harness`.
+`main` stays as it is, with the Python compiler, and the playground and
+the documentation are not updated for now. The npm releases of
+`@jbc-lang/jbcc` are published from `port/harness`; when it merges into
+`main` is decided later.
+
 ## Goals
 
 - **Translation speed.** Start in about 10 ms instead of about 55 ms, and
@@ -205,6 +213,10 @@ tests whose output depends on the date or time of the run.
 
 ### Phase 5a: TypeScript realignment
 
+Status: done. Steps 0–7 of TS-ALIGNMENT.md, with the full replay, the R19
+and R13 corpus scans and the whole R19 TUT run agreeing with the phase 5
+reports.
+
 Parked before phase 6. The literal port reads as Python written in
 TypeScript: Python's string helpers, `PyPath`, snake_case names, a
 `Compiler` split by `compiler.py` line ranges, and copies of argparse and
@@ -217,7 +229,7 @@ Tool output, CLI help and error text, and report formatting may change.
 
 ### Phase 6: the playground
 
-Starts after phase 5a.
+Starts after phase 5a. Parked: the playground is not updated for now.
 
 - Replace the Pyodide worker with a direct import of `browser.ts`.
   `browser.py` and `jbcc-wheel.mjs` go away; the playground pins
@@ -236,6 +248,10 @@ same output for every fixture and every hashed file in the TAFC test
 data. Its last PyPI release gets a note pointing to npm.
 
 ### Phase 8: switch over
+
+The npm release can come first, from `port/harness`; the steps that
+touch `main`, the playground and the documentation wait until that is
+decided.
 
 - Release `@jbc-lang/jbcc` 0.19.0 (continuing the Python version line)
   through a `publish.yml` workflow with npm trusted publishing.
