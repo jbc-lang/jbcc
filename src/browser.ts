@@ -6,7 +6,7 @@ import { Diagnostic, SourceLimitError, Token, type Expr } from './core.ts';
 import { compileProgram, readRuntime } from './linker.ts';
 import { PyPath } from './path.ts';
 
-export { Diagnostic, SourceLimitError, readRuntime as read_runtime };
+export { Diagnostic, SourceLimitError, readRuntime };
 
 export type IncludeResolver = (source: PyPath, name: string, line: number, column: number) => PyPath | null;
 export type SourceFilter = (path: PyPath, source: string) => string;
