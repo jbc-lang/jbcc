@@ -61,23 +61,23 @@ focused tests that pin its behaviour where it reaches the output.
 Each step is a series of small commits. Each commit passes the per-change
 checks below, and each step ends with the full replay.
 
-### Step 0: make the gate independent of internals
+### Step 0: make the gate independent of internals (done)
 
-The replay (`tools/port/replay.ts`) compares, besides the C and the
-diagnostics, compiler internals read by their Python names: a unit's
-`calls`, `call_symbol`, `signature`, `package_directives` and the render
-helpers. The first rename would break it, so it changes first:
-
-- Compare only what stays fixed: rendered units and programs, runtime
-  features, diagnostics and warnings, exit statuses. Drop the internal
-  structures, or reduce them to what reaches the C.
-- Leave out stderr that comes from CLI parsing (usage errors, help), which
-  may now change; keep the compiler's own diagnostics.
-- Drop `tools/port/replay.py` and the recorder from the gate: the stores
-  are the reference now, and Python is not needed to read them.
-- Add a fast mode: the `tests` store (1,810 jobs) and a fixed, checked-in
-  sample of the corpus stores.
-- Time the full replay of all 132,140 jobs and record it here.
+- The replay compares only what stays fixed: units' C and the C fragments
+  the tools link them with, programs' C, diagnostics and warnings, exit
+  statuses. Compiler internals, CLI usage and help text, and the names of
+  errors that are not diagnostics are left out.
+- It calls the compiler through typed imports, and the recorded Python
+  option names are translated in one place, so a rename is carried
+  through by the type checker instead of crashing the replay.
+- The stores are the reference; Python is not needed to replay them.
+- `--fast` replays the tests store and a fixed sixteenth of each corpus
+  store (9,050 jobs).
+- A gap closed on the way: the first recordings kept no C for 39,460
+  units (30% of the corpus jobs), those that omit an argument in a call,
+  because the recorder rendered their empty arguments without
+  signatures. `replay.py --fill` replayed them once through the Python
+  compiler and recorded their C; all of them match.
 
 ### Step 1: names
 
@@ -138,8 +138,8 @@ only existed to mirror pytest fixtures.
 
 | When | What | Cost |
 |---|---|---|
-| Every commit | `bunx tsc --noEmit -p .`, `bun test`, fast replay (step 0) | minutes |
-| End of each step | Full replay of all 132,140 recorded jobs | to be timed in step 0; no Clang |
+| While working | `bun tools/port/replay.ts --fast` | about 16 s |
+| Every commit | `just ts-gate`: `tsc`, `bun test`, full replay of all 132,140 jobs | replay about 3.5 min on the Mac, no Clang |
 | Before the realignment merges | Corpus scans (R07–R19) and the R19 TUT run, on hpz | about an hour each |
 
 The corpus scans and the TUT run add little for compiler-only changes:

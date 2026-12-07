@@ -9,9 +9,19 @@ replayed outputs equal the recorded ones (see comparable()).
 
 This proves that a store is a complete description of the calls it holds;
 tools/port/replay.ts runs the same jobs through the TypeScript compiler.
+
+    python3 tools/port/replay.py STORE --fill [-j JOBS]
+
+fills in the summary of each compile_unit job whose recorded summary
+failed. The first recordings rendered a unit's empty arguments without
+signatures, which raised KeyError for every unit that omits an argument,
+so those jobs kept no C. --fill replays them, renders with the unit's own
+signatures (jobs.own_signatures) and writes the summary into the job. It
+writes no blobs: the replay compares the rendering's hash.
 """
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -371,6 +381,56 @@ def run_job(store_root, name):
     return name, 'same', ''
 
 
+def fill_job(store_root, name):
+    """Replay a compile_unit job whose summary failed and write the
+    summary it gives now into the job."""
+    global STORE, JOB
+    STORE = STORE or Store(store_root)
+    path = STORE.jobs / f'{name}.json'
+    JOB = json.loads(path.read_bytes())
+    collected = {
+        'next_warnings': [],
+        'api_calls': [],
+        'filter_input_differs': [],
+    }
+    Path.read_text = read_text
+    Path.is_file = is_file
+    put = STORE.put
+    STORE.put = lambda data: hashlib.sha256(
+        data.encode('utf-8', errors='surrogateescape')
+        if isinstance(data, str)
+        else data
+    ).hexdigest()
+    saved_stderr = sys.stderr
+    sys.stderr = io.StringIO()
+    try:
+        outputs = replay_unit(JOB, collected)
+    except Miss as miss:
+        return name, 'miss', str(miss)
+    finally:
+        Path.read_text = original_read_text
+        Path.is_file = original_is_file
+        STORE.put = put
+        sys.stderr = saved_stderr
+    if 'unit' not in outputs:
+        return name, 'unfilled', repr(outputs.get('summary_error'))[:300]
+    # The replay fills lists the job's inputs hold (package_directives),
+    # so the job written back is read afresh.
+    job = json.loads(path.read_bytes())
+    recorded = dict(job['outputs'])
+    del recorded['summary_error']
+    for key, value in recorded.items():
+        if key in outputs and outputs[key] != value:
+            return name, 'differs', f'{key} changed on replay'
+    recorded['unit'] = outputs['unit']
+    job['outputs'] = recorded
+    job['filled'] = True
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(job))
+    os.replace(temporary, path)
+    return name, 'filled', ''
+
+
 def first_difference(recorded, replayed, prefix=''):
     if isinstance(recorded, dict) and isinstance(replayed, dict):
         for key in sorted(set(recorded) | set(replayed)):
@@ -388,8 +448,27 @@ def main():
     parser.add_argument('-j', '--jobs', type=int, default=os.cpu_count())
     parser.add_argument('--kind')
     parser.add_argument('--show', type=int, default=10)
+    parser.add_argument('--fill', action='store_true')
     args = parser.parse_args()
     store = Store(args.store)
+    if args.fill:
+        names = [
+            name
+            for name, job in store.each_job()
+            if job['kind'] == 'compile_unit'
+            and 'summary_error' in job['outputs']
+        ]
+        counts = {'filled': 0, 'unfilled': 0, 'differs': 0, 'miss': 0}
+        with ProcessPoolExecutor(args.jobs) as pool:
+            for name, verdict, detail in pool.map(
+                fill_job, [args.store] * len(names), names, chunksize=16
+            ):
+                counts[verdict] += 1
+                if verdict != 'filled' and args.show:
+                    args.show -= 1
+                    print(f'{verdict}: {name}: {detail}')
+        print(json.dumps({'jobs': len(names), **counts}))
+        return 0 if counts['filled'] == len(names) else 1
     names = [
         name
         for name, job in store.each_job()

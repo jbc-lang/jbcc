@@ -1,35 +1,71 @@
-// Replay recorded jobs through the TypeScript compiler and compare them
-// with the Python outputs the recorder stored.
+// Replay recorded jobs through the TypeScript compiler and compare what
+// must stay fixed with the outputs the Python compiler gave.
 //
-//   bun tools/port/replay.ts STORE [-j JOBS] [--kind KIND] [--show N] [--job NAME]
+//   bun tools/port/replay.ts [STORE ...] [--fast] [-j JOBS] [--kind KIND]
+//                            [--show N] [--job NAME]
 //
-// This is the acceptance check of TS-REWRITE.md: every job of every store
-// must come out "same". tools/port/replay.py is the Python twin; both
-// apply the same comparison (comparable()).
+// With no STORE, every store under .cache/port is replayed. --fast replays
+// the tests store and every job of the corpus stores whose name starts
+// with 0 (a fixed sixteenth, chosen by the job's hash).
+//
+// The stores are the reference: recorded once from the Python compiler,
+// they need no Python to replay. What is compared is what TS-ALIGNMENT.md
+// keeps fixed: the C (a unit's rendering and the C fragments the tools
+// link it with, a program's source), the compiler's diagnostics and
+// warnings, and exit statuses. Compiler internals, the CLI's usage and
+// help text, and the class names of errors that are not diagnostics are
+// left out, so renaming and restructuring the compiler does not change a
+// verdict.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 
+import { main as cliMain, CliExit, type CliSystem } from '../../src/cli.ts';
+import type { Compiler } from '../../src/compiler/index.ts';
 import {
   Diagnostic,
+  SourceEncodingError,
+  SourceLimitError,
   Token,
   encodeUtf8,
   setHost,
   type Host,
 } from '../../src/core.ts';
-import { PyOSError, PyError } from '../../src/py.ts';
+import {
+  compile_program,
+  compile_unit,
+  read_runtime,
+  runtime_features,
+  type CompileProgramOptions,
+  type CompileUnitOptions,
+  type MemoryLock,
+} from '../../src/linker.ts';
+import { PyOSError } from '../../src/py.ts';
 import { PyPath } from '../../src/path.ts';
+import {
+  render_empty_arguments,
+  render_exit_callbacks,
+  render_indirect_calls,
+  render_subroutine_exists,
+  render_utf_targets,
+  routine_signature,
+} from '../../src/render.ts';
 
 const ROOT = path.resolve(import.meta.dir, '../..');
 const PACKAGE = path.join(ROOT, 'src/jbcc');
+const STORES = path.join(ROOT, '.cache/port');
 const RUNTIME_MARK = '\0jbcc-runtime\0';
+
+/** Recorded JSON: its shape depends on the job's kind. */
+type Json = any; // any: recorded JSON
 
 // ------------------------------------------------------------------ store
 
 type Job = {
   kind: 'main' | 'compile_program' | 'compile_unit';
-  inputs: any; // any: recorded JSON, shape depends on kind
+  inputs: Json;
   cwd: string;
   files: Record<string, { blob: string } | { oserror: [number, string] }>;
   probes: Record<string, boolean>;
@@ -37,7 +73,7 @@ type Job = {
   resolves: Record<string, string | null | { raise: { error: string; message: string } }>;
   next_warnings: string[];
   api_calls: unknown[];
-  outputs: any; // any: recorded JSON
+  outputs: Json;
 };
 
 class Store {
@@ -46,7 +82,6 @@ class Store {
     return readFileSync(path.join(this.root, 'blobs', name));
   }
   text(name: string): string {
-    // The recorder wrote str.encode('utf-8', 'surrogateescape').
     return new TextDecoder('utf-8').decode(this.blob(name));
   }
   job(name: string): Job {
@@ -60,13 +95,14 @@ class Store {
   }
 }
 
-/** The blob name Python's Store.put gives a text. */
-function blobName(text: string): string {
+/** The hash a recorded rendering is kept under. */
+function hashText(text: string): string {
   return createHash('sha256').update(encodeUtf8(text)).digest('hex');
 }
 
 // ------------------------------------------------------------------- host
 
+/** The replay needed something the job did not record. */
 class Miss extends Error {}
 
 function fileKey(p: PyPath | string): string {
@@ -76,27 +112,26 @@ function fileKey(p: PyPath | string): string {
   return text;
 }
 
-/** Python's Path.resolve() (not strict) on the real filesystem: resolve
- * the longest existing prefix, then append the rest. */
-export function pythonResolve(p: string, cwd: string): string {
-  let absolute = path.isAbsolute(p) ? p : path.join(cwd, p);
-  absolute = path.normalize(absolute);
+/** Resolve the longest existing prefix of p on the real filesystem, then
+ * append the rest, as the recording did (Python's non-strict resolve). */
+export function resolveRecorded(p: string, cwd: string): string {
+  const absolute = path.normalize(path.isAbsolute(p) ? p : path.join(cwd, p));
   const parts = absolute.split('/').filter(Boolean);
   for (let i = parts.length; i >= 0; i--) {
     const prefix = '/' + parts.slice(0, i).join('/');
-    if (existsSync(prefix)) {
-      try {
-        const real = realpathSync(prefix);
-        const rest = parts.slice(i);
-        return rest.length ? path.join(real, ...rest) : real;
-      } catch {
-        continue;
-      }
+    if (!existsSync(prefix)) continue;
+    try {
+      const real = realpathSync(prefix);
+      const rest = parts.slice(i);
+      return rest.length ? path.join(real, ...rest) : real;
+    } catch {
+      continue;
     }
   }
   return absolute;
 }
 
+/** The compiler's view of the filesystem: only what the job recorded. */
 class ReplayHost implements Host {
   stderr = '';
   stdout = '';
@@ -119,7 +154,7 @@ class ReplayHost implements Host {
     return this.job.probes[key]!;
   }
   resolve(p: PyPath): PyPath {
-    return new PyPath(pythonResolve(String(p), this.job.cwd));
+    return new PyPath(resolveRecorded(String(p), this.job.cwd));
   }
   cwd(): string {
     return this.job.cwd;
@@ -138,75 +173,123 @@ class ReplayHost implements Host {
   }
 }
 
-// ------------------------------------------------------- JSON like jobs.py
+// -------------------------------------------------- outputs as recorded
 
-function token(t: Token | null | undefined): unknown {
+/** A token as the recorder wrote it: word, kind, line, column, path. */
+function tokenRecord(t: Token | null | undefined): unknown {
   return t ? [t.word, t.kind, t.line, t.column, String(t.path)] : null;
 }
 
-/** jobs.plain(): tuples become lists, paths strings, tokens lists. */
+/** A value as the recorder's plain() wrote it. */
 function plain(value: unknown): unknown {
   if (value === null || value === undefined) return null;
   if (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') return value;
   if (value instanceof String) return value.toString();
   if (value instanceof PyPath) return String(value);
-  if (value instanceof Token) return { token: token(value) };
+  if (value instanceof Token) return { token: tokenRecord(value) };
   if (value instanceof Map) {
     const out: Record<string, unknown> = {};
     for (const [k, v] of value) out[String(k)] = plain(v);
     return out;
   }
-  if (value instanceof Set) return [...value].map(plain).sort((a, b) => (reprKey(a) < reprKey(b) ? -1 : 1));
+  if (value instanceof Set) {
+    return [...value].map(plain).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+  }
   if (Array.isArray(value)) return value.map(plain);
   return { repr: String(value), type: typeof value };
 }
 
-function reprKey(value: unknown): string {
-  return JSON.stringify(value);
+/** The diagnostic classes, whose name and message stay fixed. Any other
+ * error is compared only as an error. */
+function errorRecord(e: unknown): { error: string; message?: string } {
+  if (e instanceof SourceLimitError) return { error: 'SourceLimitError', message: e.message };
+  if (e instanceof Diagnostic) return { error: 'Diagnostic', message: e.message };
+  if (e instanceof SourceEncodingError) return { error: 'SourceEncodingError', message: e.message };
+  return { error: 'other' };
 }
 
-function error(e: unknown): { error: string; message: string } {
-  if (e instanceof Error) {
-    const name = e instanceof PyError ? e.pyType : e.name;
-    return { error: name, message: e instanceof Diagnostic ? e.message : String(e.message) };
+// ------------------------------------------------- recorded options
+
+/** The recorded keyword arguments of compile_unit, by their Python names,
+ * as the TypeScript options. Every recorded name must be handled here. */
+function unitOptions(recorded: Record<string, Json>, store: Store, job: Job, collected: Collected): CompileUnitOptions {
+  const r = callbacks(recorded, store, job, collected);
+  const options: CompileUnitOptions = {
+    source_encoding: r.source_encoding,
+    separate_external_arities: r.separate_external_arities,
+    defer_unassigned_reads: r.defer_unassigned_reads,
+    source_filter: r.source_filter,
+    include_resolver: r.include_resolver,
+    next_warning: r.next_warning,
+    api_call: r.api_call,
+    package_directives: r.package_directives,
+    component_members: r.component_members && members(r.component_members),
+    browser: r.browser,
+    include_depth: r.include_depth,
+    builtin_includes: r.builtin_includes,
+    builtin_used: Array.isArray(r.builtin_used) ? new Set(r.builtin_used) : r.builtin_used,
+    stub_void_results: r.stub_void_results,
+    relax_access: r.relax_access,
+    emulation: r.emulation,
+    stub_c_functions: r.stub_c_functions,
+    tafj_literals: r.tafj_literals,
+    tafj_syntax: r.tafj_syntax,
+    tafc_strict: r.tafc_strict,
+  };
+  return defined(options, recorded, 'compile_unit');
+}
+
+function programOptions(recorded: Record<string, Json>, store: Store, job: Job, collected: Collected): CompileProgramOptions {
+  const r = callbacks(recorded, store, job, collected);
+  const map = (value: Json) => (value && typeof value === 'object' ? new Map(Object.entries(value)) : value);
+  const options: CompileProgramOptions = {
+    source_encoding: r.source_encoding,
+    defer_unassigned_reads: r.defer_unassigned_reads,
+    browser: r.browser,
+    source_filter: r.source_filter,
+    include_resolver: r.include_resolver,
+    include_depth: r.include_depth,
+    builtin_includes: r.builtin_includes,
+    emulation: r.emulation,
+    link_packages: r.link_packages,
+    unit_options: r.unit_options && unitOptions(r.unit_options, store, job, collected),
+    utf_aliases: map(r.utf_aliases),
+    stub_missing: r.stub_missing,
+    utf_tables: map(r.utf_tables),
+    utf_routines: map(r.utf_routines),
+  };
+  return defined(options, recorded, 'compile_program');
+}
+
+/** Keep the options the job recorded, so the compiler's defaults apply to
+ * the rest; a recorded name no option takes is a gap in this file. */
+function defined<T extends object>(options: T, recorded: Record<string, Json>, call: string): T {
+  const known = Object.keys(options).length;
+  const out = Object.fromEntries(
+    Object.entries(options).filter(([, value]) => value !== undefined),
+  ) as T;
+  const used = Object.values(options).filter((value) => value !== undefined).length;
+  if (used !== Object.keys(recorded).filter((k) => recorded[k] !== undefined).length) {
+    throw new Error(`${call}: a recorded option has no TypeScript name (${known} known): ${Object.keys(recorded).join(', ')}`);
   }
-  return { error: 'unknown', message: String(e) };
+  return out;
 }
 
-// ------------------------------------------------------------- the replay
+const MEMBER_MAPS = new WeakMap<object, Map<string, Json>>();
 
-type Api = {
-  compile_unit: Function; // any-free: called with recorded arguments
-  compile_program: Function;
-  read_runtime: () => string;
-  runtime_features: Function;
-  routine_signature: Function;
-  render_indirect_calls: Function;
-  render_utf_targets: Function;
-  render_exit_callbacks: Function;
-  render_subroutine_exists: Function;
-  render_empty_arguments: Function;
-  main: Function;
-};
-
-async function loadApi(): Promise<Api> {
-  const linker = await import('../../src/linker.ts');
-  const render = await import('../../src/render.ts');
-  const cli = await import('../../src/cli.ts');
-  return { ...linker, ...render, main: cli.main } as unknown as Api;
-}
-
-let RUNTIME: string | undefined;
-
-function putProgram(api: Api, source: string): string {
-  RUNTIME ??= api.read_runtime();
-  return blobName(source.replaceAll(RUNTIME, RUNTIME_MARK));
+function members(recorded: Record<string, Json>): Map<string, Json> {
+  let found = MEMBER_MAPS.get(recorded);
+  if (!found) {
+    found = new Map(Object.entries(recorded));
+    MEMBER_MAPS.set(recorded, found);
+  }
+  return found;
 }
 
 type Collected = { next_warnings: string[]; api_calls: unknown[]; filter_input_differs: string[] };
 
-/** jobs.unpack(): a long argument the recorder kept as a blob. Parsed
- * once per worker: R19's 30 MB component catalogue comes with every job. */
+/** A long argument the recorder kept as a blob, parsed once per worker:
+ * R19's 30 MB component catalogue comes with every job. */
 const UNPACKED = new Map<string, unknown>();
 
 function unpack(store: Store, value: unknown): unknown {
@@ -221,19 +304,21 @@ function unpack(store: Store, value: unknown): unknown {
   return value;
 }
 
-function callbacks(store: Store, job: Job, described: Record<string, any>, collected: Collected) { // any: recorded
-  const kwargs: Record<string, any> = {}; // any: recorded
-  for (const [name, value] of Object.entries(described)) kwargs[name] = unpack(store, value);
-  if (kwargs.source_filter === 'recorded') {
-    kwargs.source_filter = (p: PyPath, source: string) => {
+/** The recorded arguments, with each recorded callback answered from the
+ * job. */
+function callbacks(recorded: Record<string, Json>, store: Store, job: Job, collected: Collected): Record<string, Json> {
+  const r: Record<string, Json> = {};
+  for (const [name, value] of Object.entries(recorded)) r[name] = unpack(store, value);
+  if (r.source_filter === 'recorded') {
+    r.source_filter = (p: PyPath, source: string) => {
       const entry = job.filters[fileKey(p)];
       if (!entry) throw new Miss(`filter ${p}`);
       if (store.text(entry.input) !== source) collected.filter_input_differs.push(fileKey(p));
       return store.text(entry.output);
     };
   }
-  if (kwargs.include_resolver === 'recorded') {
-    kwargs.include_resolver = (source: PyPath, name: string, _directories: unknown, opening: Token) => {
+  if (r.include_resolver === 'recorded') {
+    r.include_resolver = (source: PyPath, name: string, _directories: unknown, opening: Token) => {
       const key = [fileKey(source), name, String(opening.line), String(opening.column)].join('\0');
       if (!(key in job.resolves)) throw new Miss(`resolve ${JSON.stringify(key)}`);
       const found = job.resolves[key];
@@ -244,116 +329,104 @@ function callbacks(store: Store, job: Job, described: Record<string, any>, colle
       return found === null || found === undefined ? null : new PyPath(found);
     };
   }
-  if (kwargs.next_warning === 'recorded') kwargs.next_warning = (m: string) => collected.next_warnings.push(m);
-  if (kwargs.api_call === 'recorded') {
-    kwargs.api_call = (target: Token, arity: unknown, kind: unknown, form: unknown) =>
-      collected.api_calls.push([token(target), arity, kind, plain(form)]);
+  if (r.next_warning === 'recorded') r.next_warning = (m: string) => collected.next_warnings.push(m);
+  if (r.api_call === 'recorded') {
+    r.api_call = (target: Token, arity: unknown, kind: unknown, form: unknown) =>
+      collected.api_calls.push([tokenRecord(target), arity, kind, plain(form)]);
   }
-  return kwargs;
+  return r;
 }
 
-function unitSummary(api: Api, unit: any): unknown { // any: Compiler instance
-  const render: string = String(unit.render());
-  const calls = unit.calls.map(([target, kinds, is_function]: [Token, unknown, boolean]) => {
+// ------------------------------------------------------------- the replay
+
+let RUNTIME: string | undefined;
+
+/** A program's C, the runtime replaced by a mark, as its hash. */
+function programHash(source: string): string {
+  RUNTIME ??= read_runtime();
+  return hashText(source.replaceAll(RUNTIME, RUNTIME_MARK));
+}
+
+/** The signatures a unit's own calls imply, an omitted argument taken as
+ * a scalar; jobs.own_signatures in Python. */
+function ownSignatures(unit: Compiler): Map<string, boolean[]> {
+  const signatures = new Map<string, boolean[]>();
+  for (const [target, kinds] of unit.calls) {
     const symbol = unit.call_symbol(target.word, kinds);
-    return {
-      target: token(target),
-      kinds: plain(kinds),
-      is_function,
-      symbol,
-      prototype: api.routine_signature(symbol, kinds, is_function),
-    };
-  });
+    if (!signatures.has(symbol)) signatures.set(symbol, kinds.map((kind: boolean | null) => Boolean(kind)));
+  }
+  return signatures;
+}
+
+/** What a compiled unit gives the tools that link it: its C and the C
+ * fragments that go with it, its warnings. */
+function unitSummary(unit: Compiler): Json {
+  const render = String(unit.render());
   return {
-    render: blobName(render),
+    render: hashText(render),
     render_again_same: String(unit.render()) === render,
-    routine: token(unit.routine),
-    is_function: plain(unit.is_function),
+    is_function: unit.is_function,
     signature: unit.routine ? unit.signature() : null,
-    package: plain(unit.package),
-    package_directives: [...unit.package_directives].map(token),
     warnings: [...unit.warnings],
-    calls,
-    features: api.runtime_features([unit]),
-    indirect_calls: api.render_indirect_calls([unit]),
-    utf_targets: api.render_utf_targets([unit]),
-    exit_callbacks: api.render_exit_callbacks([unit]),
-    subroutine_exists: api.render_subroutine_exists([unit]),
-    empty_arguments: api.render_empty_arguments([unit], new Map()),
+    calls: unit.calls.map(([target, kinds, is_function]) => {
+      const symbol = unit.call_symbol(target.word, kinds);
+      return { symbol, prototype: routine_signature(symbol, kinds, is_function), is_function };
+    }),
+    features: runtime_features([unit]),
+    indirect_calls: render_indirect_calls([unit]),
+    utf_targets: render_utf_targets([unit]),
+    exit_callbacks: render_exit_callbacks([unit]),
+    subroutine_exists: render_subroutine_exists([unit]),
+    empty_arguments: render_empty_arguments([unit], ownSignatures(unit)),
   };
 }
 
-const MEMBER_MAPS = new WeakMap<object, Map<string, unknown>>();
-
-/** Recorded keyword arguments as the TypeScript options object. */
-function options(store: Store, job: Job, described: Record<string, any>, collected: Collected) { // any: recorded
-  const kwargs = callbacks(store, job, described, collected);
-  if (Array.isArray(kwargs.builtin_used)) kwargs.builtin_used = new Set(kwargs.builtin_used);
-  if (kwargs.component_members && typeof kwargs.component_members === 'object') {
-    let members = MEMBER_MAPS.get(kwargs.component_members);
-    if (!members) {
-      members = new Map(Object.entries(kwargs.component_members));
-      MEMBER_MAPS.set(kwargs.component_members, members);
-    }
-    kwargs.component_members = members;
-  }
-  for (const name of ['unit_options', 'utf_aliases', 'utf_tables', 'utf_routines']) {
-    if (kwargs[name] && typeof kwargs[name] === 'object' && !Array.isArray(kwargs[name])) {
-      kwargs[name] = new Map(Object.entries(kwargs[name]));
-    }
-  }
-  return kwargs;
-}
-
-function replayUnit(api: Api, store: Store, job: Job, collected: Collected): any { // any: outputs JSON
-  const { path: p, directories, args, kwargs: described } = job.inputs;
-  const kwargs = options(store, job, described, collected);
-  let outputs: any; // any: outputs JSON
+function replayUnit(store: Store, job: Job, collected: Collected): Json {
+  const { path: p, directories, args, kwargs } = job.inputs;
+  const options = unitOptions(kwargs, store, job, collected);
+  let outputs: Json;
   try {
-    // Positional defaults (index=0) so the options object lands last.
-    const positional = [args[0] ?? 0];
-    const unit = api.compile_unit(new PyPath(p), directories.map((d: string) => new PyPath(d)), ...positional, kwargs);
+    const unit = compile_unit(new PyPath(p), directories.map((d: string) => new PyPath(d)), args[0] ?? 0, options);
     try {
-      outputs = { unit: unitSummary(api, unit) };
+      outputs = { unit: unitSummary(unit) };
     } catch (e) {
       if (e instanceof Miss) throw e;
-      outputs = { summary_error: error(e) };
+      outputs = { summary_error: errorRecord(e) };
     }
   } catch (e) {
     if (e instanceof Miss) throw e;
-    outputs = error(e);
+    outputs = errorRecord(e);
   }
-  outputs.builtin_used = plain(kwargs.builtin_used);
-  outputs.package_directives_out = plain(kwargs.package_directives);
+  outputs.builtin_used = plain(options.builtin_used);
+  outputs.package_directives_out = plain(options.package_directives);
   return outputs;
 }
 
-function replayProgram(api: Api, store: Store, job: Job, collected: Collected): any { // any: outputs JSON
-  const { paths, directories, args, kwargs: described } = job.inputs;
-  const kwargs = options(store, job, described, collected);
+function replayProgram(store: Store, job: Job, collected: Collected): Json {
+  const { paths, directories, args, kwargs } = job.inputs;
+  const options = programOptions(kwargs, store, job, collected);
   try {
-    // Positional defaults (memory_files, memory_dicts, memory_locks).
-    const positional = [args[0] ?? [], args[1] ?? [], args[2] ?? []];
-    const [source, libraries] = api.compile_program(
+    const [source, libraries] = compile_program(
       paths.map((p: string) => new PyPath(p)),
       directories.map((d: string) => new PyPath(d)),
-      ...positional,
-      kwargs,
+      (args[0] ?? []) as string[],
+      (args[1] ?? []) as string[],
+      (args[2] ?? []) as MemoryLock[],
+      options,
     );
-    return { source: putProgram(api, source), libraries: [...libraries] };
+    return { source: programHash(source), libraries: [...libraries] };
   } catch (e) {
     if (e instanceof Miss) throw e;
-    return error(e);
+    return errorRecord(e);
   }
 }
 
-function replayMain(api: Api, job: Job, replayHost: ReplayHost): any { // any: outputs JSON
-  const outputs: any = {}; // any: outputs JSON
+function replayMain(job: Job, replayHost: ReplayHost): Json {
+  const outputs: Json = {};
   let program: unknown = null;
-  // The CLI's system calls: nothing is built or run; what main writes to
-  // -o, and the C it would build, is captured as the program.
-  const system = {
-    writeFileAtomic: (_p: PyPath, _text: string) => {},
+  // Nothing is built or run: the C main would build is the program.
+  const system: CliSystem = {
+    writeFileAtomic: () => {},
     makeTempDir: () => new PyPath('/replay-temp'),
     removeDir: () => {},
     writeFile: () => {},
@@ -361,18 +434,15 @@ function replayMain(api: Api, job: Job, replayHost: ReplayHost): any { // any: o
     run: () => 0,
     absolute: (p: PyPath) => (p.isAbsolute() ? p : new PyPath(job.cwd, p)),
     prog: job.inputs.prog ?? 'jbcc',
-    onProgram: (result: { source: string; libraries: string[] } | { error: unknown }) => {
-      program =
-        'error' in result
-          ? error(result.error)
-          : { source: putProgram(api, result.source), libraries: [...result.libraries] };
+    onProgram: (result) => {
+      program = 'error' in result ? errorRecord(result.error) : { source: programHash(result.source), libraries: [...result.libraries] };
     },
   };
   try {
-    outputs.status = api.main(job.inputs.argv, system);
+    outputs.status = cliMain(job.inputs.argv, system);
   } catch (e) {
     if (e instanceof Miss) throw e;
-    if (e && typeof e === 'object' && 'exitCode' in e) outputs.exit = (e as { exitCode: number }).exitCode;
+    if (e instanceof CliExit) outputs.exit = e.exitCode;
     else throw e;
   }
   outputs.stdout = replayHost.stdout;
@@ -380,36 +450,106 @@ function replayMain(api: Api, job: Job, replayHost: ReplayHost): any { // any: o
   return outputs;
 }
 
-function builds(job: Job): boolean {
+// ------------------------------------------------------------ comparison
+
+function argvOf(job: Job): string[] {
   const argv: string[] = job.inputs.argv ?? [];
-  const split = argv.includes('--') ? argv.indexOf('--') : argv.length;
-  return argv.slice(0, split).some((a) => a === '--run' || a === '--exe');
+  return argv.includes('--') ? argv.slice(0, argv.indexOf('--')) : argv;
 }
 
-/** replay.py's comparable(), the same rules. */
-function comparable(job: Job, outputs: any, collected: { next_warnings: unknown; api_calls: unknown }): any { // any: JSON
-  let out = { ...outputs };
-  if (job.kind === 'main' && builds(job)) {
-    const argv: string[] = job.inputs.argv;
-    const kept: any = { program: out.program ?? null }; // any: JSON
-    if (!(argv.includes('-v') || argv.includes('--verbose'))) kept.stderr = out.stderr ?? null;
-    const program = out.program;
-    if (program === null || program === undefined || 'error' in program) {
-      kept.status = out.status ?? null;
-      kept.exit = out.exit ?? null;
+function builds(job: Job): boolean {
+  return argvOf(job).some((a) => a === '--run' || a === '--exe');
+}
+
+/** A command line the CLI's parser answers itself: help, version, or a
+ * usage error. Only its exit status stays fixed. */
+function parserJob(job: Job): boolean {
+  const argv = argvOf(job);
+  if (argv.some((a) => a === '-h' || a === '--help' || a === '--version')) return true;
+  return String(job.outputs.stderr ?? '').startsWith('usage:');
+}
+
+/** A recorded token without its kind, which is the lexer's own label. */
+function tokenView(t: unknown): unknown {
+  return Array.isArray(t) ? [t[0], t[2], t[3], t[4]] : t;
+}
+
+function errorView(e: Json): Json {
+  if (!e || typeof e !== 'object' || !('error' in e)) return e;
+  const kept = ['Diagnostic', 'SourceLimitError', 'SourceEncodingError'];
+  return kept.includes(e.error) ? { error: e.error, message: e.message } : { error: 'other' };
+}
+
+function unitView(u: Json): Json {
+  return {
+    render: u.render,
+    render_again_same: u.render_again_same,
+    is_function: u.is_function,
+    signature: u.signature,
+    warnings: u.warnings,
+    calls: u.calls.map((c: Json) => ({ symbol: c.symbol, prototype: c.prototype, is_function: c.is_function })),
+    features: u.features,
+    indirect_calls: u.indirect_calls,
+    utf_targets: u.utf_targets,
+    exit_callbacks: u.exit_callbacks,
+    subroutine_exists: u.subroutine_exists,
+    empty_arguments: u.empty_arguments,
+  };
+}
+
+function plainTokens(value: Json): Json {
+  if (Array.isArray(value)) return value.map(plainTokens);
+  if (value && typeof value === 'object') {
+    if ('token' in value && Object.keys(value).length === 1) return { token: tokenView(value.token) };
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plainTokens(v)]));
+  }
+  return value;
+}
+
+/** What stays fixed of a job's outputs; applied alike to the recorded and
+ * the replayed ones. */
+function view(job: Job, outputs: Json, collected: { next_warnings: unknown; api_calls: unknown[] }): Json {
+  if (job.kind === 'main') {
+    if (parserJob(job)) return { status: outputs.status ?? null, exit: outputs.exit ?? null };
+    const program = errorView(outputs.program ?? null);
+    if (builds(job)) {
+      const kept: Json = { program };
+      const argv = argvOf(job);
+      if (!(argv.includes('-v') || argv.includes('--verbose'))) kept.stderr = outputs.stderr ?? null;
+      if (program === null || 'error' in program) {
+        kept.status = outputs.status ?? null;
+        kept.exit = outputs.exit ?? null;
+      }
+      return kept;
     }
-    out = kept;
+    return {
+      status: outputs.status ?? null,
+      exit: outputs.exit ?? null,
+      stdout: outputs.stdout ?? '',
+      stderr: outputs.stderr ?? '',
+      program,
+    };
   }
-  if (job.kind === 'compile_unit' || job.kind === 'compile_program') {
-    out.next_warnings = collected.next_warnings;
-    out.api_calls = collected.api_calls;
+  const out: Json = {
+    stderr: outputs.stderr ?? '',
+    next_warnings: collected.next_warnings,
+    api_calls: collected.api_calls.map((call) => (Array.isArray(call) ? [tokenView(call[0]), ...call.slice(1)] : call)),
+  };
+  if (job.kind === 'compile_program') {
+    if ('error' in outputs) out.error = errorView(outputs);
+    else Object.assign(out, { source: outputs.source, libraries: outputs.libraries });
+    return out;
   }
+  if (outputs.unit) out.unit = unitView(outputs.unit);
+  else if (outputs.summary_error) out.summary_error = errorView(outputs.summary_error);
+  else out.error = errorView(outputs);
+  out.builtin_used = outputs.builtin_used ?? null;
+  out.package_directives_out = plainTokens(outputs.package_directives_out ?? null);
   return out;
 }
 
 function normalise(value: unknown): unknown {
-  // JSON round trip: undefined fields vanish, as absent keys do in Python;
-  // then keys are sorted, so comparison ignores insertion order.
+  // A JSON round trip drops undefined fields, then keys are sorted.
   return sortKeys(JSON.parse(JSON.stringify(value ?? null)));
 }
 
@@ -423,7 +563,7 @@ function sortKeys(value: unknown): unknown {
   return value;
 }
 
-function firstDifference(recorded: any, replayed: any, prefix = ''): string { // any: JSON
+function firstDifference(recorded: Json, replayed: Json, prefix = ''): string {
   if (recorded && replayed && typeof recorded === 'object' && typeof replayed === 'object' && !Array.isArray(recorded)) {
     for (const key of [...new Set([...Object.keys(recorded), ...Object.keys(replayed)])].sort()) {
       if (JSON.stringify(recorded[key] ?? null) !== JSON.stringify(replayed[key] ?? null)) {
@@ -434,84 +574,123 @@ function firstDifference(recorded: any, replayed: any, prefix = ''): string { //
   return `${prefix}: recorded ${JSON.stringify(recorded)?.slice(0, 300)} replayed ${JSON.stringify(replayed)?.slice(0, 300)}`;
 }
 
-export async function runJob(store: Store, name: string): Promise<[string, string, string]> {
-  const api = await apiPromise;
+type Verdict = [name: string, verdict: 'same' | 'differs' | 'miss' | 'crash', detail: string];
+
+export function runJob(store: Store, name: string): Verdict {
   const job = store.job(name);
   const replayHost = new ReplayHost(store, job);
   setHost(replayHost);
   const collected: Collected = { next_warnings: [], api_calls: [], filter_input_differs: [] };
-  let outputs: any; // any: JSON
+  let outputs: Json;
   try {
-    if (job.kind === 'main') outputs = replayMain(api, job, replayHost);
-    else if (job.kind === 'compile_program') outputs = replayProgram(api, store, job, collected);
-    else outputs = replayUnit(api, store, job, collected);
+    if (job.kind === 'main') outputs = replayMain(job, replayHost);
+    else if (job.kind === 'compile_program') outputs = replayProgram(store, job, collected);
+    else outputs = replayUnit(store, job, collected);
   } catch (e) {
     if (e instanceof Miss) return [name, 'miss', e.message];
     return [name, 'crash', e instanceof Error ? `${e.name}: ${e.message}\n${e.stack?.split('\n').slice(1, 4).join('\n')}` : String(e)];
   }
   outputs.stderr ??= replayHost.stderr;
-  const recorded = normalise(comparable(job, job.outputs, { next_warnings: job.next_warnings, api_calls: job.api_calls }));
-  const replayed = normalise(comparable(job, outputs, collected));
   if (collected.filter_input_differs.length) return [name, 'differs', `filter input ${collected.filter_input_differs[0]}`];
-  if (JSON.stringify(recorded) !== JSON.stringify(replayed)) {
-    return [name, 'differs', firstDifference(recorded, replayed)];
-  }
+  const recorded = normalise(view(job, job.outputs, { next_warnings: job.next_warnings, api_calls: job.api_calls }));
+  const replayed = normalise(view(job, outputs, collected));
+  if (JSON.stringify(recorded) !== JSON.stringify(replayed)) return [name, 'differs', firstDifference(recorded, replayed)];
   return [name, 'same', ''];
 }
 
-const apiPromise = loadApi();
-
 // --------------------------------------------------------------------- CLI
 
-async function main(argv: string[]): Promise<number> {
-  const args = { store: '', jobs: navigator.hardwareConcurrency || 8, kind: '', show: 10, job: '', shard: '' };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (a === '-j') args.jobs = Number(argv[++i]);
-    else if (a === '--kind') args.kind = argv[++i]!;
-    else if (a === '--show') args.show = Number(argv[++i]);
-    else if (a === '--job') args.job = argv[++i]!;
-    else if (a === '--shard') args.shard = argv[++i]!;
-    else args.store = a;
-  }
-  const store = new Store(args.store);
-  let names = args.job ? [args.job] : store.names();
-  if (args.kind) names = names.filter((n) => store.job(n).kind === args.kind);
-  if (args.shard) {
-    // A worker: replay every n-th job and print one JSON line per job.
-    const [i, n] = args.shard.split('/').map(Number) as [number, number];
-    for (let k = i; k < names.length; k += n) {
-      process.stdout.write(JSON.stringify(await runJob(store, names[k]!)) + '\n');
-    }
-    return 0;
-  }
+const USAGE = `usage: bun tools/port/replay.ts [STORE ...] [--fast] [-j JOBS] [--kind KIND] [--show N] [--job NAME]`;
+
+function selected(store: Store, fast: boolean, kind: string | undefined, job: string | undefined): string[] {
+  if (job) return [job];
+  let names = store.names();
+  if (fast && path.basename(store.root) !== 'tests') names = names.filter((n) => n.startsWith('0'));
+  if (kind) names = names.filter((n) => store.job(n).kind === kind);
+  return names;
+}
+
+async function replayStore(root: string, names: string[], jobs: number, show: number): Promise<Record<string, number>> {
+  const store = new Store(root);
   const counts: Record<string, number> = { same: 0, differs: 0, miss: 0, crash: 0 };
   let shown = 0;
-  const report = ([name, verdict, detail]: [string, string, string]) => {
+  const report = ([name, verdict, detail]: Verdict) => {
     counts[verdict] = (counts[verdict] ?? 0) + 1;
-    if (verdict !== 'same' && shown < args.show) {
+    if (verdict !== 'same' && shown < show) {
       shown++;
-      console.log(`${verdict}: ${name}: ${detail}`);
+      console.log(`${verdict}: ${path.basename(root)}/${name}: ${detail}`);
     }
   };
-  if (names.length <= 50 || args.jobs <= 1) {
-    for (const name of names) report(await runJob(store, name));
-  } else {
-    const workers = Array.from({ length: args.jobs }, (_, i) =>
-      Bun.spawn([process.execPath, import.meta.path, args.store, '--shard', `${i}/${args.jobs}`, ...(args.kind ? ['--kind', args.kind] : [])], {
-        stdout: 'pipe',
-        stderr: 'inherit',
-      }),
-    );
-    await Promise.all(
-      workers.map(async (worker) => {
-        const text = await new Response(worker.stdout).text();
-        for (const line of text.split('\n')) if (line) report(JSON.parse(line));
-      }),
-    );
+  if (names.length <= 50 || jobs <= 1) {
+    for (const name of names) report(runJob(store, name));
+    return counts;
   }
-  console.log(JSON.stringify({ jobs: names.length, ...counts }));
-  return counts.same === names.length ? 0 : 1;
+  // Workers each replay every n-th name, one JSON line per job.
+  const workers = Array.from({ length: jobs }, (_, i) =>
+    Bun.spawn([process.execPath, import.meta.path, '--worker', `${i}/${jobs}`], {
+      stdin: new TextEncoder().encode(JSON.stringify({ root, names })),
+      stdout: 'pipe',
+      stderr: 'inherit',
+    }),
+  );
+  await Promise.all(
+    workers.map(async (worker) => {
+      const text = await new Response(worker.stdout).text();
+      for (const line of text.split('\n')) if (line) report(JSON.parse(line));
+      if ((await worker.exited) !== 0) counts.crash = (counts.crash ?? 0) + 1;
+    }),
+  );
+  return counts;
+}
+
+async function worker(shard: string): Promise<number> {
+  const { root, names } = JSON.parse(await Bun.stdin.text()) as { root: string; names: string[] };
+  const [i, n] = shard.split('/').map(Number) as [number, number];
+  const store = new Store(root);
+  const writer = Bun.stdout.writer();
+  for (let k = i; k < names.length; k += n) {
+    writer.write(JSON.stringify(runJob(store, names[k]!)) + '\n');
+    await writer.flush();
+  }
+  return 0;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      fast: { type: 'boolean', default: false },
+      jobs: { type: 'string', short: 'j' },
+      kind: { type: 'string' },
+      show: { type: 'string', default: '10' },
+      job: { type: 'string' },
+      worker: { type: 'string' },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
+  if (values.help) {
+    console.log(USAGE);
+    return 0;
+  }
+  if (values.worker) return worker(values.worker);
+  const jobs = Number(values.jobs ?? (navigator.hardwareConcurrency || 8));
+  const roots = positionals.length
+    ? positionals
+    : readdirSync(STORES)
+        .filter((name) => existsSync(path.join(STORES, name, 'jobs')))
+        .sort((a, b) => (a === 'tests' ? -1 : b === 'tests' ? 1 : a < b ? -1 : 1))
+        .map((name) => path.join(STORES, name));
+  let failed = false;
+  for (const root of roots) {
+    const started = performance.now();
+    const names = selected(new Store(root), values.fast!, values.kind, values.job);
+    const counts = await replayStore(root, names, jobs, Number(values.show));
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    console.log(JSON.stringify({ store: path.basename(root), jobs: names.length, ...counts, seconds: Number(seconds) }));
+    if (counts.same !== names.length) failed = true;
+  }
+  return failed ? 1 : 0;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));

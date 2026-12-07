@@ -38,9 +38,17 @@ ts-test-embedded *args:
 ts-check:
     bunx tsc --noEmit -p .
 
-# Replay a recorded store (tools/port/README.md) through the TypeScript compiler.
-port-replay store *args:
+# Replay the recorded stores (tools/port/README.md) through the TypeScript
+# compiler: every store, or the ones named.
+port-replay *args:
     bun tools/port/replay.ts "$@"
+
+# The check for every commit of the realignment (TS-ALIGNMENT.md): types,
+# the Bun suites and a full replay.
+ts-gate:
+    bunx tsc --noEmit -p .
+    bun test --parallel --concurrent --timeout 60000
+    bun tools/port/replay.ts
 
 # Show the package version in pyproject.toml.
 version:

@@ -205,5 +205,19 @@ def unit_summary(compiler, unit, store):
         'utf_targets': compiler.render_utf_targets([unit]),
         'exit_callbacks': compiler.render_exit_callbacks([unit]),
         'subroutine_exists': compiler.render_subroutine_exists([unit]),
-        'empty_arguments': compiler.render_empty_arguments([unit], {}),
+        'empty_arguments': compiler.render_empty_arguments(
+            [unit], own_signatures(unit)
+        ),
     }
+
+
+def own_signatures(unit):
+    """The signatures a unit's own calls imply, an omitted argument taken
+    as a scalar: what render_empty_arguments needs for a unit on its own.
+    A linked program uses the called routines' real signatures instead.
+    The first call of a symbol decides."""
+    signatures = {}
+    for target, kinds, _ in unit.calls:
+        symbol = unit.call_symbol(target.word, kinds)
+        signatures.setdefault(symbol, [bool(kind) for kind in kinds])
+    return signatures

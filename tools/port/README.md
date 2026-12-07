@@ -37,17 +37,36 @@ the budget.
 ## Replaying
 
 ```sh
-python3 tools/port/replay.py .cache/port/tests     # Python: proves the store is complete
-bun tools/port/replay.ts .cache/port/tests         # TypeScript: the acceptance check
+bun tools/port/replay.ts                      # every store under .cache/port
+bun tools/port/replay.ts --fast               # tests, and a sixteenth of each corpus store
+bun tools/port/replay.ts .cache/port/r19      # one store
+just ts-gate                                  # types, the Bun suites and a full replay
 ```
+
+The stores are the reference: they were recorded once from the Python
+compiler, and replaying them needs no Python. The replay compares only
+what TS-ALIGNMENT.md keeps fixed:
+
+- the C: a unit's rendering and the C fragments the tools link it with
+  (prototypes, runtime features, indirect calls, UTF targets, exit
+  callbacks, empty arguments), and a program's source;
+- the diagnostics and warnings, by text, and exit statuses.
+
+It leaves out the compiler's internals (tokens' lexer kinds, call kinds,
+a unit's routine and package tokens), the CLI's usage and help text, and
+the class names and messages of errors that are not diagnostics. So
+renaming or restructuring the compiler, or replacing its command-line
+parser, does not change a verdict. Each recorded option is translated to
+its TypeScript name in one place (`unitOptions` and `programOptions` in
+`replay.ts`); the type checker carries renames through it.
 
 Each job ends as:
 
-- `same`: the replayed outputs equal the recorded ones;
+- `same`: the compared outputs equal the recorded ones;
 - `differs`: they do not; the first differing field is printed;
 - `miss`: the replay needed a file, probe or callback answer the job did
   not record (a recording gap, or a compiler that took a different path);
-- `crash` (TypeScript only): the compiler threw something it should not.
+- `crash`: the compiler threw something it should not.
 
 A job that ran `--run` or `--exe` compares the C it would have built and
 the compiler's own stderr; the build and the program's run are not
@@ -55,3 +74,17 @@ replayed.
 
 `--job NAME` replays one job, `--kind main|compile_program|compile_unit`
 one kind, `--show N` prints the first N failures.
+
+### Filled summaries
+
+The first recordings rendered a unit's empty arguments without
+signatures, which raised `KeyError` for every unit that omits an argument
+in a call, so about 39,500 compile_unit jobs kept no C. `replay.py --fill`
+replayed those jobs through the Python compiler once, rendering with the
+signatures the unit's own calls imply (`own_signatures` in `jobs.py`), and
+wrote their summaries into the jobs (marked `"filled": true`; the job
+names, which hashed the original contents, were kept). The fill wrote
+hashes only, no blobs.
+
+`replay.py` is the Python side of the recording and the fill; it is not
+part of the realignment's checks.
