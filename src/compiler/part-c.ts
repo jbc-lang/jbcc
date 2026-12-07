@@ -9,7 +9,6 @@ import {
   FORMAT_BOUNDARIES,
   FORMAT_PRECEDENCE,
   LOGICAL,
-  LOOP_BOUNDARIES,
   PRECEDENCE,
   RESERVED_WORDS,
   REUSE_OPERATORS,
@@ -46,14 +45,7 @@ declare module './compiler.ts' {
     ): string;
     conditionalExpression(): string;
     arithmetic(token: Token, left: Expr, right: Expr, op: string): string;
-    clause(opening: Token | null, inlineStops?: Set<string> | null): void;
-    conditional(): void;
-    conditionalArms(
-      opening: Token,
-      condition: string,
-      expression?: Expr | null,
-      defaultElse?: (() => void) | null,
-    ): void;
+
     variableSlot(token: Token): string;
 
     ignoredExpression(): void;
@@ -286,101 +278,6 @@ Compiler.prototype.conditionalExpression = function (this: Compiler): string {
 Compiler.prototype.arithmetic = function (this: Compiler, token: Token, left: Expr, right: Expr, op: string): string {
   const location = this.location(token);
   return this.temporary(`jbc_operator('${op}', ${left}, ${right}, ${location})`);
-};
-
-Compiler.prototype.clause = function (
-  this: Compiler,
-  opening: Token | null,
-  inlineStops: Set<string> | null = null,
-): void {
-  if (this.word === 'END' && !this.statementBoundaryIsTarget()) {
-    this.advance();
-    return;
-  }
-  // A multiline arm has its own END. An inline arm can also end
-  // where the enclosing loop resumes.
-  this.depth += 1;
-  if (this.word === '\n') {
-    this.advance();
-    this.sequence(new Set(['END']), opening);
-    this.expect('END');
-  } else {
-    const stops = union(
-      inlineStops !== null && inlineStops.size > 0 ? inlineStops : new Set(['ELSE', '\n']),
-      intersection(this.statementStops, LOOP_BOUNDARIES),
-    );
-    this.sequence(stops, opening);
-  }
-  this.depth -= 1;
-};
-
-Compiler.prototype.conditional = function (this: Compiler): void {
-  const opening = this.current;
-  this.advance();
-  const condition = this.expression();
-  this.conditionalArms(opening, `jbc_truth(${condition})`, condition);
-};
-
-Compiler.prototype.conditionalArms = function (
-  this: Compiler,
-  opening: Token,
-  condition: string,
-  expression: Expr | null = null,
-  defaultElse: (() => void) | null = null,
-): void {
-  if (opening.word === 'MATREAD' && this.word === 'LOCKED') {
-    // MATREAD takes no lock, so TAFC PB201214 compiles a LOCKED
-    // clause that never runs.
-    this.advance();
-    const before = new Set(this.assigned);
-    this.emit('if (0) {');
-    this.clause(opening, new Set(['THEN', 'ELSE', '\n']));
-    this.emit('}');
-    this.assigned = before;
-  }
-  if (this.word !== 'THEN' && this.word !== 'ELSE') {
-    this.error('expected THEN or ELSE');
-  }
-  const inverted = this.word === 'ELSE';
-  this.advance();
-  this.emit(`if (${inverted ? '!' : ''}${condition}) {`);
-  const before = new Set(this.assigned);
-  const beforeMaybe = new Set(this.maybeAssigned);
-  addAll(this.assigned, this.assignmentFacts.get(factKey(expression, !inverted)) ?? []);
-  this.clause(opening);
-  const taken = this.assigned;
-  const takenMaybe = this.maybeAssigned;
-  this.assigned = before;
-  this.maybeAssigned = beforeMaybe;
-  addAll(this.assigned, this.assignmentFacts.get(factKey(expression, inverted)) ?? []);
-  if (!inverted && (this.word as string) === 'ELSE') {
-    this.advance();
-    this.emit('} else {');
-    // Only an enclosing one-line arm can take an ELSE after this one.
-    const waiting = this.statementStops.has('ELSE');
-    this.clause(opening, waiting ? null : new Set(['\n']));
-  } else if (!inverted && defaultElse !== null && defaultElse !== undefined) {
-    this.emit('} else {');
-    this.depth += 1;
-    defaultElse();
-    this.depth -= 1;
-  }
-  // A later guard can protect a read after conditional initialization.
-  let possible = union(taken, this.assigned);
-  if (expression !== null && expression !== undefined && ['""', '"0"', '"1"'].includes(String(expression))) {
-    if ((String(expression) === '"1"') !== inverted) {
-      possible = taken;
-      this.maybeAssigned = takenMaybe;
-    } else {
-      possible = this.assigned;
-    }
-  } else {
-    addAll(this.maybeAssigned, takenMaybe);
-  }
-  this.assigned = intersection(taken, this.assigned);
-  // CLEAR anticipates names even when no variable slot exists yet.
-  addAll(this.maybeAssigned, intersection(difference(possible, this.assigned), this.names));
-  this.emit('}');
 };
 
 Compiler.prototype.variableSlot = function (this: Compiler, token: Token): string {

@@ -7,6 +7,7 @@ import { type Expr, Token } from '../core.ts';
 import { cString } from '../text.ts';
 import { addAll } from './sets.ts';
 import { matrixSlot } from './matrices.ts';
+import { conditionalArms } from './control-flow.ts';
 
 export function insStatement(c: Compiler): void {
   c.advance();
@@ -153,7 +154,7 @@ export function findStatement(c: Compiler): void {
   const substring = Number(opening.word === 'FINDSTR');
   const call =
     `jbc_find(${substring}, ${needle}, ${source}, ${occurrence}, ${slots.join(', ')}, ` + `${c.location(opening)})`;
-  c.conditionalArms(opening, call);
+  conditionalArms(c, opening, call);
 }
 
 export function locateStatement(c: Compiler): void {
@@ -265,7 +266,7 @@ export function locateCall(
     `jbc_locate_at(${needle}, ${source}, ${array}, ${coordinates.length}, ` +
     `${start !== null && start.length > 0 ? start : '"' + '1' + '"'}, ${order}, &${slot}, ` +
     `${c.location(opening)})`;
-  c.conditionalArms(opening, call);
+  conditionalArms(c, opening, call);
 }
 
 export function groupstoreStatement(c: Compiler): void {

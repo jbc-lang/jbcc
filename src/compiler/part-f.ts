@@ -65,6 +65,21 @@ import {
   locateStatement,
   removeStatement,
 } from './dynamic-arrays.ts';
+import {
+  caseStatement,
+  conditional,
+  conditionalArms,
+  continueStatement,
+  emitJump,
+  exitStatement,
+  forStatement,
+  indexedJump,
+  jumpOperator,
+  labelNumber,
+  localLabel,
+  loopStatement,
+  terminationStatement,
+} from './control-flow.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
@@ -164,14 +179,14 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     ['GOSUB', 'GOTO'].includes(this.word) ||
     (this.word === 'GO' && !ASSIGNMENT_PREFIXES.has(this.following!.word) && this.following!.word !== '(')
   ) {
-    const jump = this.jumpOperator();
-    this.emitJump(this.localLabel(), jump);
+    const jump = jumpOperator(this);
+    emitJump(this, localLabel(this), jump);
   } else if (
     this.word === 'ON' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.indexedJump();
+    indexedJump(this);
   } else if (this.word === 'RETURN') {
     const opening = this.current;
     this.advance();
@@ -180,14 +195,14 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
         this.error('RETURN TO is not allowed in a FUNCTION', opening);
       }
       this.advance();
-      const target = this.localLabel();
+      const target = localLabel(this);
       if (!this.routine) {
         this.emit(
           `if (!entry) jbc_numeric_error(${this.location(opening)}, ` + '"RETURN TO without an outstanding GOSUB");',
         );
       }
       this.returnTargets.set(target.word, target);
-      this.emit(`return ${this.labelNumber(target.word)};`);
+      this.emit(`return ${labelNumber(this, target.word)};`);
       return;
     }
     if (this.isFunction && !OUTPUT_END.has(this.word) && (this.word as string) !== '') {
@@ -206,7 +221,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.word === 'EXIT' ||
     (this.word === 'BREAK' && ([';', '\n'].includes(this.following!.word) || stops.has(this.following!.word)))
   ) {
-    this.exitStatement();
+    exitStatement(this);
   } else if (this.word === 'BREAK' && ['ON', 'OFF'].includes(this.following!.word) && !this.matrices.has(this.word)) {
     const opening = this.current;
     this.advance();
@@ -238,7 +253,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.terminationStatement(stops);
+    terminationStatement(this, stops);
   } else if (
     ['DELETE', 'DELETEU', 'CLEARFILE'].includes(this.word) &&
     !this.matrices.has(this.word) &&
@@ -332,7 +347,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       clearselectStatement(this);
     } else {
       const opening = this.current;
-      this.conditionalArms(opening, readnextCall(this));
+      conditionalArms(this, opening, readnextCall(this));
     }
   } else if (
     ['READT', 'REWIND', 'WEOF', 'WRITET'].includes(this.word) &&
@@ -388,17 +403,17 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     writeStatement(this);
   } else if (this.word === 'BEGIN') {
-    this.caseStatement();
+    caseStatement(this);
   } else if (this.word === 'CALL') {
     callStatement(this);
   } else if (this.word === 'IF') {
-    this.conditional();
+    conditional(this);
   } else if (this.word === 'FOR') {
-    this.forStatement();
+    forStatement(this);
   } else if (this.word === 'CONTINUE') {
-    this.continueStatement();
+    continueStatement(this);
   } else if (this.word === 'LOOP') {
-    this.loopStatement();
+    loopStatement(this);
   } else if (
     this.word === 'ASSIGN' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
@@ -523,7 +538,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const lock = this.expression();
     this.emit(`(void)(${lock});`);
     if (['THEN', 'ELSE'].includes(this.word)) {
-      this.conditionalArms(opening, '1');
+      conditionalArms(this, opening, '1');
     }
   } else if (this.statementWord('UNLOCK')) {
     this.advance();
@@ -536,7 +551,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.advance();
     this.identifier();
     if (['THEN', 'ELSE'].includes(this.word)) {
-      this.conditionalArms(opening, '0');
+      conditionalArms(this, opening, '0');
     }
   } else if (this.statementWord('PROCWRITE')) {
     this.advance();
@@ -571,9 +586,9 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     // TAFC PB201214 takes THEN and ELSE only after IN ... FOR,
     // and requires one of them there.
     if (timed && ['THEN', 'ELSE'].includes(this.word)) {
-      this.conditionalArms(opening, call);
+      conditionalArms(this, opening, call);
     } else if (!timed && this.tafcArm('IN')) {
-      this.conditionalArms(opening, call);
+      conditionalArms(this, opening, call);
     } else {
       if (timed) {
         this.tafcRejects('IN FOR without THEN or ELSE', opening);
@@ -726,7 +741,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       if (timeout === 'NULL') {
         this.emit(call + ';');
       } else {
-        this.conditionalArms(opening, call);
+        conditionalArms(this, opening, call);
       }
     }
   } else if (
@@ -912,12 +927,12 @@ Compiler.prototype.sequence = function (this: Compiler, stops: Set<string>, open
       if (!this.tafjSyntax && before != null && before.word === ';' && before.line === this.current.line) {
         this.error('a label must start a line');
       }
-      const token = this.localLabel();
+      const token = localLabel(this);
       if (this.labels.has(token.word)) {
         this.error('duplicate label', token);
       }
       this.labels.set(token.word, [...this.forStack]);
-      this.emit(`label_${this.labelNumber(token.word)}: ;`);
+      this.emit(`label_${labelNumber(this, token.word)}: ;`);
       continue;
     }
     this.statement(stops);

@@ -5,6 +5,7 @@ import { type Compiler, type Stops, factKey, isStop } from './compiler.ts';
 import type { Expr } from '../core.ts';
 import { CONCATENATION, OUTPUT_END } from '../tables.ts';
 import { addAll } from './sets.ts';
+import { conditionalArms } from './control-flow.ts';
 
 export function printStatement(c: Compiler): void {
   const opening = c.current;
@@ -171,7 +172,7 @@ export function getArgumentStatement(c: Compiler): void {
       }
     };
 
-    c.conditionalArms(opening, value, value, assignEmpty);
+    conditionalArms(c, opening, value, value, assignEmpty);
   } else {
     c.emit(`jbc_assign_value(&${slot}, ${value} ? ${value} : "");`);
     if (scalar) {

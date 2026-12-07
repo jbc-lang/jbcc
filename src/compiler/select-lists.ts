@@ -5,6 +5,7 @@ import type { Compiler } from './compiler.ts';
 import type { Expr, Token } from '../core.ts';
 import { OUTPUT_END } from '../tables.ts';
 import { fileErrorArm, fileSetting } from './files.ts';
+import { conditionalArms } from './control-flow.ts';
 
 export function selectStatement(c: Compiler): void {
   const opening = c.current;
@@ -144,7 +145,7 @@ export function savedListStatement(c: Compiler): void {
     const name = c.temporary(c.expression());
     const dest = selectList(c, 'TO');
     const setting = fileSetting(c);
-    c.conditionalArms(opening, `jbc_readlist(${name}, ${dest}, ${setting})`);
+    conditionalArms(c, opening, `jbc_readlist(${name}, ${dest}, ${setting})`);
     return;
   }
   if (opening.word === 'WRITELIST') {
@@ -171,5 +172,5 @@ export function savedListStatement(c: Compiler): void {
   }
   const setting = fileSetting(c);
   c.assigned.add(target.word);
-  c.conditionalArms(opening, `jbc_readlist_from(${name}, &${slot}, ${setting})`);
+  conditionalArms(c, opening, `jbc_readlist_from(${name}, &${slot}, ${setting})`);
 }

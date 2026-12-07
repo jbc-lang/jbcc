@@ -14,6 +14,7 @@ import {
 import { cString } from '../text.ts';
 import { retainAll } from './sets.ts';
 import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
+import { clause, conditionalArms } from './control-flow.ts';
 
 export function openStatement(c: Compiler): void {
   const opening = c.current;
@@ -71,7 +72,7 @@ export function closeStatement(c: Compiler): void {
       c.expect('ERROR');
       c.emit(`if (!${call}) {`);
       const before = new Set<string>(c.assigned);
-      c.clause(opening);
+      clause(c, opening);
       retainAll(c.assigned, before);
       c.emit('}');
       return;
@@ -98,7 +99,7 @@ export function statusStatement(c: Compiler): void {
   c.assigned.add(target.word);
   c.usesSession = true; // field 30 is the user
   const call = `jbc_file_status(${handle}, &${slot}, ${setting}, ${c.location(opening)})`;
-  c.conditionalArms(opening, call);
+  conditionalArms(c, opening, call);
 }
 
 /** The name TAFC gives a file variable in NOT_FILE_VAR: the
@@ -223,7 +224,7 @@ export function recordReadArms(c: Compiler, opening: Token, status: string, sett
     c.advance();
     c.expect('ERROR');
     c.emit(`if (${status} > 128) {`);
-    c.clause(opening, new Set(['LOCKED', 'THEN', 'ELSE', '\n']));
+    clause(c, opening, new Set(['LOCKED', 'THEN', 'ELSE', '\n']));
     branches.push(c.assigned);
     c.assigned = new Set<string>(before);
     c.emit('} else {');
@@ -242,7 +243,7 @@ export function recordReadArms(c: Compiler, opening: Token, status: string, sett
     if (c.word === 'LOCKED') {
       c.advance();
       c.emit(`if (${status} == JBC_LOCKED) {`);
-      c.clause(opening, new Set(['THEN', 'ELSE', '\n']));
+      clause(c, opening, new Set(['THEN', 'ELSE', '\n']));
       branches.push(c.assigned);
       c.assigned = new Set<string>(before);
       c.emit('} else {');
@@ -274,7 +275,7 @@ export function recordReadArms(c: Compiler, opening: Token, status: string, sett
       c.emit(`if (${status}) ${fileFailed(c, opening)}`);
     }
   } else {
-    c.conditionalArms(opening, `!${status}`);
+    conditionalArms(c, opening, `!${status}`);
   }
   for (const branch of [...branches].reverse()) {
     c.depth -= 1;
@@ -342,7 +343,7 @@ export function matrixFileStatement(c: Compiler): void {
     c.emit(`int ${status} = ${call};`);
     c.emit(`if (${status} != 0 && ${status} != 128) {`);
     const before = new Set<string>(c.assigned);
-    c.clause(opening);
+    clause(c, opening);
     retainAll(c.assigned, before);
     c.emit('}');
   } else if (String(setting) === 'NULL') {
@@ -375,7 +376,7 @@ export function writeStatement(c: Compiler): void {
   const keepLock = op === 'WRITEU' ? 1 : 0;
   const call = `jbc_write_record(${handle}, ${key}, ${value}, ${setting}, ${keepLock})`;
   if (op === 'WRITE' && c.tafcArm('WRITE')) {
-    c.conditionalArms(opening, call);
+    conditionalArms(c, opening, call);
   } else {
     fileErrorArm(c, opening, call, setting);
   }
@@ -419,7 +420,7 @@ export function fileErrorAndLockArms(c: Compiler, opening: Token, call: string, 
   if (c.word === 'ON') {
     c.advance();
     c.expect('ERROR');
-    c.clause(opening, new Set(['LOCKED', 'ELSE', '\n']));
+    clause(c, opening, new Set(['LOCKED', 'ELSE', '\n']));
     c.assigned = new Set(before);
   } else if (setting === 'NULL') {
     c.emit(`    ${fileFailed(c, opening)}`);
@@ -433,7 +434,7 @@ export function fileErrorAndLockArms(c: Compiler, opening: Token, call: string, 
     if (setting !== 'NULL') {
       c.emit(`    jbc_assign_value(${setting}, "-2");`);
     }
-    c.clause(opening);
+    clause(c, opening);
     c.emit('    break;');
     c.emit('}');
     c.assigned = before;
@@ -451,7 +452,7 @@ export function fileErrorArm(c: Compiler, opening: Token, call: string, setting:
     c.expect('ERROR');
     c.emit(`if (!${call}) {`);
     const before = new Set(c.assigned);
-    c.clause(opening);
+    clause(c, opening);
     retainAll(c.assigned, before);
     c.emit('}');
   } else if (setting === 'NULL') {
@@ -513,7 +514,7 @@ export function transactionStatement(c: Compiler): void {
   if (name === 'TRANSACTION ABORT') {
     c.emit(call + ';');
   } else {
-    c.conditionalArms(opening, call);
+    conditionalArms(c, opening, call);
   }
 }
 
@@ -689,11 +690,11 @@ export function sequentialStatement(c: Compiler): void {
       c.expect('ERROR');
       const before = new Set(c.assigned);
       c.emit(`if (!${call}) {`);
-      c.clause(opening);
+      clause(c, opening);
       retainAll(c.assigned, before);
       c.emit('}');
     } else if (c.tafcArm(op)) {
-      c.conditionalArms(opening, call);
+      conditionalArms(c, opening, call);
     } else if (c.atProgramEnd()) {
       // TAFC PB201214 reports a failed CLOSESEQ when the next
       // statement starts, so one that ends the program is silent
@@ -740,7 +741,7 @@ export function sequentialStatement(c: Compiler): void {
       const arguments_ = fileFailureArguments(c, opening);
       c.emit(`if (${status} > 128) jbc_check_file(${arguments_});`);
     }
-    c.conditionalArms(opening, `!${status}`);
+    conditionalArms(c, opening, `!${status}`);
   } else {
     recordReadArms(c, opening, status, setting);
   }
@@ -791,5 +792,5 @@ export function tapeStatement(c: Compiler): void {
     const channel = tapeChannel(c, unit);
     call = `jbc_${opening.word.toLowerCase()}(${channel}, ${c.location(opening)})`;
   }
-  c.conditionalArms(opening, call);
+  conditionalArms(c, opening, call);
 }
