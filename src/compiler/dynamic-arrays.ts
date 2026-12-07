@@ -8,17 +8,18 @@ import { cString } from '../text.ts';
 import { addAll } from './sets.ts';
 import { matrixSlot } from './matrices.ts';
 import { conditionalArms } from './control-flow.ts';
+import { arrayIndices, variableSlot } from './assignment.ts';
 
 export function insStatement(c: Compiler): void {
   c.advance();
   const value = c.expression();
   c.expect('BEFORE');
   const target = c.identifier();
-  const slot = c.variableSlot(target);
+  const slot = variableSlot(c, target);
   if (c.current.kind !== 'array_open') {
     c.error('expected dynamic-array indices after INS target');
   }
-  const indices = c.arrayIndices();
+  const indices = arrayIndices(c);
   c.emit(`jbc_ins(&${slot}, ${value}, ${indices}, ${c.location(target)});`);
   if (!c.matrices.has(target.word)) {
     c.assigned.add(target.word);
@@ -28,14 +29,14 @@ export function insStatement(c: Compiler): void {
 export function delStatement(c: Compiler): void {
   c.advance();
   const target = c.identifier();
-  const slot = c.variableSlot(target);
+  const slot = variableSlot(c, target);
   if (!c.matrices.has(target.word) && !c.assigned.has(target.word) && !c.hasUnstructuredJumps) {
     c.unassignedRead(target, `unassigned variable '${target.word}'`);
   }
   if (c.current.kind !== 'array_open') {
     c.error('expected dynamic-array indices after DEL target');
   }
-  const indices = c.arrayIndices();
+  const indices = arrayIndices(c);
   c.emit(`jbc_del(&${slot}, ${indices}, ${cString(target.word)}, ${c.location(target)});`);
 }
 
@@ -69,13 +70,13 @@ export function arrayUpdateFunction(c: Compiler): string {
 export function removeStatement(c: Compiler): void {
   c.advance();
   const target = c.identifier();
-  const out = c.variableSlot(target);
+  const out = variableSlot(c, target);
   c.expect('FROM');
   const source = c.identifier();
   const array = removeSourceSlot(c, source);
   c.expect('SETTING');
   const status = c.identifier();
-  const setting = c.variableSlot(status);
+  const setting = variableSlot(c, status);
   c.emit(`jbc_remove(&${out}, &${array}, &${setting}, ` + `${cString(source.word)}, ${c.location(source)});`);
   addAll(c.assigned, [target.word, status.word]);
 }
@@ -101,7 +102,7 @@ export function removeExpression(c: Compiler): string {
   }
   c.expect(',');
   const status = c.identifier();
-  const setting = c.variableSlot(status);
+  const setting = variableSlot(c, status);
   c.expect(')');
   c.recordApiCall(opening, 2);
   if (!c.matrices.has(status.word)) {
@@ -119,7 +120,7 @@ export function removeSourceSlot(c: Compiler, source: Token): string {
   ) {
     c.unassignedRead(source, `unassigned variable '${source.word}'`);
   }
-  return c.variableSlot(source);
+  return variableSlot(c, source);
 }
 
 export function findStatement(c: Compiler): void {
@@ -138,7 +139,7 @@ export function findStatement(c: Compiler): void {
   const targets: string[] = [];
   while (true) {
     const target = c.identifier();
-    slots.push('&' + c.variableSlot(target));
+    slots.push('&' + variableSlot(c, target));
     targets.push(target.word);
     if (c.word !== ',') {
       break;
@@ -276,7 +277,7 @@ export function groupstoreStatement(c: Compiler): void {
   const value = c.expression();
   c.expect('IN');
   const target = c.identifier();
-  const slot = c.variableSlot(target);
+  const slot = variableSlot(c, target);
   c.expect('USING');
   const start = c.expression();
   c.expect(',');
@@ -308,14 +309,14 @@ export function changeOrConvertStatement(c: Compiler): void {
   const replacements = c.expression();
   c.expect('IN');
   const target = c.identifier();
-  const slot = c.variableSlot(target);
+  const slot = variableSlot(c, target);
   const scalar = !c.matrices.has(target.word);
   if (scalar && !c.assigned.has(target.word) && !c.maybeAssigned.has(target.word) && !c.hasUnstructuredJumps) {
     // CONVERT and CHANGE read their target, so --defer-unassigned-reads
     // applies, as in R19 IN2BMT's CONVERT ... IN V$DISPLAY.VAL.
     c.unassignedRead(target, `unassigned variable '${target.word}'`);
   }
-  const indices = c.current.kind === 'array_open' ? c.arrayIndices() : null;
+  const indices = c.current.kind === 'array_open' ? arrayIndices(c) : null;
   let value: Expr = c.checkedRead(slot, target);
   if (indices) {
     value = c.temporary(`jbc_array(${value}, ${indices}, NULL)`);

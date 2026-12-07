@@ -80,6 +80,7 @@ import {
   loopStatement,
   terminationStatement,
 } from './control-flow.ts';
+import { assignmentIndices, clearStatement, prefixStep, stepValue, variableSlot } from './assignment.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
@@ -447,7 +448,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.clearStatement();
+    clearStatement(this);
   } else if (
     this.word === 'DATA' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
@@ -572,7 +573,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.terminal = true;
     this.advance();
     const target = this.identifier();
-    const slot = this.variableSlot(target);
+    const slot = variableSlot(this, target);
     let timeout = 'NULL';
     const timed = this.word === 'FOR';
     if (timed) {
@@ -618,7 +619,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     // The PASSDATA of the EXECUTE that ran this program, else ''.
     this.advance();
     const target = this.identifier();
-    const slot = this.variableSlot(target);
+    const slot = variableSlot(this, target);
     if (!this.matrices.has(target.word)) {
       this.assigned.add(target.word);
     }
@@ -695,7 +696,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
         }
       }
       const target = this.identifier();
-      const slot = this.variableSlot(target);
+      const slot = variableSlot(this, target);
       let limit = 'NULL';
       const omittedBefore = this.omittedConcatenations;
       if (this.word === ',') {
@@ -796,7 +797,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   } else if (this.cFunctions.has(this.word) && this.following!.word === '(') {
     this.emit(`(void)${cFunctionCall(this)};`);
   } else if (STEP_OPERATORS.has(this.word)) {
-    this.prefixStep(true);
+    prefixStep(this, true);
   } else if (this.current.kind === 'name') {
     const start = this.current;
     const assignments: ForAssignments | null = this.forAssignments.length ? this.forAssignments.at(-1)! : null;
@@ -804,7 +805,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.advance();
     const matrix = this.usesMatrix(start.word, this.word);
     let var_ = matrix ? matrixSlot(this, start, false, true) : null;
-    const indices = this.assignmentIndices();
+    const indices = assignmentIndices(this);
     let substring: string | null = null;
     let delimited = false;
     if (this.word === '[') {
@@ -822,7 +823,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
         this.error('increment and decrement require a variable or matrix element');
       }
       this.advance();
-      this.stepValue(start, operator, var_ || this.variable(start.word));
+      stepValue(this, start, operator, var_ || this.variable(start.word));
       return;
     }
     if (!ASSIGNMENTS.has(this.word)) {

@@ -15,7 +15,6 @@ import {
   foldConstants,
 } from '../tables.ts';
 import { addAll, difference, intersection, union } from './sets.ts';
-import { matrixSlot } from './matrices.ts';
 
 /** map.get(key) for a key that must be there. */
 function item<V>(map: ReadonlyMap<string, V>, key: string): V {
@@ -45,8 +44,6 @@ declare module './compiler.ts' {
     ): string;
     conditionalExpression(): string;
     arithmetic(token: Token, left: Expr, right: Expr, op: string): string;
-
-    variableSlot(token: Token): string;
 
     ignoredExpression(): void;
   }
@@ -278,13 +275,6 @@ Compiler.prototype.conditionalExpression = function (this: Compiler): string {
 Compiler.prototype.arithmetic = function (this: Compiler, token: Token, left: Expr, right: Expr, op: string): string {
   const location = this.location(token);
   return this.temporary(`jbc_operator('${op}', ${left}, ${right}, ${location})`);
-};
-
-Compiler.prototype.variableSlot = function (this: Compiler, token: Token): string {
-  if (this.matrices.has(token.word)) {
-    return matrixSlot(this, token);
-  }
-  return this.variable(token.word);
 };
 
 Compiler.prototype.ignoredExpression = function (this: Compiler): void {

@@ -15,6 +15,7 @@ import { cString } from '../text.ts';
 import { retainAll } from './sets.ts';
 import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
 import { clause, conditionalArms } from './control-flow.ts';
+import { variableSlot } from './assignment.ts';
 
 export function openStatement(c: Compiler): void {
   const opening = c.current;
@@ -38,7 +39,7 @@ export function openStatement(c: Compiler): void {
     const errorClause = (c.word as string) === 'ON' && c.following!.word === 'ERROR';
     if ((c.word as string) !== 'THEN' && (c.word as string) !== 'ELSE' && !settingClause && !errorClause) {
       const target = c.identifier();
-      slot = c.variableSlot(target);
+      slot = variableSlot(c, target);
       c.assigned.add(target.word);
       const matrix = c.matrices.get(target.word);
       if (
@@ -65,7 +66,7 @@ export function closeStatement(c: Compiler): void {
   let multiple = false;
   while (true) {
     const target = c.identifier();
-    const slot = c.variableSlot(target);
+    const slot = variableSlot(c, target);
     const call = `jbc_close_file(&${slot})`;
     if (!multiple && c.word === 'ON') {
       c.advance();
@@ -92,7 +93,7 @@ export function statusStatement(c: Compiler): void {
   const opening = c.current;
   c.advance();
   const target = c.identifier();
-  const slot = c.variableSlot(target);
+  const slot = variableSlot(c, target);
   c.expect('FROM');
   const handle = c.expression();
   const setting = fileSetting(c);
@@ -179,7 +180,7 @@ export function recordReadDestination(c: Compiler): [string | null, string] {
     return [null, slot];
   }
   const target = c.identifier();
-  return [target.word, c.variableSlot(target)];
+  return [target.word, variableSlot(c, target)];
 }
 
 export function readRecordStatement(c: Compiler): void {
@@ -484,7 +485,7 @@ export function fileSetting(c: Compiler): string {
   if (c.word === 'SETTING') {
     c.advance();
     const target = c.identifier();
-    setting = '&' + c.variableSlot(target);
+    setting = '&' + variableSlot(c, target);
     c.assigned.add(target.word);
   }
   return setting;
@@ -549,12 +550,12 @@ export function sequentialStatement(c: Compiler): void {
     }
     c.expect('TO');
     const target = c.identifier();
-    const slot = c.variableSlot(target);
+    const slot = variableSlot(c, target);
     c.assigned.add(target.word);
     call = `jbc_openseq(${path}, ${name}, ${Number(existing)}, ${Number(append)}, ${mode}, ${Number(osopen)}, &${slot})`;
   } else if (op === 'READSEQ' || op === 'READBLK') {
     const target = c.identifier();
-    const slot = c.variableSlot(target);
+    const slot = variableSlot(c, target);
     c.expect('FROM');
     const handle = c.expression();
     c.assigned.add(target.word);
@@ -629,7 +630,7 @@ export function sequentialStatement(c: Compiler): void {
     call = `jbc_deleteseq(${path}, ${name})`;
   } else if (op === 'TTYGET') {
     const target = c.identifier();
-    const slot = c.variableSlot(target);
+    const slot = variableSlot(c, target);
     c.expect('FROM');
     const handle = c.expression();
     c.assigned.add(target.word);
@@ -683,7 +684,7 @@ export function sequentialStatement(c: Compiler): void {
     call = `jbc_weofseq(${handle})`;
   } else if (op === 'CLOSESEQ' || op === 'OSCLOSE') {
     const target = c.identifier();
-    const slot = c.variableSlot(target);
+    const slot = variableSlot(c, target);
     call = `jbc_closeseq(&${slot})`;
     if (c.word === 'ON') {
       c.advance();
@@ -778,7 +779,7 @@ export function tapeStatement(c: Compiler): void {
   let call: string;
   if (opening.word === 'READT') {
     const target = c.identifier();
-    const slot = c.variableSlot(target);
+    const slot = variableSlot(c, target);
     const channel = tapeChannel(c, unit);
     c.assigned.add(target.word);
     call = `jbc_readt(&${slot}, ${channel}, ${c.location(opening)})`;

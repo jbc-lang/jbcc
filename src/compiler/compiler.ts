@@ -39,6 +39,7 @@ import {
 } from './calls.ts';
 import { readnextCall } from './select-lists.ts';
 import { arrayUpdateFunction, removeExpression } from './dynamic-arrays.ts';
+import { arrayIndices, prefixStep, stepValue, variableSlot } from './assignment.ts';
 
 /** api_call(token, arity, kind, form): the --api-scan hook. */
 export type ApiCall = (token: Token, arity: number, kind: string, form: string | null) => void;
@@ -531,7 +532,7 @@ export class Compiler {
   primary(locateSource = false): Expr {
     let word = this.word;
     if (STEP_OPERATORS.has(word)) {
-      return this.postfix(this.prefixStep(), locateSource);
+      return this.postfix(prefixStep(this), locateSource);
     }
     if (word === '-' || word === '+') {
       const operator = this.current;
@@ -710,7 +711,7 @@ export class Compiler {
       if (this.word === ',') {
         this.advance();
         target = this.identifier();
-        output = '&' + this.variableSlot(target);
+        output = '&' + variableSlot(this, target);
       }
       this.expect(')');
       this.recordApiCall(opening, target ? 2 : 1);
@@ -729,7 +730,7 @@ export class Compiler {
       this.advance();
       this.advance();
       const target = this.identifier();
-      const output = '&' + this.variableSlot(target);
+      const output = '&' + variableSlot(this, target);
       this.expect(')');
       this.recordApiCall(opening, 1);
       const value = this.temporary(`jbc_getcwd(${output})`);
@@ -810,7 +811,7 @@ export class Compiler {
         return this.postfix(this.temporary(`((void)${value}, ${result})`), locateSource);
       }
       const target = this.identifier();
-      const slot = this.variableSlot(target);
+      const slot = variableSlot(this, target);
       this.expect(')');
       this.recordApiCall(opening, 1);
       const assigned = word === 'ASSIGNED';
@@ -1183,7 +1184,7 @@ export class Compiler {
     if (STEP_OPERATORS.has(this.word)) {
       const operator = this.current;
       this.advance();
-      value = this.stepValue(target, operator, slot, true);
+      value = stepValue(this, target, operator, slot, true);
     } else {
       value = this.checkedRead(slot, target);
     }
@@ -1207,7 +1208,7 @@ export class Compiler {
         if (locateSource) {
           break;
         }
-        const indices = this.arrayIndices();
+        const indices = arrayIndices(this);
         value = this.temporary(`jbc_array(${value}, ${indices}, NULL)`);
       }
     }
@@ -1238,45 +1239,6 @@ export class Compiler {
     }
     this.advance();
     return indices;
-  }
-
-  assignmentIndices(): string | null {
-    if (this.word !== '<') {
-      return null;
-    }
-    if (this.current.kind !== 'array_open') {
-      // A spaced < on an assignment target opens a selector. Mark its
-      // terminator before parsing the indices with expression precedence.
-      let depth = 0;
-      for (let i = 0; i < this.tokens.length; i++) {
-        const token = this.tokens[i]!;
-        if (
-          token.word === '\n' ||
-          token.word === '' ||
-          (depth === 0 && (token.word === 'THEN' || token.word === 'ELSE')) ||
-          (token.word === ';' && token.kind === 'symbol')
-        ) {
-          this.error("expected closing '>' for dynamic-array assignment");
-        }
-        if (token.kind === 'array_open' || token.word === '(' || token.word === '[') {
-          depth += 1;
-        } else if (token.kind === 'array_close' || token.word === ')' || token.word === ']') {
-          depth -= 1;
-        } else if (depth === 0 && (token.word === '>' || token.word === '>=')) {
-          this.tokens[i] = token.replace({ kind: 'array_close', word: '>' });
-          if (token.word === '>=') {
-            this.tokens.splice(i + 1, 0, token.replace({ word: '=', column: token.column + 1 }));
-          }
-          break;
-        }
-      }
-    }
-    return this.arrayIndices();
-  }
-
-  arrayIndices(): string {
-    const indices = this.indexExpressions();
-    return `(const char *[]){${indices.join(', ')}}, ${indices.length}`;
   }
 
   isReuseCall(): boolean {

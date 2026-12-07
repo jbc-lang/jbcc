@@ -3,32 +3,16 @@
 
 import { Compiler, factKey } from './compiler.ts';
 import type { Expr } from '../core.ts';
-import { addAll } from './sets.ts';
 import { matrixSlot } from './matrices.ts';
 import { componentConstant } from './calls.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
-    clearStatement(): void;
-
     valueArgument(expression: Expr): string;
     scalarArgument(): [string, string | null];
     ioctlExpression(): string;
   }
 }
-
-Compiler.prototype.clearStatement = function (this: Compiler): void {
-  this.advance();
-  if (this.clearAssignments === null || this.clearAssignments === undefined) {
-    // Locals first mentioned after CLEAR also get a slot at routine entry.
-    this.clearAssignments = new Set(this.names.keys());
-    for (const token of this.tokens) {
-      if (token.kind === 'name' && token.word !== 'IF') this.clearAssignments.add(token.word);
-    }
-  }
-  addAll(this.assigned, this.clearAssignments);
-  this.emit(`clear_locals_${this.unit}(frame);`);
-};
 
 Compiler.prototype.valueArgument = function (this: Compiler, expression: Expr): string {
   // Capture the expression before a later argument can change its value.

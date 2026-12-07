@@ -7,6 +7,7 @@ import { type Expr, Token, sameItems } from '../core.ts';
 import { SYSTEM_CONSTANTS } from '../tables.ts';
 import { cString } from '../text.ts';
 import { CommonBlock, Matrix, isCommonBlockName } from '../matrix.ts';
+import { variableSlot } from './assignment.ts';
 
 /** A dimension bound: a constant, or the C name of a computed bound. */
 export type Bound = number | string;
@@ -319,7 +320,7 @@ export function matbuildStatement(c: Compiler): void {
   const opening = c.current;
   c.advance();
   const target = c.identifier();
-  const dest = c.variableSlot(target);
+  const dest = variableSlot(c, target);
   c.expect('FROM');
   const source = matrixName(c);
   const matrix = checkedMatrix(c, source);
@@ -348,7 +349,7 @@ export function matparseStatement(c: Compiler): void {
   if (c.word === 'SETTING') {
     c.advance();
     const target = c.identifier();
-    setting = '&' + c.variableSlot(target);
+    setting = '&' + variableSlot(c, target);
     if (!c.matrices.has(target.word)) {
       c.assigned.add(target.word);
     }

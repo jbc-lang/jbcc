@@ -6,6 +6,7 @@ import type { Expr, Token } from '../core.ts';
 import { OUTPUT_END } from '../tables.ts';
 import { fileErrorArm, fileSetting } from './files.ts';
 import { conditionalArms } from './control-flow.ts';
+import { variableSlot } from './assignment.ts';
 
 export function selectStatement(c: Compiler): void {
   const opening = c.current;
@@ -79,7 +80,7 @@ export function listOperand(
     return `&jbc_select_lists[${number}]`;
   }
   const target = c.identifier();
-  const slot = c.variableSlot(target);
+  const slot = variableSlot(c, target);
   if (assigning) {
     c.assigned.add(target.word);
   }
@@ -97,13 +98,13 @@ export function readnextCall(c: Compiler): string {
     out = 'jbc_record_id';
   } else {
     key = c.identifier();
-    out = c.variableSlot(key);
+    out = variableSlot(c, key);
   }
   let mv = 'NULL';
   if (c.word === ',') {
     c.advance();
     const target = c.identifier();
-    mv = '&' + c.variableSlot(target);
+    mv = '&' + variableSlot(c, target);
     c.assigned.add(target.word);
   }
   const source = selectList(c, 'FROM');
@@ -160,7 +161,7 @@ export function savedListStatement(c: Compiler): void {
     return;
   }
   const target = c.identifier();
-  const slot = c.variableSlot(target);
+  const slot = variableSlot(c, target);
   let name: Expr = '""';
   if (c.word === 'FROM') {
     c.advance();

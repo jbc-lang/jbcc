@@ -6,6 +6,7 @@ import type { Expr } from '../core.ts';
 import { CONCATENATION, OUTPUT_END } from '../tables.ts';
 import { addAll } from './sets.ts';
 import { conditionalArms } from './control-flow.ts';
+import { variableSlot } from './assignment.ts';
 
 export function printStatement(c: Compiler): void {
   const opening = c.current;
@@ -130,7 +131,7 @@ export function executeStatement(c: Compiler, stops: Stops): void {
       }
     }
     const target = c.identifier();
-    outputs.set(clause, '&' + c.variableSlot(target));
+    outputs.set(clause, '&' + variableSlot(c, target));
     assigned.push(target.word);
   }
   addAll(c.assigned, assigned);
@@ -155,7 +156,7 @@ export function getArgumentStatement(c: Compiler): void {
   }
   c.expect(')');
   const target = c.identifier();
-  const slot = c.variableSlot(target);
+  const slot = variableSlot(c, target);
   c.needsArguments = true;
   const value = c.temporary(`jbc_get_argument(${position}, ${c.location(opening)})`);
   const scalar = !c.matrices.has(target.word);
