@@ -32,13 +32,7 @@ declare module './core.ts' {
     declaration(): void;
     declarationMember(blockName: string | null, block: CommonBlock | null): void;
     dimensionCommonScalar(token: Token): void;
-    matrixStorageCall(
-      previous: string,
-      key: string,
-      bounds: readonly Bound[],
-      token: Token,
-      mismatch?: string,
-    ): string;
+    matrixStorageCall(previous: string, key: string, bounds: readonly Bound[], token: Token, mismatch?: string): string;
     redeclareMatrix(token: Token, matrix: Matrix, resize: boolean): void;
     matrixName(): Token;
     checkedMatrix(token: Token): Matrix;
@@ -168,7 +162,10 @@ Compiler.prototype.runtimeCFunctionCall = function (this: Compiler, target: Toke
   this.recordApiCall(target, count, 'defc');
   this.usesCache = true;
   // re.sub(r'(?<!^)(?=[A-Z])', '_', target.word[5:]).lower()
-  const name = target.word.slice(5).replace(/(?<!^)(?=[A-Z])/g, '_').toLowerCase();
+  const name = target.word
+    .slice(5)
+    .replace(/(?<!^)(?=[A-Z])/g, '_')
+    .toLowerCase();
   return this.temporary(`jbc_cache_${name}(${args.join(', ')})`);
 };
 
@@ -198,9 +195,7 @@ Compiler.prototype.xmlTransformExpression = function (this: Compiler) {
   if (opening.word !== 'DYNTOXMLEXT') {
     this.usesXml = true;
   }
-  return this.temporary(
-    `jbc_xml_transform(${value}, ${stylesheet}, ${status}, ${reason}, ${this.location(opening)})`,
-  );
+  return this.temporary(`jbc_xml_transform(${value}, ${stylesheet}, ${status}, ${reason}, ${this.location(opening)})`);
 };
 
 Compiler.prototype.callArguments = function (this: Compiler, statement = false) {
@@ -360,9 +355,7 @@ Compiler.prototype.indexedJump = function (this: Compiler) {
     this.advance();
     targets.push(this.localLabel());
   }
-  this.emit(
-    `switch (jbc_jump_index(${index}, ${targets.length}, ${jump ? 0 : 1}, ` + `${this.location(opening)})) {`,
-  );
+  this.emit(`switch (jbc_jump_index(${index}, ${targets.length}, ${jump ? 0 : 1}, ` + `${this.location(opening)})) {`);
   for (let i = 0; i < targets.length; i++) {
     const position = i + 1;
     const target = targets[i]!;
@@ -455,11 +448,7 @@ Compiler.prototype.declaration = function (this: Compiler) {
   }
 };
 
-Compiler.prototype.declarationMember = function (
-  this: Compiler,
-  blockName: string | null,
-  block: CommonBlock | null,
-) {
+Compiler.prototype.declarationMember = function (this: Compiler, blockName: string | null, block: CommonBlock | null) {
   const common = block !== null && block !== undefined;
   const token = this.identifier();
   const name = token.word;
@@ -734,8 +723,7 @@ Compiler.prototype.matrixAssignment = function (this: Compiler) {
     const source = this.matrixName();
     const src = this.checkedMatrix(source);
     this.emit(
-      `jbc_matrix_copy(${dest.argument()}, ${src.argument()}, ` +
-        `${cString(source.word)}, ${this.location(source)});`,
+      `jbc_matrix_copy(${dest.argument()}, ${src.argument()}, ` + `${cString(source.word)}, ${this.location(source)});`,
     );
   } else {
     this.emit(`jbc_matrix_assign(${dest.base}, ${dest.rank}, ${dest.limits}, ` + `${this.expression()});`);
@@ -772,10 +760,7 @@ Compiler.prototype.matrixSlot = function (this: Compiler, token: Token, reading 
     matrix.shape != null &&
     (subscripts.length > (rank as number) || (rank === 2 && subscripts.length === 1))
   ) {
-    this.tafcRejects(
-      `an assignment to '${token.word}' with ${subscripts.length} ` + `of ${rank} subscripts`,
-      token,
-    );
+    this.tafcRejects(`an assignment to '${token.word}' with ${subscripts.length} ` + `of ${rank} subscripts`, token);
   }
   // Fewer subscripts take the rest as 1: V(1,2) of DIM V(2,3,4) is
   // V(1,2,1) (TAFC PB201214, tests/tafc/matrix-shapes.b).

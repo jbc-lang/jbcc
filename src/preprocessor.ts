@@ -183,11 +183,7 @@ export class Preprocessor {
       ) {
         break; // jpp takes EQU X TO with nothing after it, and defines nothing
       }
-      if (
-        name.kind !== 'name' ||
-        i + 2 >= words.length ||
-        !EQUATE_OPERATORS.has(words[i + 1]!.word)
-      ) {
+      if (name.kind !== 'name' || i + 2 >= words.length || !EQUATE_OPERATORS.has(words[i + 1]!.word)) {
         directiveError(name, 'expected EQUATE name TO expression');
       }
       let end = i + 2;
@@ -211,7 +207,7 @@ export class Preprocessor {
         words[i + 1]!.word !== 'TO' &&
         replacement.length === 1 &&
         literal.kind === 'string' &&
-        "\"'".includes(literal.word[0]!)
+        '"\''.includes(literal.word[0]!)
       ) {
         replacement = [literal.replace({ kind: 'equate_text' })];
       }
@@ -246,9 +242,7 @@ export class Preprocessor {
         // The reference preprocessor skips EQUATE lookup for direct CALL names.
         if (
           (i > 0 && indexWords(words, i - 1).word === 'CALL') ||
-          (i > 1 &&
-            indexWords(words, i - 1).kind === 'bang_prefix' &&
-            indexWords(words, i - 2).word === 'CALL')
+          (i > 1 && indexWords(words, i - 1).kind === 'bang_prefix' && indexWords(words, i - 2).word === 'CALL')
         ) {
           yield token;
           continue;
@@ -284,11 +278,7 @@ export class Preprocessor {
         }
         if (separator == null && statement.length === 1) {
           const expanded = [...this.expand(statement)];
-          if (
-            expanded.length === 1 &&
-            expanded[0]!.kind === 'number' &&
-            /^[0-9]+$/.test(expanded[0]!.word)
-          ) {
+          if (expanded.length === 1 && expanded[0]!.kind === 'number' && /^[0-9]+$/.test(expanded[0]!.word)) {
             // A standalone EQUATE can expand to a bare numeric label.
             expanded[0] = statement[0]!.replace({
               word: expanded[0]!.word,
@@ -304,13 +294,7 @@ export class Preprocessor {
     }
   }
 
-  directive(
-    match: RegExpExecArray,
-    line: string,
-    path: string,
-    n: number,
-    conditions: ConditionalDirective[],
-  ): void {
+  directive(match: RegExpExecArray, line: string, path: string, n: number, conditions: ConditionalDirective[]): void {
     const name = match[1]!.toUpperCase();
     const opening = new Token('#' + name, 'directive', n, 1, path);
     const active = conditions.length === 0 || conditions[conditions.length - 1]!.active;
@@ -353,11 +337,8 @@ export class Preprocessor {
           if (previous.hasElse) {
             directiveError(opening, 'duplicate #ELSE');
           }
-          const parentActive =
-            conditions.length === 0 || conditions[conditions.length - 1]!.active;
-          conditions.push(
-            new ConditionalDirective(previous.opening, parentActive && !previous.active, true),
-          );
+          const parentActive = conditions.length === 0 || conditions[conditions.length - 1]!.active;
+          conditions.push(new ConditionalDirective(previous.opening, parentActive && !previous.active, true));
         }
       }
     }
@@ -406,10 +387,7 @@ export class Preprocessor {
       found = this.includeResolver(path, name, this.directories, opening) != null;
     }
     if (!found && !(this.builtinIncludes && builtinIncludes().has(name))) {
-      directiveError(
-        opening,
-        `TAFC rejects include file '${name}' not found in a skipped ` + 'branch (--tafc-strict)',
-      );
+      directiveError(opening, `TAFC rejects include file '${name}' not found in a skipped ` + 'branch (--tafc-strict)');
     }
   }
 
@@ -522,9 +500,7 @@ export class Preprocessor {
       });
       if (
         continued ||
-        (words.length > 0 &&
-          words[words.length - 1]!.kind === 'symbol' &&
-          words[words.length - 1]!.word === ',')
+        (words.length > 0 && words[words.length - 1]!.kind === 'symbol' && words[words.length - 1]!.word === ',')
       ) {
         continue;
       }
@@ -545,9 +521,7 @@ export class Preprocessor {
       if (
         parentheses !== 0 ||
         !last.some(
-          (token: Token) =>
-            token.kind === 'name' &&
-            ['CRT', 'DISPLAY', 'PRINT', 'EQU', 'EQUATE'].includes(token.word),
+          (token: Token) => token.kind === 'name' && ['CRT', 'DISPLAY', 'PRINT', 'EQU', 'EQUATE'].includes(token.word),
         )
       ) {
         directiveError(words[words.length - 1]!, 'unfinished comma continuation');

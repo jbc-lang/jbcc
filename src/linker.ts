@@ -441,9 +441,7 @@ export function linkParts(
   const runtime = readRuntime();
   const prototypes = [...routines.values()].map((u) => u.signature() + ';');
   prototypes.push(
-    ...[...stubs].map(
-      ([name, [kinds, isFunction]]) => routineSignature(routineSymbol(name), kinds, isFunction) + ';',
-    ),
+    ...[...stubs].map(([name, [kinds, isFunction]]) => routineSignature(routineSymbol(name), kinds, isFunction) + ';'),
   );
   prototypes.push(renderIndirectCalls(units));
   prototypes.push(renderUtfTargets(units, utfAliases, utfTables, utfRoutines));
@@ -497,8 +495,7 @@ export const INDIRECT_CALL_DECLARATIONS =
   'int jbc_match_call_kinds(const char *actual, const char *expected);\n' +
   'void jbc_call_indirect(const char *name, const char *kinds, const jbc_argument *args,\n' +
   '                       const char *file, int line, int column);';
-export const SUBROUTINE_EXISTS_DECLARATION =
-  'const char *jbc_subroutine_exists(const char *name, jbc_variable *info);';
+export const SUBROUTINE_EXISTS_DECLARATION = 'const char *jbc_subroutine_exists(const char *name, jbc_variable *info);';
 export const SEPARATE_HOOKS = ['jbc_call_indirect', 'jbc_subroutine_exists'] as const;
 
 /** What a routine's C needs before it when compiled apart from the

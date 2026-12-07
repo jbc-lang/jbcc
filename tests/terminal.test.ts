@@ -22,16 +22,48 @@ const DARWIN = process.platform === 'darwin';
 
 const T = DARWIN
   ? {
-      IGNBRK: 0x1, BRKINT: 0x2, OPOST: 0x1, CSIZE: 0x300, CS8: 0x300, CSTOPB: 0x400, PARENB: 0x1000,
-      ISIG: 0x80, ICANON: 0x100, ECHO: 0x8, ECHONL: 0x10, PENDIN: 0x20000000,
-      VINTR: 8, VERASE: 3, VMIN: 16, VTIME: 17, B9600: 9600, NCCS: 20,
-      TIOCSCTTY: 0x20007461, FIOCLEX: 0x20006601,
+      IGNBRK: 0x1,
+      BRKINT: 0x2,
+      OPOST: 0x1,
+      CSIZE: 0x300,
+      CS8: 0x300,
+      CSTOPB: 0x400,
+      PARENB: 0x1000,
+      ISIG: 0x80,
+      ICANON: 0x100,
+      ECHO: 0x8,
+      ECHONL: 0x10,
+      PENDIN: 0x20000000,
+      VINTR: 8,
+      VERASE: 3,
+      VMIN: 16,
+      VTIME: 17,
+      B9600: 9600,
+      NCCS: 20,
+      TIOCSCTTY: 0x20007461,
+      FIOCLEX: 0x20006601,
     }
   : {
-      IGNBRK: 0x1, BRKINT: 0x2, OPOST: 0x1, CSIZE: 0x30, CS8: 0x30, CSTOPB: 0x40, PARENB: 0x100,
-      ISIG: 0x1, ICANON: 0x2, ECHO: 0x8, ECHONL: 0x40, PENDIN: 0x4000,
-      VINTR: 0, VERASE: 2, VMIN: 6, VTIME: 5, B9600: 0o15, NCCS: 32,
-      TIOCSCTTY: 0x540e, FIOCLEX: 0x5451,
+      IGNBRK: 0x1,
+      BRKINT: 0x2,
+      OPOST: 0x1,
+      CSIZE: 0x30,
+      CS8: 0x30,
+      CSTOPB: 0x40,
+      PARENB: 0x100,
+      ISIG: 0x1,
+      ICANON: 0x2,
+      ECHO: 0x8,
+      ECHONL: 0x40,
+      PENDIN: 0x4000,
+      VINTR: 0,
+      VERASE: 2,
+      VMIN: 6,
+      VTIME: 5,
+      B9600: 0o15,
+      NCCS: 32,
+      TIOCSCTTY: 0x540e,
+      FIOCLEX: 0x5451,
     };
 const TCSANOW = 0;
 // struct termios: darwin has 8-byte tcflag_t and speed_t, linux 4-byte ones
@@ -100,7 +132,15 @@ function ttyname(fd: number): string {
 }
 
 /** termios.tcgetattr's [iflag, oflag, cflag, lflag, ispeed, ospeed, cc]. */
-type Mode = { iflag: number; oflag: number; cflag: number; lflag: number; ispeed: number; ospeed: number; cc: number[] };
+type Mode = {
+  iflag: number;
+  oflag: number;
+  cflag: number;
+  lflag: number;
+  ispeed: number;
+  ospeed: number;
+  cc: number[];
+};
 
 function rawAttr(fd: number): Buffer {
   const buffer = Buffer.alloc(TERMIOS_SIZE);
@@ -267,7 +307,14 @@ class Popen {
 
   constructor(
     command: readonly string[],
-    options: { stdin?: Stdio; stdout?: Stdio; stderr?: Stdio; env?: Record<string, string>; argv0?: string; detached?: boolean } = {},
+    options: {
+      stdin?: Stdio;
+      stdout?: Stdio;
+      stderr?: Stdio;
+      env?: Record<string, string>;
+      argv0?: string;
+      detached?: boolean;
+    } = {},
   ) {
     this.child = Bun.spawn([...command], {
       stdin: options.stdin ?? 'inherit',
@@ -318,7 +365,10 @@ class Popen {
       this.closeStdin();
     }
     await this.wait(timeout);
-    return [this.stdout ? await this.stdout.rest() : Buffer.alloc(0), this.stderr ? await this.stderr.rest() : Buffer.alloc(0)];
+    return [
+      this.stdout ? await this.stdout.rest() : Buffer.alloc(0),
+      this.stderr ? await this.stderr.rest() : Buffer.alloc(0),
+    ];
   }
 
   terminate() {
@@ -348,7 +398,13 @@ async function runWith(
   });
   try {
     const [out, err] = await proc.communicate(options.timeout ?? 5);
-    return { returncode: proc.returncode!, stdout: out, stderr: err, stdoutText: out.toString('utf8'), stderrText: err.toString('utf8') };
+    return {
+      returncode: proc.returncode!,
+      stdout: out,
+      stderr: err,
+      stdoutText: out.toString('utf8'),
+      stderrText: err.toString('utf8'),
+    };
   } finally {
     proc.kill();
   }
@@ -360,7 +416,9 @@ function env(extra: Record<string, string>): Record<string, string> {
 
 function contains(haystack: Buffer, needle: string | Buffer) {
   const bytes = typeof needle === 'string' ? Buffer.from(needle) : needle;
-  expect(haystack.includes(bytes), `${JSON.stringify(latin1(bytes))} not in ${JSON.stringify(latin1(haystack))}`).toBe(true);
+  expect(haystack.includes(bytes), `${JSON.stringify(latin1(bytes))} not in ${JSON.stringify(latin1(haystack))}`).toBe(
+    true,
+  );
 }
 
 function triple(result: Run): [number, string, string] {
@@ -377,7 +435,13 @@ function programs(name: string): string {
 
 /** Translate and link the whole standalone C with cc, as the Python tests
  * that call cc directly do. */
-async function translateAndCc(sources: string[], c: string, binary: string, cflags: string[] = [], extra: string[] = []) {
+async function translateAndCc(
+  sources: string[],
+  c: string,
+  binary: string,
+  cflags: string[] = [],
+  extra: string[] = [],
+) {
   await check([...CLI, ...sources, '-o', c]);
   await check(['cc', ...C_FLAGS, ...cflags, c, ...extra, '-o', binary]);
 }
@@ -441,7 +505,11 @@ test.concurrent('test_lptrhigh_tracks_current_print_destination', async () => {
     expect(latin1(output)).toBe(latin1(expected));
 
     result = await runWith([binary], { stdin: 'inherit' as never, env: environment });
-    expect(triple(result)).toEqual([0, latin1(expected_bytes('lptrhigh-tracks-current-print-destination_2.stdout')), '']);
+    expect(triple(result)).toEqual([
+      0,
+      latin1(expected_bytes('lptrhigh-tracks-current-print-destination_2.stdout')),
+      '',
+    ]);
     expect(globBytes(compiler_.work, 'unit-7-')).toEqual(['24\n', '24\n']);
   } finally {
     closePty(pty);
@@ -501,7 +569,11 @@ test.concurrent('test_ttyget_reads_pseudoterminal_settings', async () => {
     mode.cc[T.VTIME] = 2;
     tcsetattr(pty.slave, mode);
     const noncanonical = await compiler_.run_native(source, { env: environment });
-    expect(triple(noncanonical)).toEqual([0, latin1(expected_bytes('ttyget-reads-pseudoterminal-settings_2.stdout')), '']);
+    expect(triple(noncanonical)).toEqual([
+      0,
+      latin1(expected_bytes('ttyget-reads-pseudoterminal-settings_2.stdout')),
+      '',
+    ]);
 
     source = io('timeout-terminal-handle.b');
     const result = await compiler_.run_native(source, { env: environment });
@@ -563,7 +635,10 @@ test.concurrent('test_date_and_time_in_local_timezone', async () => {
   await check([...CLI, '--exe', source, '-o', binary]);
   const epoch = Date.UTC(1967, 11, 31);
   // These fixed offsets span 24 hours, so a UTC-only implementation fails.
-  for (const [zone, offset] of [['UTC+10', -10], ['UTC-14', 14]] as const) {
+  for (const [zone, offset] of [
+    ['UTC+10', -10],
+    ['UTC-14', 14],
+  ] as const) {
     const before = Math.floor(Date.now() / 1000);
     const result = await check([binary], { env: env({ TZ: zone }) });
     const after = Math.floor(Date.now() / 1000);
@@ -572,9 +647,15 @@ test.concurrent('test_date_and_time_in_local_timezone', async () => {
     expect(lines.length, zone).toBe(3);
     const [count, formatted, clock] = lines as [string, string, string];
     const dates = [before, after].map((d) => at(d, offset));
-    expect(dates.map((d) => (Date.UTC(d.year, d.month, d.day) - epoch) / 86400000), zone).toContain(Number.parseInt(count, 10));
+    expect(
+      dates.map((d) => (Date.UTC(d.year, d.month, d.day) - epoch) / 86400000),
+      zone,
+    ).toContain(Number.parseInt(count, 10));
     const pad = (n: number, width = 2) => String(n).padStart(width, '0');
-    expect(dates.map((d) => `${pad(d.month + 1)}-${pad(d.day)}-${pad(d.year, 4)}`), zone).toContain(formatted);
+    expect(
+      dates.map((d) => `${pad(d.month + 1)}-${pad(d.day)}-${pad(d.year, 4)}`),
+      zone,
+    ).toContain(formatted);
     const match = /^(\d{1,2}):(\d{1,2}):(\d{1,2})$/.exec(clock);
     expect(match, `${zone}: ${clock}`).not.toBeNull();
     const [hours, minutes, secs] = match!.slice(1).map(Number) as [number, number, number];
@@ -713,7 +794,9 @@ test.concurrent('test_inputclear_discards_only_terminal_typeahead', async () => 
       await check([...CLI, '--exe', source, '-o', binary]);
       const result = await run([binary], { input: 'pipe\n', timeout: 5 });
       expect(result.returncode, result.stderrText).toBe(0);
-      expect(latin1(result.stdout), fixture_name).toBe(latin1(expected_bytes('inputclear-discards-only-terminal-typeahead.stdout')));
+      expect(latin1(result.stdout), fixture_name).toBe(
+        latin1(expected_bytes('inputclear-discards-only-terminal-typeahead.stdout')),
+      );
       expect(latin1(result.stderr)).toBe('');
 
       const pty = openpty();
@@ -749,7 +832,9 @@ test.concurrent('test_input_underscore_discards_excess_in_queue_and_pipe', async
   await check([...CLI, '--exe', source, '-o', binary]);
   const result = await run([binary], { input: 'first\nsecond\nlast', timeout: 5 });
   expect(result.returncode, result.stderrText).toBe(0);
-  expect(latin1(result.stdout)).toBe(latin1(expected_bytes('input-underscore-discards-excess-in-queue-and-pipe.stdout')));
+  expect(latin1(result.stdout)).toBe(
+    latin1(expected_bytes('input-underscore-discards-excess-in-queue-and-pipe.stdout')),
+  );
   expect(latin1(result.stderr)).toBe('');
 });
 
@@ -784,7 +869,11 @@ test.concurrent('test_sleep_duration_and_default', async () => {
   const source = programs('sleep.b');
   const binary = path.join(compiler_.work, 'pause');
   await check([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
-  for (const [args, minimum] of [[[], 1.0], [['.15'], 0.15], [['0'], 0]] as const) {
+  for (const [args, minimum] of [
+    [[], 1.0],
+    [['.15'], 0.15],
+    [['0'], 0],
+  ] as const) {
     const start = performance.now();
     const result = await runWith([binary, ...args], { argv0: 'pause' });
     expect(result.returncode, result.stderrText).toBe(0);
@@ -808,7 +897,11 @@ test.concurrent('test_msleep_milliseconds_and_default', async () => {
   const source = programs('msleep.b');
   const binary = path.join(compiler_.work, 'mpause');
   await check([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
-  for (const [args, minimum] of [[[], 0.001], [['150'], 0.15], [['0'], 0]] as const) {
+  for (const [args, minimum] of [
+    [[], 0.001],
+    [['150'], 0.15],
+    [['0'], 0],
+  ] as const) {
     const start = performance.now();
     const result = await runWith([binary, ...args], { argv0: 'mpause' });
     expect(result.returncode, result.stderrText).toBe(0);
@@ -910,7 +1003,9 @@ test.concurrent('test_timed_input_restarts_after_each_byte', async () => {
       if (byte !== 'c') await sleep(0.6);
     }
     expect(await proc.wait(5)).toBe(0);
-    expect(latin1(await proc.stdout!.rest())).toBe(latin1(expected_bytes('timed-input-restarts-after-each-byte_3.stdout')));
+    expect(latin1(await proc.stdout!.rest())).toBe(
+      latin1(expected_bytes('timed-input-restarts-after-each-byte_3.stdout')),
+    );
   } finally {
     proc.kill();
   }
@@ -940,7 +1035,11 @@ test.concurrent('test_input_negative_one_polls_without_consuming_bytes', async (
   } finally {
     closeSync(reader);
   }
-  expect(triple(result)).toEqual([0, latin1(expected_bytes('input-negative-one-polls-without-consuming-bytes.stdout')), '']);
+  expect(triple(result)).toEqual([
+    0,
+    latin1(expected_bytes('input-negative-one-polls-without-consuming-bytes.stdout')),
+    '',
+  ]);
 });
 
 test.concurrent('test_input_negative_one_polls_an_empty_open_pipe', async () => {
@@ -973,7 +1072,9 @@ test.concurrent('test_input_negative_one_detects_terminal_typeahead', async () =
     const proc = new Popen([binary], { stdin: pty.slave, stdout: 'pipe', stderr: 'pipe' });
     try {
       expect(await proc.stdout!.until((data) => data.length > 0, 5)).toBe(true);
-      expect(latin1(await proc.stdout!.readline())).toBe(latin1(expected_bytes('input-negative-one-detects-terminal-typeahead.stdout')));
+      expect(latin1(await proc.stdout!.readline())).toBe(
+        latin1(expected_bytes('input-negative-one-detects-terminal-typeahead.stdout')),
+      );
       writeMaster(pty.master, 'q');
       const [stdout, stderr] = await proc.communicate(5);
       expect([proc.returncode, latin1(stdout), latin1(stderr)]).toEqual([
@@ -998,7 +1099,9 @@ test.concurrent('test_input_text_length_continues', async () => {
   contains(result.stderr, 'warning: Non-numeric value -- ZERO USED');
 });
 
-for (const [id, fixture_name, message_fixture] of [['input-1', 'input_1.b', 'input-length-diagnostics.stderr']] as const) {
+for (const [id, fixture_name, message_fixture] of [
+  ['input-1', 'input_1.b', 'input-length-diagnostics.stderr'],
+] as const) {
   test.concurrent(`test_input_length_diagnostics[${id}]`, async () => {
     const message = expected_text(message_fixture);
     const source = io(path.join('input-length-diagnostics', fixture_name));
@@ -1086,9 +1189,13 @@ test.concurrent('test_echo_controls_terminal_input_and_system24', async () => {
   const original = tcgetattr(pty.slave);
   const proc = new Popen([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
   try {
-    expect(latin1(await read_until(pty.master, '>'))).toBe(latin1(expected_bytes('echo-controls-terminal-input-and-system24.stdout')));
+    expect(latin1(await read_until(pty.master, '>'))).toBe(
+      latin1(expected_bytes('echo-controls-terminal-input-and-system24.stdout')),
+    );
     writeMaster(pty.master, 'secret\n');
-    expect(latin1(await read_until(pty.master, '>'))).toBe(latin1(expected_bytes('echo-controls-terminal-input-and-system24_2.stdout')));
+    expect(latin1(await read_until(pty.master, '>'))).toBe(
+      latin1(expected_bytes('echo-controls-terminal-input-and-system24_2.stdout')),
+    );
     writeMaster(pty.master, 'visible\n');
     expect(latin1(await read_until(pty.master, '1\r\n0\r\n'))).toBe(
       latin1(expected_bytes('echo-controls-terminal-input-and-system24_3.stdout')),
@@ -1242,7 +1349,10 @@ test.concurrent('test_snake', async () => {
       opening = proc.stdout!.take();
       writeMaster(pty.master, 's');
       const turned = await proc.stdout!.until((data) => data.includes('v'), 5);
-      expect(turned, proc.stdout!.ended ? 'snake exited before turning' : 'snake did not turn after a single s keystroke').toBe(true);
+      expect(
+        turned,
+        proc.stdout!.ended ? 'snake exited before turning' : 'snake did not turn after a single s keystroke',
+      ).toBe(true);
       writeMaster(pty.master, 'q');
       const [, err] = await proc.communicate(5);
       expect([proc.returncode, latin1(err)]).toEqual([1, '']);
@@ -1253,7 +1363,9 @@ test.concurrent('test_snake', async () => {
   } finally {
     closePty(pty);
   }
-  const [instructions, ...board] = splitlines(opening).slice(0, height + 3).map(latin1) as [string, ...string[]];
+  const [instructions, ...board] = splitlines(opening)
+    .slice(0, height + 3)
+    .map(latin1) as [string, ...string[]];
   expect(instructions).toBe('\x1b[H\x1b[JWASD: w up, a left, s down, d right | q quit');
   expect(board[0]).toBe('#'.repeat(width + 2));
   expect(board.at(-1)).toBe('#'.repeat(width + 2));
@@ -1269,8 +1381,26 @@ test.concurrent('test_life', async () => {
 
   // The glider moves and the blinker turns vertical after one generation.
   const generations = [
-    [[3, 2], [4, 3], [2, 4], [3, 4], [4, 4], [19, 15], [20, 15], [21, 15]],
-    [[2, 3], [4, 3], [3, 4], [4, 4], [3, 5], [20, 14], [20, 15], [20, 16]],
+    [
+      [3, 2],
+      [4, 3],
+      [2, 4],
+      [3, 4],
+      [4, 4],
+      [19, 15],
+      [20, 15],
+      [21, 15],
+    ],
+    [
+      [2, 3],
+      [4, 3],
+      [3, 4],
+      [4, 4],
+      [3, 5],
+      [20, 14],
+      [20, 15],
+      [20, 16],
+    ],
   ].map((cells) => new Set(cells.map(([x, y]) => `${x},${y}`)));
   let expected = '\x1b[H\x1b[J';
   for (const live of generations) {

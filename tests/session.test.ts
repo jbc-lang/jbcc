@@ -87,7 +87,12 @@ function expectBytes(actual: Buffer, expected: Buffer, message?: string): void {
 }
 
 /** (returncode, stdout, stderr) == (code, stdout, stderr). */
-function expectRun(result: { returncode: number; stdout: Buffer; stderr: Buffer }, code: number, stdout: Buffer, stderr: Buffer): void {
+function expectRun(
+  result: { returncode: number; stdout: Buffer; stderr: Buffer },
+  code: number,
+  stdout: Buffer,
+  stderr: Buffer,
+): void {
   expect([result.returncode, result.stdout.toString('latin1'), result.stderr.toString('latin1')]).toEqual([
     code,
     stdout.toString('latin1'),
@@ -197,9 +202,7 @@ test.concurrent('test_command_system_variable_uses_the_invocation_in_a_subroutin
   for (const [index, args] of [[], ['first', 'two words', '', 'last']].entries()) {
     const variant = index + 1;
     const result = await run(['./invocation', ...args], { cwd: c.work, timeout: 5 });
-    const expected = expected_bytes(
-      `command-system-variable-uses-the-invocation-in-a-subroutine_${variant}.stdout`,
-    );
+    const expected = expected_bytes(`command-system-variable-uses-the-invocation-in-a-subroutine_${variant}.stdout`);
     expectRun(result, 0, expected, EMPTY);
   }
 });
@@ -282,12 +285,7 @@ test.concurrent('test_get_argument_preserves_argv_and_shares_cursor_across_routi
     env: environ({ CC_FLAGS: '-Wall -Wextra -Werror -pedantic' }),
   });
   const result = await run([binary, 'first', 'two words', '', 'last'], { timeout: 5 });
-  expectRun(
-    result,
-    0,
-    expected_bytes('get-argument-preserves-argv-and-shares-cursor-across-routines.stdout'),
-    EMPTY,
-  );
+  expectRun(result, 0, expected_bytes('get-argument-preserves-argv-and-shares-cursor-across-routines.stdout'), EMPTY);
 });
 
 test.concurrent('test_get_argument_failures_and_diagnostics', async () => {
@@ -379,9 +377,7 @@ test.concurrent('test_execute_result_diagnostics', async () => {
     const column = readFileSync(source, 'utf8').lastIndexOf(repeated) + 1;
     expect(result.returncode, fixtureName).not.toBe(0);
     expect(
-      result.stderr.includes(
-        utf8(expected_text('execute-result-diagnostics.stderr', { source, column, repeated })),
-      ),
+      result.stderr.includes(utf8(expected_text('execute-result-diagnostics.stderr', { source, column, repeated }))),
       `${fixtureName}: ${result.stderrText}`,
     ).toBe(true);
   }
@@ -520,10 +516,9 @@ test.concurrent('test_userstats_native_snapshot_and_record_writes', async () => 
   const source = path.join(directory, 'main.b');
   const routine = path.join(directory, 'stats.b');
   const env = environ({ JBCPORTNO: '93', JBCLOGNAME: 'stats-user', TERM: 'stats-terminal' });
-  await check(
-    [...CLI, '--exe', '--memory-file', 'F', '--memory-lock', 'F', 'held', source, routine, '-o', binary],
-    { env: { ...env, CC_FLAGS: '-Wall -Wextra -Werror -pedantic' } },
-  );
+  await check([...CLI, '--exe', '--memory-file', 'F', '--memory-lock', 'F', 'held', source, routine, '-o', binary], {
+    env: { ...env, CC_FLAGS: '-Wall -Wextra -Werror -pedantic' },
+  });
   const start = Math.floor(Date.now() / 1000);
   const proc = await popen([binary, 'two words'], { env });
   expect([proc.returncode, proc.stderr.toString('latin1')]).toEqual([0, '']);
@@ -580,7 +575,10 @@ async function readWithin(
 ): Promise<{ done: boolean; value?: Uint8Array }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`no output within ${seconds} s after ${JSON.stringify(received.toString('latin1'))}`)), seconds * 1000);
+    timer = setTimeout(
+      () => reject(new Error(`no output within ${seconds} s after ${JSON.stringify(received.toString('latin1'))}`)),
+      seconds * 1000,
+    );
   });
   try {
     return await Promise.race([reader.read(), timeout]);

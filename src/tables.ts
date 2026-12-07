@@ -55,47 +55,23 @@ export const PROGRAM_NAME = new RegExp(
 );
 
 // compiler.py:33
-export const ASSIGNMENTS: ReadonlySet<string> = new Set([
-  '=',
-  '+=',
-  '-=',
-  '*=',
-  '/=',
-  ':=',
-]);
+export const ASSIGNMENTS: ReadonlySet<string> = new Set(['=', '+=', '-=', '*=', '/=', ':=']);
 
 // compiler.py:34
-export const STEP_OPERATORS: ReadonlySet<string> = new Set([
-  '++',
-  '--',
-]);
+export const STEP_OPERATORS: ReadonlySet<string> = new Set(['++', '--']);
 
 // compiler.py:35
 // ASSIGNMENT_PREFIXES = ASSIGNMENTS | STEP_OPERATORS | {'[', '<'}
 export const ASSIGNMENT_PREFIXES: ReadonlySet<string> = new Set([...ASSIGNMENTS, ...STEP_OPERATORS, '[', '<']);
 
 // compiler.py:36
-export const EQUATE_OPERATORS: ReadonlySet<string> = new Set([
-  'TO',
-  'LIT',
-  'LITERALLY',
-]);
+export const EQUATE_OPERATORS: ReadonlySet<string> = new Set(['TO', 'LIT', 'LITERALLY']);
 
 // compiler.py:37
-export const C_FUNCTION_TYPES: ReadonlySet<string> = new Set([
-  'INT',
-  'FLOAT',
-  'VAR',
-  'STRING',
-]);
+export const C_FUNCTION_TYPES: ReadonlySet<string> = new Set(['INT', 'FLOAT', 'VAR', 'STRING']);
 
 // compiler.py:38
-export const XML_TRANSFORMS: ReadonlySet<string> = new Set([
-  'DYNTOXML',
-  'DYNTOXMLEXT',
-  'XMLTODYN',
-  'XMLTOXML',
-]);
+export const XML_TRANSFORMS: ReadonlySet<string> = new Set(['DYNTOXML', 'DYNTOXMLEXT', 'XMLTODYN', 'XMLTOXML']);
 
 // JBC.h's in-memory cache. The runtime implements these DEFC functions, so
 // a declaration with this VAR signature lowers to jbcc's cache.
@@ -156,18 +132,10 @@ export const PRECEDENCE: ReadonlyMap<string, number> = new Map<string, number>(
 );
 
 // compiler.py:79
-export const LOGICAL: ReadonlySet<string> = new Set([
-  'AND',
-  '&',
-  'OR',
-  '!',
-]);
+export const LOGICAL: ReadonlySet<string> = new Set(['AND', '&', 'OR', '!']);
 
 // compiler.py:80
-export const CONCATENATION: ReadonlySet<string> = new Set([
-  ':',
-  'CAT',
-]);
+export const CONCATENATION: ReadonlySet<string> = new Set([':', 'CAT']);
 
 // compiler.py:81
 // PRECEDENCE.update(dict.fromkeys(LOGICAL, 1))
@@ -199,7 +167,10 @@ for (const [key, value] of [
 export const FORMAT_PRECEDENCE = 6;
 
 // compiler.py:87
-export const REUSE_OPERATORS: ReadonlyMap<string, readonly [string, string]> = new Map<string, readonly [string, string]>([
+export const REUSE_OPERATORS: ReadonlyMap<string, readonly [string, string]> = new Map<
+  string,
+  readonly [string, string]
+>([
   ['+', ['addition', "jbc_reuse_operator('+', "]],
   ['-', ['subtraction', "jbc_reuse_operator('-', "]],
   ['*', ['multiplication', "jbc_reuse_operator('*', "]],
@@ -394,7 +365,10 @@ export const BUILTINS: ReadonlyMap<string, readonly number[]> = new Map<string, 
 ]);
 
 // compiler.py:281
-export const REUSE_POSITIONS: ReadonlyMap<string, readonly [number, number]> = new Map<string, readonly [number, number]>([
+export const REUSE_POSITIONS: ReadonlyMap<string, readonly [number, number]> = new Map<
+  string,
+  readonly [number, number]
+>([
   ['ADDS', [0, 1]],
   ['SUBS', [0, 1]],
   ['MULS', [0, 1]],
@@ -431,11 +405,7 @@ export const SESSION_VARIABLES: ReadonlyMap<string, string> = new Map<string, st
 // @ names jbcc takes from the guide or from TAFJ that TAFC PB201214's jbccom
 // does not know ("Unknown @ system constant"); R19 and unit tests keep them.
 // compiler.py:317
-export const TAFJ_SYSTEM_NAMES: ReadonlySet<string> = new Set([
-  'COMPANYNO',
-  'SYS_BELL',
-  'USER_NO',
-]);
+export const TAFJ_SYSTEM_NAMES: ReadonlySet<string> = new Set(['COMPANYNO', 'SYS_BELL', 'USER_NO']);
 
 // compiler.py:320
 export const SYSTEM_CONSTANTS: ReadonlyMap<string, string> = new Map<string, string>([
@@ -481,12 +451,7 @@ export const SELECT_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 // compiler.py:362
-export const LOOP_BOUNDARIES: ReadonlySet<string> = new Set([
-  'WHILE',
-  'UNTIL',
-  'REPEAT',
-  'NEXT',
-]);
+export const LOOP_BOUNDARIES: ReadonlySet<string> = new Set(['WHILE', 'UNTIL', 'REPEAT', 'NEXT']);
 
 // The words jbccom never takes as a name. Its lexer (jbc_lexer.l, key_lookup)
 // returns a keyword token for every word in its reserved-word table, whatever
@@ -1038,15 +1003,7 @@ export function foldConstants(op: string, left: unknown, right: unknown): Ration
 }
 
 // compiler.py:908
-export const OUTPUT_END: ReadonlySet<string> = new Set([
-  ';',
-  '\n',
-  'ELSE',
-  'WHILE',
-  'UNTIL',
-  'REPEAT',
-  'NEXT',
-]);
+export const OUTPUT_END: ReadonlySet<string> = new Set([';', '\n', 'ELSE', 'WHILE', 'UNTIL', 'REPEAT', 'NEXT']);
 
 // compiler.py:909
 export const FORMAT_BOUNDARIES: ReadonlySet<string> = new Set([

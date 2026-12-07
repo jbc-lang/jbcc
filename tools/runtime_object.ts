@@ -268,4 +268,3 @@ export class RuntimeObjects {
     return result;
   }
 }
-

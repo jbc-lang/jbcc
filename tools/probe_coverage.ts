@@ -122,9 +122,7 @@ function coverage(corpus: count_usage.Counts, evidence: count_usage.Counts): Row
   const rows: Row[] = [];
   for (const table of TABLES) {
     const noise = NOT_CONSTRUCTS[table] ?? new Set<string>();
-    const used = new Map(
-      [...(corpus.get(table) ?? new Map<string, number>())].filter(([name]) => !noise.has(name)),
-    );
+    const used = new Map([...(corpus.get(table) ?? new Map<string, number>())].filter(([name]) => !noise.has(name)));
     const seen = evidence.get(table) ?? new Map<string, number>();
     const covered = new Set([...used.keys()].filter((name) => seen.get(name)));
     let uses = 0;

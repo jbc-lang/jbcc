@@ -102,7 +102,9 @@ function most_common(counter: Counter): [string, number][] {
 }
 
 export function load_keywords(file: string): void {
-  for (const row of readFileSync(file, 'utf8').split(/\r\n|\r|\n/).slice(1)) {
+  for (const row of readFileSync(file, 'utf8')
+    .split(/\r\n|\r|\n/)
+    .slice(1)) {
     // str.splitlines() drops a trailing empty line; a blank row would fail
     // to unpack in the Python as it does here.
     const fields = row.split('\t');
@@ -182,19 +184,11 @@ export function scan(file: string): Counts {
       const kind = token.kind;
       const following = i + 1 < words.length ? words[i + 1]!.word : null;
       const fn = kind === 'name' && following === '(' && KEYWORDS.has(word);
-      if (
-        start &&
-        i === 0 &&
-        (kind === 'number' || (kind === 'name' && following === ':' && !KEYWORDS.has(word)))
-      ) {
+      if (start && i === 0 && (kind === 'number' || (kind === 'name' && following === ':' && !KEYWORDS.has(word)))) {
         continue; // a label
       }
       if (start && kind === 'name') {
-        if (
-          KEYWORDS.has(word) &&
-          following !== '=' &&
-          !(fn && KEYWORDS.get(word)!.startsWith('FUNC_PARM'))
-        ) {
+        if (KEYWORDS.has(word) && following !== '=' && !(fn && KEYWORDS.get(word)!.startsWith('FUNC_PARM'))) {
           increment(c('statements'), word);
           units.statements.add(word);
           if (word === 'LOCATE') {

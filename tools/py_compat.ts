@@ -2,16 +2,7 @@
 // repr(), sorted() and equality as CPython has them. The compiler (src/)
 // no longer uses them; tests/port/py.test.ts checks them against Python.
 
-import {
-  CASEFOLD,
-  ISALPHA,
-  ISDECIMAL,
-  ISDIGIT,
-  ISNUMERIC,
-  ISSPACE,
-  LOWER,
-  UPPER,
-} from './unicode-data.ts';
+import { CASEFOLD, ISALPHA, ISDECIMAL, ISDIGIT, ISNUMERIC, ISSPACE, LOWER, UPPER } from './unicode-data.ts';
 import { Rational } from '../src/rational.ts';
 
 export { Rational };
@@ -111,10 +102,7 @@ export const isnumeric = (s: string): boolean => allChars(s, (c) => inRanges(ISN
 export const isalpha = (s: string): boolean => allChars(s, (c) => inRanges(ISALPHA, c));
 export const isspace = (s: string): boolean => allChars(s, (c) => inRanges(ISSPACE, c));
 export const isalnum = (s: string): boolean =>
-  allChars(
-    s,
-    (c) => inRanges(ISALPHA, c) || inRanges(ISDECIMAL, c) || inRanges(ISDIGIT, c) || inRanges(ISNUMERIC, c),
-  );
+  allChars(s, (c) => inRanges(ISALPHA, c) || inRanges(ISDECIMAL, c) || inRanges(ISDIGIT, c) || inRanges(ISNUMERIC, c));
 /** str.isascii(): true for the empty string too. */
 export const isascii = (s: string): boolean => /^[\x00-\x7f]*$/.test(s);
 
@@ -427,7 +415,7 @@ export function pyEquals(a: unknown, b: unknown): boolean {
   if (a === null || b === null || a === undefined || b === undefined) return a === b;
   if (typeof a === 'boolean' || typeof b === 'boolean') {
     // True == 1 in Python.
-    return Number(a) === Number(b) && (typeof a !== 'string' && typeof b !== 'string');
+    return Number(a) === Number(b) && typeof a !== 'string' && typeof b !== 'string';
   }
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, i) => pyEquals(item, b[i]));
@@ -458,10 +446,7 @@ export function pyCompare(a: unknown, b: unknown): number {
   }
   if (a instanceof Rational && b instanceof Rational) return a.compare(b);
   if (a === null && b === null) return 0;
-  throw new PyError(
-    'TypeError',
-    `'<' not supported between ${typeof a} and ${typeof b}`,
-  );
+  throw new PyError('TypeError', `'<' not supported between ${typeof a} and ${typeof b}`);
 }
 
 export function compareCodePoints(a: string, b: string): number {
@@ -482,11 +467,7 @@ export function compareCodePoints(a: string, b: string): number {
 }
 
 /** sorted(items, key=key, reverse=reverse): stable, Python ordering. */
-export function sorted<T>(
-  items: Iterable<T>,
-  key?: ((item: T) => unknown) | null,
-  reverse = false,
-): T[] {
+export function sorted<T>(items: Iterable<T>, key?: ((item: T) => unknown) | null, reverse = false): T[] {
   const decorated = [...items].map((item, i) => ({ item, i, k: key ? key(item) : item }));
   decorated.sort((x, y) => {
     const c = pyCompare(x.k, y.k);
@@ -561,4 +542,8 @@ export function dedent(text: string): string {
 }
 
 /** shlex.split, shlex.quote and shlex.join. */
-export { splitShellWords as shlexSplit, quoteShellWord as shlexQuote, joinShellWords as shlexJoin } from '../src/shell.ts';
+export {
+  splitShellWords as shlexSplit,
+  quoteShellWord as shlexQuote,
+  joinShellWords as shlexJoin,
+} from '../src/shell.ts';

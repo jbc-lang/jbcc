@@ -37,10 +37,13 @@ type Report = any;
  * prints as Python prints the float json.loads makes of it (5.0, not 5). */
 function load(file: string): Report {
   let seconds: string | undefined;
-  const report = JSON.parse(readFileSync(file, 'utf8'), function (this: unknown, key, value, context?: { source?: string }) {
-    if (key === 'seconds' && typeof value === 'number' && context?.source !== undefined) seconds = context.source;
-    return value;
-  });
+  const report = JSON.parse(
+    readFileSync(file, 'utf8'),
+    function (this: unknown, key, value, context?: { source?: string }) {
+      if (key === 'seconds' && typeof value === 'number' && context?.source !== undefined) seconds = context.source;
+      return value;
+    },
+  );
   if (report && typeof report === 'object' && typeof report.seconds === 'number' && seconds !== undefined) {
     report.seconds = seconds;
   }
@@ -101,7 +104,9 @@ function main(argv: string[]): number {
   const tests: Record<string, Report> = old.tests;
   const state = (entries: Record<string, Report>, t: string): unknown =>
     Object.hasOwn(entries, t) ? entries[t].state : undefined;
-  const lost = sorted(Object.keys(tests).filter((t) => tests[t].state === 'passed' && state(neu.tests, t) !== 'passed'));
+  const lost = sorted(
+    Object.keys(tests).filter((t) => tests[t].state === 'passed' && state(neu.tests, t) !== 'passed'),
+  );
   const gained = sorted(
     Object.keys(neu.tests).filter((t) => neu.tests[t].state === 'passed' && state(tests, t) !== 'passed'),
   );

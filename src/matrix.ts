@@ -96,12 +96,7 @@ export function compatibleDimensions(a: Shape, b: Shape): boolean {
 
 export function constantDimension(tokens: readonly Token[], start: number, end: number): number | null {
   const token = tokens[start]!;
-  if (
-    end === start + 1 &&
-    token.kind === 'number' &&
-    /^[0-9]+$/.test(token.word) &&
-    token.word.length <= 9
-  ) {
+  if (end === start + 1 && token.kind === 'number' && /^[0-9]+$/.test(token.word) && token.word.length <= 9) {
     return Number(token.word);
   }
   return null;
@@ -118,10 +113,7 @@ export function dimensionShape(tokens: readonly Token[], opening: number): [Shap
       stack.push('>');
     } else if (token.word === '(' || token.word === '[') {
       stack.push(token.word === '(' ? ')' : ']');
-    } else if (
-      token.word === stack[stack.length - 1] &&
-      (token.word !== '>' || token.kind === 'array_close')
-    ) {
+    } else if (token.word === stack[stack.length - 1] && (token.word !== '>' || token.kind === 'array_close')) {
       stack.pop();
       if (stack.length === 0) {
         shape.push(constantDimension(tokens, start, i));
@@ -140,17 +132,12 @@ export function isCommonBlockName(token: Token): boolean {
 }
 
 /** Index the dimensions of each member before generating code. */
-export function matrixDeclarations(
-  tokens: readonly Token[],
-): Generator<[Token, Shape, string | null]> {
+export function matrixDeclarations(tokens: readonly Token[]): Generator<[Token, Shape, string | null]> {
   const members = new Map<string, [Token, Shape, string | null]>();
   for (let k = 0; k < tokens.length; k++) {
     let i = k;
     const opening = tokens[k]!;
-    if (
-      opening.kind !== 'name' ||
-      !['DIM', 'DIMENSION', 'COM', 'COMMON'].includes(opening.word)
-    ) {
+    if (opening.kind !== 'name' || !['DIM', 'DIMENSION', 'COM', 'COMMON'].includes(opening.word)) {
       continue;
     }
     if (
@@ -189,10 +176,7 @@ export function matrixDeclarations(
       const previous = members.get(member.word);
       if (
         previous === undefined ||
-        (shape.length > 0 &&
-          blockName !== null &&
-          previous[1].length === 0 &&
-          previous[2] === blockName)
+        (shape.length > 0 && blockName !== null && previous[1].length === 0 && previous[2] === blockName)
       ) {
         members.set(member.word, [member, shape, blockName]);
       }

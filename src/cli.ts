@@ -9,24 +9,12 @@
 // through a CliSystem, so that the differential harness can supply its
 // own.
 
-import {
-  Diagnostic,
-  host,
-  printStderr,
-  PyUnicodeDecodeError,
-  SourceEncodingError,
-} from './core.ts';
+import { Diagnostic, host, printStderr, PyUnicodeDecodeError, SourceEncodingError } from './core.ts';
 import { joinPath } from './paths.ts';
 import { OSError, quoteText } from './errors.ts';
 import { trimSpace } from './jbc-text.ts';
 import { EMULATIONS, SOURCE_ENCODINGS } from './tables.ts';
-import {
-  buildExecutable,
-  compileProgram,
-  type DriverSystem,
-  type MemoryLock,
-  runDriverCommand,
-} from './linker.ts';
+import { buildExecutable, compileProgram, type DriverSystem, type MemoryLock, runDriverCommand } from './linker.ts';
 import { nodeSystem } from './node-host.ts';
 
 /** What main needs from the operating system besides the Host. */
@@ -589,10 +577,7 @@ export class ArgumentParser {
       const optionTuples = optionStringIndices.get(startIndex)!;
       if (optionTuples.length > 1) {
         const options = optionTuples.map(([, optionString]) => optionString).join(', ');
-        throw new ArgumentError(
-          null,
-          `ambiguous option: ${argStrings[startIndex]} could match ${options}`,
-        );
+        throw new ArgumentError(null, `ambiguous option: ${argStrings[startIndex]} could match ${options}`);
       }
       let [action, optionString, sep, explicitArg] = optionTuples[0]!;
       const actionTuples: [Action, string[]][] = [];

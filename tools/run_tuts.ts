@@ -598,12 +598,16 @@ function real_callees(
 
 /** jBC for a component method that runs its routine, as
  * AA.Framework.GetSystemDate runs AA.GET.SYSTEM.DATE. */
-export function method_wrapper(name: string, routine: string, formals: readonly boolean[], is_function: boolean): string {
+export function method_wrapper(
+  name: string,
+  routine: string,
+  formals: readonly boolean[],
+  is_function: boolean,
+): string {
   const parameters = formals.map((matrix, i) => (matrix ? 'MAT ' : '') + `P${i + 1}`).join(', ');
   if (is_function) {
     return (
-      `FUNCTION ${name}(${parameters})\nDEFFUN ${routine}(${parameters})\n` +
-      `RETURN ${routine}(${parameters})\nEND\n`
+      `FUNCTION ${name}(${parameters})\nDEFFUN ${routine}(${parameters})\n` + `RETURN ${routine}(${parameters})\nEND\n`
     );
   }
   return `SUBROUTINE ${name}(${parameters})\nCALL ${routine}(${parameters})\nRETURN\nEND\n`;
@@ -662,7 +666,11 @@ function first_line(text: string): string {
 }
 
 function last_line(text: string): string {
-  return splitlines(text).reverse().find((line) => strip(line) !== '') ?? '';
+  return (
+    splitlines(text)
+      .reverse()
+      .find((line) => strip(line) !== '') ?? ''
+  );
 }
 
 /** [source, libraries, links real routines, parts]: source gives the
@@ -720,7 +728,13 @@ function build(
   });
   if (collect) Bun.gc(true);
   const source = () =>
-    [parts.features, parts.runtime, ...parts.prototypes, ...parts.rendered.map(([, text]) => text), ...parts.stubs].join('\n');
+    [
+      parts.features,
+      parts.runtime,
+      ...parts.prototypes,
+      ...parts.rendered.map(([, text]) => text),
+      ...parts.stubs,
+    ].join('\n');
   return [source, parts.libraries, real_count > 0, parts];
 }
 
@@ -738,7 +752,12 @@ function program_text(parts: LinkedParts): string {
 function program_inputs(source: () => string, work: string, linked: LinkedParts): string[] {
   // runtime_objects.split(Buffer.from(source(), 'utf8')), from the parts.
   const parts = runtime_objects
-    ? runtime_objects.split_joined(linked.features, linked.runtime, () => program_text(linked), (text) => Buffer.from(text, 'utf8'))
+    ? runtime_objects.split_joined(
+        linked.features,
+        linked.runtime,
+        () => program_text(linked),
+        (text) => Buffer.from(text, 'utf8'),
+      )
     : null;
   const built = parts ? runtime_objects!.for_features(parts[0]) : null;
   const c_file = nodePath.join(work, 'test.c');
@@ -790,7 +809,11 @@ function routine_objects(linked: LinkedParts, directory: string): [Compiler, str
     // declarations, a newline and text in UTF-8, fed in parts: a routine's
     // object usually exists, and then its source is never built.
     const digest = new Blake2b(20).update(header).update(Buffer.from('\0'));
-    const hex = digest.update_text(declarations + '\n').update_text(text).update(Buffer.from(repr(C_FLAGS))).hexdigest();
+    const hex = digest
+      .update_text(declarations + '\n')
+      .update_text(text)
+      .update(Buffer.from(repr(C_FLAGS)))
+      .hexdigest();
     const target = nodePath.join(unit_objects!, hex.slice(0, 2), `${hex}.o`);
     if (!existsSync(target)) {
       missing.set(hex, [Buffer.from(declarations + '\n' + text, 'utf8'), target]);
@@ -983,7 +1006,8 @@ function run_test(relative: string, { root, directories, targets, aliases, timeo
   }
   const stderr = ran.stderr.toString('latin1').replaceAll(prefix, '');
   if (ran.returncode < 0) {
-    const name = Object.entries(os.constants.signals).find(([, n]) => n === -ran.returncode)?.[0] ?? String(ran.returncode);
+    const name =
+      Object.entries(os.constants.signals).find(([, n]) => n === -ran.returncode)?.[0] ?? String(ran.returncode);
     return [relative, 'crashed', target, name];
   }
   let verdict: RegExpExecArray | null = null;
@@ -1089,7 +1113,8 @@ class UsageError {
 
 function parse_int(option: string, text: string): number {
   const trimmed = text.trim();
-  if (!/^[-+]?[0-9]+(_[0-9]+)*$/.test(trimmed)) throw new UsageError(`argument ${option}: invalid int value: '${text}'`);
+  if (!/^[-+]?[0-9]+(_[0-9]+)*$/.test(trimmed))
+    throw new UsageError(`argument ${option}: invalid int value: '${text}'`);
   return Number(trimmed.replaceAll('_', ''));
 }
 
@@ -1363,7 +1388,12 @@ function directories_of(options: Options): [string | null, string | null] {
   return [runtime_directory, objects_directory];
 }
 
-function run_options(options: Options, root: string, targets: Map<string, string>, aliases: Map<string, string>): RunOptions {
+function run_options(
+  options: Options,
+  root: string,
+  targets: Map<string, string>,
+  aliases: Map<string, string>,
+): RunOptions {
   return {
     root,
     directories: [root, ...options.includes],
@@ -1388,9 +1418,17 @@ type SetupState = {
 
 /** Write the workers' setup to files in directory (check_corpus.write_shared),
  * and return the path of the first. */
-function write_setup(directory: string, setup: ReturnType<typeof read_setup>, files_by_name: Map<string, string>): string {
+function write_setup(
+  directory: string,
+  setup: ReturnType<typeof read_setup>,
+  files_by_name: Map<string, string>,
+): string {
   const state: SetupState = {
-    shared: check_corpus.write_shared(directory, 'shared.json', check_corpus.shared_state(setup.include_index, setup.members)),
+    shared: check_corpus.write_shared(
+      directory,
+      'shared.json',
+      check_corpus.shared_state(setup.include_index, setup.members),
+    ),
     targets: [...setup.targets],
     aliases: [...setup.aliases],
     method_routines: [...setup.method_routines],
@@ -1687,7 +1725,8 @@ function encode_state(value: unknown): unknown {
   const encode = (item: unknown): unknown => {
     if (item === undefined) return { t: 'u' };
     if (item === null || typeof item === 'boolean' || typeof item === 'string') return item;
-    if (typeof item === 'number') return Number.isFinite(item) && !Object.is(item, -0) ? item : { t: 'f', v: String(item) };
+    if (typeof item === 'number')
+      return Number.isFinite(item) && !Object.is(item, -0) ? item : { t: 'f', v: String(item) };
     if (typeof item === 'bigint') return { t: 'b', v: item.toString() };
     if (typeof item !== 'object') throw new Error(`unit state holds a ${typeof item}`);
     const id = ids.get(item);
@@ -1833,7 +1872,7 @@ export class Blake2b {
    * TextEncoder and Buffer.from encode alike. */
   update_text(text: string): this {
     const piece = 16384;
-    for (let start = 0; start < text.length; ) {
+    for (let start = 0; start < text.length;) {
       let end = Math.min(start + piece, text.length);
       const last = text.charCodeAt(end - 1);
       if (end < text.length && last >= 0xd800 && last <= 0xdbff) end--;

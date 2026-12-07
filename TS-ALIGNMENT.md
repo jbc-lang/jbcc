@@ -219,6 +219,10 @@ only existed to mirror pytest fixtures.
 
 ## Checks
 
+The TypeScript is formatted with `bun fmt` (style in `bunfig.toml`: 120
+columns, single quotes); `just format` runs it next to ruff, and `just
+check` checks it. Run `just format` before every commit.
+
 | When | What | Cost |
 |---|---|---|
 | While working | `bun tools/port/replay.ts --fast` | about 16 s |

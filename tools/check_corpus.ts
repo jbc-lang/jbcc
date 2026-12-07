@@ -184,7 +184,8 @@ export const R07_SOURCE_FIXES: ReadonlyMap<string, SourceFix> = new Map<string, 
       // r"^[ \t]*CHECK\.DATE[ \t]*=[ \t]*CR\.REC\(CR\.EVENT\.DATE"
       // r"(?P<edit>,[ \t]*1)(?=\)<1,[ \t]*I>)", re.M
       new Re(
-        `${BOL}[ \\t]*CHECK\\.DATE[ \\t]*=[ \\t]*CR\\.REC\\(CR\\.EVENT\\.DATE` + `(?<edit>,[ \\t]*1)(?=\\)<1,[ \\t]*I>)`,
+        `${BOL}[ \\t]*CHECK\\.DATE[ \\t]*=[ \\t]*CR\\.REC\\(CR\\.EVENT\\.DATE` +
+          `(?<edit>,[ \\t]*1)(?=\\)<1,[ \\t]*I>)`,
         'u',
       ),
       '',
@@ -236,29 +237,28 @@ export const R19_SOURCE_FIXES: ReadonlyMap<string, SourceFix> = new Map<string, 
       ['AA_ProductManagement', 'AA.PRODUCT.DESIGNER'],
       ['AA_ProductFramework', 'AA.PRODUCT.LINE'],
     ] as const
-  ).map(
-    ([module, table]): [string, SourceFix] => [
-      `AA/${module}/Source/Public/I_DAS.${table}`,
-      [
-        // r"^[ \t]*EQU[ \t]+\S+[ \t]+TO[ \t]+\S+?(?P<edit>,)[ \t]*\r?$(?=\n[ \t]*EQU\b)", re.M
-        new Re(`${BOL}[ \\t]*EQU[ \\t]+${NS}+[ \\t]+TO[ \\t]+${NS}+?(?<edit>,)[ \\t]*\\r?${EOL}(?=\\n[ \\t]*EQU(?!${W}))`, 'u'),
-        '',
-      ],
+  ).map(([module, table]): [string, SourceFix] => [
+    `AA/${module}/Source/Public/I_DAS.${table}`,
+    [
+      // r"^[ \t]*EQU[ \t]+\S+[ \t]+TO[ \t]+\S+?(?P<edit>,)[ \t]*\r?$(?=\n[ \t]*EQU\b)", re.M
+      new Re(
+        `${BOL}[ \\t]*EQU[ \\t]+${NS}+[ \\t]+TO[ \\t]+${NS}+?(?<edit>,)[ \\t]*\\r?${EOL}(?=\\n[ \\t]*EQU(?!${W}))`,
+        'u',
+      ),
+      '',
     ],
-  ),
+  ]),
 ]);
 
 // Release extracts with the folder that holds the fixed files (null when
 // fixes name paths from the root) and the fixes for that release.
-export const RELEASE_SOURCE_FIXES: ReadonlyMap<string, readonly [PyPath | null, ReadonlyMap<string, SourceFix>]> = new Map<
-  string,
-  readonly [PyPath | null, ReadonlyMap<string, SourceFix>]
->([
-  ['200707-R07', [new PyPath('GLOBUS.BP'), R07_SOURCE_FIXES]],
-  ['201201-R12', [new PyPath('BP'), R12_SOURCE_FIXES]],
-  ['201307-R13', [new PyPath('T24.BP'), R13_SOURCE_FIXES]],
-  ['201809-R19', [null, R19_SOURCE_FIXES]],
-]);
+export const RELEASE_SOURCE_FIXES: ReadonlyMap<string, readonly [PyPath | null, ReadonlyMap<string, SourceFix>]> =
+  new Map<string, readonly [PyPath | null, ReadonlyMap<string, SourceFix>]>([
+    ['200707-R07', [new PyPath('GLOBUS.BP'), R07_SOURCE_FIXES]],
+    ['201201-R12', [new PyPath('BP'), R12_SOURCE_FIXES]],
+    ['201307-R13', [new PyPath('T24.BP'), R13_SOURCE_FIXES]],
+    ['201809-R19', [null, R19_SOURCE_FIXES]],
+  ]);
 
 // R19's test framework components (SE_TestFramework, SE_TestBankingFramework,
 // SE_TestOtherApplication, SE_TestRetail, SE_TestToolsFramework) hold the
@@ -364,11 +364,7 @@ export const LOCAL_ROUTINES: ReadonlyMap<string, ReadonlyMap<string, string>> = 
 /** A source fix as the report lists it. */
 export type Fix = { file: string; line: number; column: number; before: string; after: string };
 
-export function fix_t24_source(
-  path: PyPath,
-  source: string,
-  { root, fixes }: { root: PyPath; fixes: Fix[] },
-): string {
+export function fix_t24_source(path: PyPath, source: string, { root, fixes }: { root: PyPath; fixes: Fix[] }): string {
   if (
     !T24_SOURCE_FIXES.has(path.name) &&
     ![...RELEASE_SOURCE_FIXES.values()].some(
@@ -584,7 +580,11 @@ export class IncludeIndex {
     const domain_inserts = state.domain_inserts === null ? null : new PyPath(state.domain_inserts);
     const index = new IncludeIndex(null, new PyPath(state.root), domain_inserts);
     for (const [path, module, component] of state.scopes) index.scopes.set(path, [module, component]);
-    for (const [name, paths] of state.includes) index.includes.set(name, paths.map((p) => new PyPath(p)));
+    for (const [name, paths] of state.includes)
+      index.includes.set(
+        name,
+        paths.map((p) => new PyPath(p)),
+      );
     index.domain_classes = new Map(state.domain_classes.map(([key, models]) => [key, new Map(models)]));
     return index;
   }
@@ -605,7 +605,9 @@ export class IncludeIndex {
       const names = candidates.map((candidate) => String(candidate));
       // Byte-identical copies, as R19's two I_DAS.POR.CLG.IN.SETTLEMENT
       // .PENDING, make the choice irrelevant: take the first, report all.
-      const contents = new Set(candidates.map((c) => Buffer.from(host().readBytes(String(this.root.join(c)))).toString('latin1')));
+      const contents = new Set(
+        candidates.map((c) => Buffer.from(host().readBytes(String(this.root.join(c)))).toString('latin1')),
+      );
       if (contents.size === 1) {
         const result = found(this.root.join(candidates[0]!), rule);
         Object.assign(entry, { identical_copies: names });
@@ -800,7 +802,10 @@ export function read_shared<T>(path: string): T {
   return JSON.parse(readFileSync(path, 'utf8')) as T;
 }
 
-export function shared_state(include_index: IncludeIndex | null, members: Map<string, OwnedMember> | null): SharedState {
+export function shared_state(
+  include_index: IncludeIndex | null,
+  members: Map<string, OwnedMember> | null,
+): SharedState {
   return {
     include_index: include_index && include_index.to_state(),
     component_members: members && members_to_state(members),
@@ -1060,7 +1065,8 @@ export function check(
         }
         if (disagree) unit.error('external calls disagree on signature', target);
         const merged: (boolean | null)[] = [];
-        for (let i = 0; i < n; i++) merged.push(previous[i] === null || previous[i] === undefined ? kinds[i]! : previous[i]!);
+        for (let i = 0; i < n; i++)
+          merged.push(previous[i] === null || previous[i] === undefined ? kinds[i]! : previous[i]!);
         kinds = merged;
       }
       externals.set(symbol, [kinds, is_function]);
@@ -1080,7 +1086,10 @@ export function check(
       ),
     );
     // Python joins [features, RUNTIME, *prototypes, render] into one text.
-    const generated = new GeneratedC(COMPILER.runtime_features([unit]), [...prototypes, String(unit.render())].join('\n'));
+    const generated = new GeneratedC(
+      COMPILER.runtime_features([unit]),
+      [...prototypes, String(unit.render())].join('\n'),
+    );
     // Read now, so that a deferred check does not keep the unit.
     const warnings = unit.warnings.map((warning) => warning.replaceAll(String(root) + '/', ''));
 
@@ -1133,11 +1142,33 @@ export function check(
           package_directives,
         ];
       }
-      return [relative, 'rejected', detail, [], fixes, suppressed_next_warnings, calls, stubs, lookups, package_directives];
+      return [
+        relative,
+        'rejected',
+        detail,
+        [],
+        fixes,
+        suppressed_next_warnings,
+        calls,
+        stubs,
+        lookups,
+        package_directives,
+      ];
     }
     if (error instanceof SourceEncodingError) {
       const detail = String(error).replaceAll(String(root) + '/', '');
-      return [relative, 'encoding', detail, [], fixes, suppressed_next_warnings, calls, stubs, lookups, package_directives];
+      return [
+        relative,
+        'encoding',
+        detail,
+        [],
+        fixes,
+        suppressed_next_warnings,
+        calls,
+        stubs,
+        lookups,
+        package_directives,
+      ];
     }
     if (error instanceof PyOSError) {
       return [
@@ -1222,7 +1253,11 @@ function check_with(relative: string, kind: string | null, options: ScanOptions,
   );
 }
 
-export function check_entry(relative: string, kind: string | null, options: ScanOptions): CheckResult<DirectiveMetadata> {
+export function check_entry(
+  relative: string,
+  kind: string | null,
+  options: ScanOptions,
+): CheckResult<DirectiveMetadata> {
   const result = check_with(relative, kind, options, false) as CheckResult;
   return with_directive_metadata(result, options.root);
 }
@@ -1247,7 +1282,12 @@ export function check_chunk(
   const batches = new Map<string, [Buffer, Unit[]]>(); // feature macros -> units
   const counts = new Counter();
 
-  const alone = (index: number, parts: [Buffer, Buffer] | null, generated: GeneratedC | null, checked: Checked): void => {
+  const alone = (
+    index: number,
+    parts: [Buffer, Buffer] | null,
+    generated: GeneratedC | null,
+    checked: Checked,
+  ): void => {
     counts.add('cc runs');
     results[index] = checked(...check_parts(parts, generated));
   };
@@ -1257,8 +1297,18 @@ export function check_chunk(
     batches.delete(features);
     if (units.length > 1) {
       const [directory] = worker_runtime_objects!.for_features(feature_bytes);
-      const command = ['cc', ...runtime_object.include_flags(directory), ...C_CHECK_FLAGS, '-fsyntax-only', '-x', 'c', '-'];
-      const data = runtime_object.thin_program(c_batch.join(units.map(([, program, names]) => [program, names] as const)));
+      const command = [
+        'cc',
+        ...runtime_object.include_flags(directory),
+        ...C_CHECK_FLAGS,
+        '-fsyntax-only',
+        '-x',
+        'c',
+        '-',
+      ];
+      const data = runtime_object.thin_program(
+        c_batch.join(units.map(([, program, names]) => [program, names] as const)),
+      );
       counts.add('cc runs');
       if (!run_cc(command, data)[0]) {
         counts.add('units passed in a batch', units.length);
@@ -1771,8 +1821,10 @@ function to_json(result: TaskResult): unknown {
   };
 }
 
-function from_json(value: any): TaskResult { // any: the JSON a worker wrote
-  for (const r of value.results) r[6] = r[6].map(([form, p, line, column]: [unknown, string, number, number]) => [form, p, line, column]);
+function from_json(value: any): TaskResult {
+  // any: the JSON a worker wrote
+  for (const r of value.results)
+    r[6] = r[6].map(([form, p, line, column]: [unknown, string, number, number]) => [form, p, line, column]);
   return value as TaskResult;
 }
 
@@ -1797,11 +1849,24 @@ async function* lines_of(stream: ReadableStream<Uint8Array>): AsyncGenerator<str
 /** pool.map over the tasks with JOBS worker processes: each takes the
  * next task when it has answered the last, and the results come back in
  * task order. */
-async function run_pool(tasks: readonly Task[], jobs: number, argv: readonly string[], shared: string): Promise<TaskResult[]> {
+async function run_pool(
+  tasks: readonly Task[],
+  jobs: number,
+  argv: readonly string[],
+  shared: string,
+): Promise<TaskResult[]> {
   const results: TaskResult[] = Array(tasks.length);
   let next = 0;
   const workers = Array.from({ length: Math.min(jobs, tasks.length) }, () =>
-    Bun.spawn([process.execPath, ...(process.env.JBCC_PROF ? ['--cpu-prof', '--cpu-prof-dir', process.env.JBCC_PROF] : []), import.meta.path, '--worker'], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }),
+    Bun.spawn(
+      [
+        process.execPath,
+        ...(process.env.JBCC_PROF ? ['--cpu-prof', '--cpu-prof-dir', process.env.JBCC_PROF] : []),
+        import.meta.path,
+        '--worker',
+      ],
+      { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' },
+    ),
   );
   await Promise.all(
     workers.map(async (worker) => {
@@ -1943,7 +2008,18 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
   }
   for (const { results, counts: chunk_counts } of task_results) {
     c_counts.update(new Map(chunk_counts));
-    for (const [name, status, diagnostic_, warnings, fixes, suppressed, calls, stubs, lookups, package_directives] of results) {
+    for (const [
+      name,
+      status,
+      diagnostic_,
+      warnings,
+      fixes,
+      suppressed,
+      calls,
+      stubs,
+      lookups,
+      package_directives,
+    ] of results) {
       let diagnostic = diagnostic_;
       suppressed_next_warnings += suppressed;
       counts.add(status);

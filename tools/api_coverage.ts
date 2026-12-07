@@ -44,95 +44,362 @@ export function key(tuple: readonly unknown[]): string {
 // These are assertions in the native suite. A fixture reference alone does
 // not establish that the call executed or that its result was asserted.
 const RUNTIME_EVIDENCE_ITEMS: [FormKey, [string, string]][] = [
-  [["expression", "BITOR", 2, null], ["Unsigned 32-bit output checked against TAFC", "tests/snippets/bitor.b"]],
-  [["expression", "BITAND", 2, null], ["Unsigned 32-bit output checked against TAFC", "tests/snippets/bitand.b"]],
-  [["expression", "BITNOT", 1, null], ["Unsigned 32-bit output checked", "tests/snippets/bitand.b"]],
-  [["expression", "ISALNUM", 1, null], ["ASCII letters and digits checked", "tests/snippets/character-class-predicates.b"]],
-  [["expression", "ISUPPER", 1, null], ["ASCII upper-case letters checked", "tests/snippets/character-class-predicates.b"]],
-  [["expression", "ISLOWER", 1, null], ["ASCII lower-case letters checked", "tests/snippets/character-class-predicates.b"]],
-  [["expression", "ISSPACE", 1, null], ["ASCII white space checked", "tests/snippets/character-class-predicates.b"]],
-  [["expression", "MAKETIMESTAMP", 3, null], ["UTC and fixed-offset zone values checked", "tests/snippets/timestamps.b"]],
-  [["expression", "LOCALDATE", 2, null], ["UTC and zone dates checked", "tests/snippets/timestamps.b"]],
-  [["expression", "LOCALTIME", 2, null], ["UTC and zone times checked", "tests/snippets/timestamps.b"]],
-  [["expression", "TIMEDIFF", 3, null], ["Masks 0 and 1 with signs checked", "tests/snippets/timestamps.b"]],
-  [["expression", "NOTS", 1, null], ["Element complements and marks checked", "tests/snippets/element-functions.b"]],
-  [["expression", "LENS", 1, null], ["Element lengths and marks checked", "tests/snippets/element-functions.b"]],
-  [["expression", "FSUB", 2, null], ["Rounding to PRECISION checked", "tests/snippets/element-functions.b"]],
-  [["expression", "TAN", 1, null], ["Degrees and the guide example checked", "tests/snippets/trigonometry-inverse.b"]],
-  [["expression", "ASIN", 1, null], ["Degrees returned (provisional) checked", "tests/snippets/trigonometry-inverse.b"]],
-  [["expression", "ACOS", 1, null], ["Degrees returned (provisional) checked", "tests/snippets/trigonometry-inverse.b"]],
-  [["expression", "ATAN", 1, null], ["Degrees returned (provisional) checked", "tests/snippets/trigonometry-inverse.b"]],
-  [["expression", "FADD", 2, null], ["Guide example at PRECISION 7 checked", "tests/snippets/float-arithmetic.b"]],
-  [["expression", "FMUL", 2, null], ["Guide example checked", "tests/snippets/float-arithmetic.b"]],
-  [["expression", "FDIV", 2, null], ["Guide example checked", "tests/snippets/float-arithmetic.b"]],
-  [["expression", "FCMP", 2, null], ["Ordering (provisional) checked", "tests/snippets/float-arithmetic.b"]],
-  [["expression", "SADD", 2, null], ["Guide examples checked", "tests/snippets/string-arithmetic.b"]],
-  [["expression", "SSUB", 2, null], ["Exact difference checked", "tests/snippets/string-arithmetic.b"]],
-  [["expression", "SCMP", 2, null], ["Ordering (provisional) checked", "tests/snippets/string-arithmetic.b"]],
-  [["expression", "BITSET", 1, null], ["Guide example and whole table checked", "tests/snippets/bit-table.b"]],
-  [["expression", "BITRESET", 1, null], ["Guide example and whole table checked", "tests/snippets/bit-table.b"]],
-  [["expression", "BITCHANGE", 1, null], ["Guide example checked", "tests/snippets/bit-table.b"]],
-  [["expression", "BITCHECK", 1, null], ["Table bits checked", "tests/snippets/bit-table.b"]],
-  [["expression", "BITLOAD", 0, null], ["Hexadecimal table checked", "tests/snippets/bit-table.b"]],
-  [["expression", "BITLOAD", 1, null], ["Guide example load checked", "tests/snippets/bit-table.b"]],
-  [["expression", "ISCNTRL", 1, null], ["Guide example with @FM checked", "tests/snippets/character-class-extended.b"]],
-  [["expression", "ISGRAPH", 1, null], ["ASCII graphic bytes checked", "tests/snippets/character-class-extended.b"]],
-  [["expression", "ISPRINT", 1, null], ["Guide note with @FM checked", "tests/snippets/character-class-extended.b"]],
-  [["expression", "ISPUNCT", 1, null], ["ASCII punctuation checked", "tests/snippets/character-class-extended.b"]],
-  [["expression", "ISXDIGIT", 1, null], ["Hexadecimal digits checked", "tests/snippets/character-class-extended.b"]],
-  [["expression", "ANDS", 2, null], ["Guide example and nulls checked", "tests/snippets/logical-arrays.b"]],
-  [["expression", "ORS", 2, null], ["Guide example and nulls checked", "tests/snippets/logical-arrays.b"]],
-  [["expression", "MODS", 2, null], ["Guide example and nulls checked", "tests/snippets/logical-arrays.b"]],
-  [["expression", "IFS", 3, null], ["Guide TAFC output checked", "tests/snippets/logical-arrays.b"]],
-  [["expression", "SEQS", 1, null], ["Guide example checked", "tests/snippets/array-character-functions.b"]],
-  [["expression", "CHARS", 1, null], ["Guide example checked", "tests/snippets/array-character-functions.b"]],
-  [["expression", "STRS", 2, null], ["Guide example checked", "tests/snippets/array-character-functions.b"]],
-  [["expression", "LENSDP", 1, null], ["Element lengths checked", "tests/snippets/array-character-functions.b"]],
-  [["expression", "SOUNDEX", 1, null], ["Guide code table checked", "tests/snippets/soundex.b"]],
-  [["expression", "REGEXP", 2, null], ["Guide examples checked", "tests/snippets/regexp.b"]],
-  [["expression", "CHANGETIMESTAMP", 2, null], ["Guide examples checked", "tests/snippets/changetimestamp.b"]],
-  [["expression", "DELENV", 1, null], ["Removal and absent names checked", "tests/test_session.py"]],
-  [["expression", "DIR", 1, null], ["File, directory and missing path checked", "tests/test_session.py"]],
-  [["expression", "GETUSERNAME", 1, null], ["Login name checked", "tests/test_session.py"]],
-  [["expression", "GETUSERGROUP", 1, null], ["Primary group number checked", "tests/test_session.py"]],
-  [["defc", "CachePut", 3, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheGet", 2, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheDelete", 2, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheExists", 2, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheClear", 1, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheClearAll", 0, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheKeyList", 2, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheBucketList", 1, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheStats", 2, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheClearStats", 1, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheSetOption", 3, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["defc", "CacheGetOption", 2, null], ["Guide example checked", "tests/snippets/cache.b"]],
-  [["expression", "GETCWD", 1, null], ["Working directory after CHDIR checked", "tests/io/chdir.b"]],
-  [["expression", "CHDIR", 1, null], ["Directory change and failure checked", "tests/io/chdir.b"]],
-  [["expression", "DATE", 0, null], ["Local date and epoch checked", "tests/test_terminal.py"]],
-  [["expression", "TIME", 0, null], ["Local clock checked", "tests/test_terminal.py"]],
-  [["expression", "TIMEDATE", 0, null], ["Local midnight rollover checked", "tests/test_terminal.py"]],
-  [["expression", "GETENV", 1, null], ["Environment lookup checked", "tests/io/getenv.b"]],
-  [["expression", "GETENV", 2, null], ["Environment lookup and output parameter checked", "tests/io/getenv.b"]],
-  [["expression", "PUTENV", 1, null], ["Environment updates checked", "tests/io/putenv.b"]],
-  [["expression", "FILEINFO", 2, null], ["Handle status and pathname checked", "tests/test_io.py"]],
-  [["expression", "INMAT", 0, null], ["Latest matrix load count checked", "tests/io/inmat.b"]],
-  [["expression", "INMAT", 1, null], ["Matrix bounds checked", "tests/io/inmat.b"]],
-  [["expression", "IOCTL", 3, null], ["Filename query and output parameter checked", "tests/test_io.py"]],
-  [["expression", "ENCRYPT", 3, "method 1"], ["ROT13 output checked", "tests/snippets/rot13.b"]],
-  [["expression", "DECRYPT", 3, "method 1"], ["ROT13 output checked", "tests/snippets/rot13.b"]],
-  [["expression", "ENCRYPT", 3, "method 4"], ["Missing-backend diagnostic checked", "tests/test_diagnostics.py"]],
-  [["expression", "DECRYPT", 3, "method 4"], ["Missing-backend diagnostic checked", "tests/test_diagnostics.py"]],
-  [["expression", "DYNTOXML", 2, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
-  [["expression", "DYNTOXML", 3, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
-  [["expression", "XMLTODYN", 2, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
-  [["expression", "XMLTODYN", 3, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
-  [["expression", "XMLTOXML", 3, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
-  [["expression", "INDICES", 1, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
-  [["expression", "INDICES", 2, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
-  [["expression", "ITYPE", 1, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
-  [["expression", "JBASECOREDUMP", 2, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
-  [["expression", "VALIDATE_PRODUCT_LICENSE", 1, null], ["Missing-backend diagnostic checked", "tests/test_corpus.py"]],
+  [
+    ['expression', 'BITOR', 2, null],
+    ['Unsigned 32-bit output checked against TAFC', 'tests/snippets/bitor.b'],
+  ],
+  [
+    ['expression', 'BITAND', 2, null],
+    ['Unsigned 32-bit output checked against TAFC', 'tests/snippets/bitand.b'],
+  ],
+  [
+    ['expression', 'BITNOT', 1, null],
+    ['Unsigned 32-bit output checked', 'tests/snippets/bitand.b'],
+  ],
+  [
+    ['expression', 'ISALNUM', 1, null],
+    ['ASCII letters and digits checked', 'tests/snippets/character-class-predicates.b'],
+  ],
+  [
+    ['expression', 'ISUPPER', 1, null],
+    ['ASCII upper-case letters checked', 'tests/snippets/character-class-predicates.b'],
+  ],
+  [
+    ['expression', 'ISLOWER', 1, null],
+    ['ASCII lower-case letters checked', 'tests/snippets/character-class-predicates.b'],
+  ],
+  [
+    ['expression', 'ISSPACE', 1, null],
+    ['ASCII white space checked', 'tests/snippets/character-class-predicates.b'],
+  ],
+  [
+    ['expression', 'MAKETIMESTAMP', 3, null],
+    ['UTC and fixed-offset zone values checked', 'tests/snippets/timestamps.b'],
+  ],
+  [
+    ['expression', 'LOCALDATE', 2, null],
+    ['UTC and zone dates checked', 'tests/snippets/timestamps.b'],
+  ],
+  [
+    ['expression', 'LOCALTIME', 2, null],
+    ['UTC and zone times checked', 'tests/snippets/timestamps.b'],
+  ],
+  [
+    ['expression', 'TIMEDIFF', 3, null],
+    ['Masks 0 and 1 with signs checked', 'tests/snippets/timestamps.b'],
+  ],
+  [
+    ['expression', 'NOTS', 1, null],
+    ['Element complements and marks checked', 'tests/snippets/element-functions.b'],
+  ],
+  [
+    ['expression', 'LENS', 1, null],
+    ['Element lengths and marks checked', 'tests/snippets/element-functions.b'],
+  ],
+  [
+    ['expression', 'FSUB', 2, null],
+    ['Rounding to PRECISION checked', 'tests/snippets/element-functions.b'],
+  ],
+  [
+    ['expression', 'TAN', 1, null],
+    ['Degrees and the guide example checked', 'tests/snippets/trigonometry-inverse.b'],
+  ],
+  [
+    ['expression', 'ASIN', 1, null],
+    ['Degrees returned (provisional) checked', 'tests/snippets/trigonometry-inverse.b'],
+  ],
+  [
+    ['expression', 'ACOS', 1, null],
+    ['Degrees returned (provisional) checked', 'tests/snippets/trigonometry-inverse.b'],
+  ],
+  [
+    ['expression', 'ATAN', 1, null],
+    ['Degrees returned (provisional) checked', 'tests/snippets/trigonometry-inverse.b'],
+  ],
+  [
+    ['expression', 'FADD', 2, null],
+    ['Guide example at PRECISION 7 checked', 'tests/snippets/float-arithmetic.b'],
+  ],
+  [
+    ['expression', 'FMUL', 2, null],
+    ['Guide example checked', 'tests/snippets/float-arithmetic.b'],
+  ],
+  [
+    ['expression', 'FDIV', 2, null],
+    ['Guide example checked', 'tests/snippets/float-arithmetic.b'],
+  ],
+  [
+    ['expression', 'FCMP', 2, null],
+    ['Ordering (provisional) checked', 'tests/snippets/float-arithmetic.b'],
+  ],
+  [
+    ['expression', 'SADD', 2, null],
+    ['Guide examples checked', 'tests/snippets/string-arithmetic.b'],
+  ],
+  [
+    ['expression', 'SSUB', 2, null],
+    ['Exact difference checked', 'tests/snippets/string-arithmetic.b'],
+  ],
+  [
+    ['expression', 'SCMP', 2, null],
+    ['Ordering (provisional) checked', 'tests/snippets/string-arithmetic.b'],
+  ],
+  [
+    ['expression', 'BITSET', 1, null],
+    ['Guide example and whole table checked', 'tests/snippets/bit-table.b'],
+  ],
+  [
+    ['expression', 'BITRESET', 1, null],
+    ['Guide example and whole table checked', 'tests/snippets/bit-table.b'],
+  ],
+  [
+    ['expression', 'BITCHANGE', 1, null],
+    ['Guide example checked', 'tests/snippets/bit-table.b'],
+  ],
+  [
+    ['expression', 'BITCHECK', 1, null],
+    ['Table bits checked', 'tests/snippets/bit-table.b'],
+  ],
+  [
+    ['expression', 'BITLOAD', 0, null],
+    ['Hexadecimal table checked', 'tests/snippets/bit-table.b'],
+  ],
+  [
+    ['expression', 'BITLOAD', 1, null],
+    ['Guide example load checked', 'tests/snippets/bit-table.b'],
+  ],
+  [
+    ['expression', 'ISCNTRL', 1, null],
+    ['Guide example with @FM checked', 'tests/snippets/character-class-extended.b'],
+  ],
+  [
+    ['expression', 'ISGRAPH', 1, null],
+    ['ASCII graphic bytes checked', 'tests/snippets/character-class-extended.b'],
+  ],
+  [
+    ['expression', 'ISPRINT', 1, null],
+    ['Guide note with @FM checked', 'tests/snippets/character-class-extended.b'],
+  ],
+  [
+    ['expression', 'ISPUNCT', 1, null],
+    ['ASCII punctuation checked', 'tests/snippets/character-class-extended.b'],
+  ],
+  [
+    ['expression', 'ISXDIGIT', 1, null],
+    ['Hexadecimal digits checked', 'tests/snippets/character-class-extended.b'],
+  ],
+  [
+    ['expression', 'ANDS', 2, null],
+    ['Guide example and nulls checked', 'tests/snippets/logical-arrays.b'],
+  ],
+  [
+    ['expression', 'ORS', 2, null],
+    ['Guide example and nulls checked', 'tests/snippets/logical-arrays.b'],
+  ],
+  [
+    ['expression', 'MODS', 2, null],
+    ['Guide example and nulls checked', 'tests/snippets/logical-arrays.b'],
+  ],
+  [
+    ['expression', 'IFS', 3, null],
+    ['Guide TAFC output checked', 'tests/snippets/logical-arrays.b'],
+  ],
+  [
+    ['expression', 'SEQS', 1, null],
+    ['Guide example checked', 'tests/snippets/array-character-functions.b'],
+  ],
+  [
+    ['expression', 'CHARS', 1, null],
+    ['Guide example checked', 'tests/snippets/array-character-functions.b'],
+  ],
+  [
+    ['expression', 'STRS', 2, null],
+    ['Guide example checked', 'tests/snippets/array-character-functions.b'],
+  ],
+  [
+    ['expression', 'LENSDP', 1, null],
+    ['Element lengths checked', 'tests/snippets/array-character-functions.b'],
+  ],
+  [
+    ['expression', 'SOUNDEX', 1, null],
+    ['Guide code table checked', 'tests/snippets/soundex.b'],
+  ],
+  [
+    ['expression', 'REGEXP', 2, null],
+    ['Guide examples checked', 'tests/snippets/regexp.b'],
+  ],
+  [
+    ['expression', 'CHANGETIMESTAMP', 2, null],
+    ['Guide examples checked', 'tests/snippets/changetimestamp.b'],
+  ],
+  [
+    ['expression', 'DELENV', 1, null],
+    ['Removal and absent names checked', 'tests/test_session.py'],
+  ],
+  [
+    ['expression', 'DIR', 1, null],
+    ['File, directory and missing path checked', 'tests/test_session.py'],
+  ],
+  [
+    ['expression', 'GETUSERNAME', 1, null],
+    ['Login name checked', 'tests/test_session.py'],
+  ],
+  [
+    ['expression', 'GETUSERGROUP', 1, null],
+    ['Primary group number checked', 'tests/test_session.py'],
+  ],
+  [
+    ['defc', 'CachePut', 3, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheGet', 2, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheDelete', 2, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheExists', 2, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheClear', 1, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheClearAll', 0, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheKeyList', 2, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheBucketList', 1, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheStats', 2, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheClearStats', 1, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheSetOption', 3, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['defc', 'CacheGetOption', 2, null],
+    ['Guide example checked', 'tests/snippets/cache.b'],
+  ],
+  [
+    ['expression', 'GETCWD', 1, null],
+    ['Working directory after CHDIR checked', 'tests/io/chdir.b'],
+  ],
+  [
+    ['expression', 'CHDIR', 1, null],
+    ['Directory change and failure checked', 'tests/io/chdir.b'],
+  ],
+  [
+    ['expression', 'DATE', 0, null],
+    ['Local date and epoch checked', 'tests/test_terminal.py'],
+  ],
+  [
+    ['expression', 'TIME', 0, null],
+    ['Local clock checked', 'tests/test_terminal.py'],
+  ],
+  [
+    ['expression', 'TIMEDATE', 0, null],
+    ['Local midnight rollover checked', 'tests/test_terminal.py'],
+  ],
+  [
+    ['expression', 'GETENV', 1, null],
+    ['Environment lookup checked', 'tests/io/getenv.b'],
+  ],
+  [
+    ['expression', 'GETENV', 2, null],
+    ['Environment lookup and output parameter checked', 'tests/io/getenv.b'],
+  ],
+  [
+    ['expression', 'PUTENV', 1, null],
+    ['Environment updates checked', 'tests/io/putenv.b'],
+  ],
+  [
+    ['expression', 'FILEINFO', 2, null],
+    ['Handle status and pathname checked', 'tests/test_io.py'],
+  ],
+  [
+    ['expression', 'INMAT', 0, null],
+    ['Latest matrix load count checked', 'tests/io/inmat.b'],
+  ],
+  [
+    ['expression', 'INMAT', 1, null],
+    ['Matrix bounds checked', 'tests/io/inmat.b'],
+  ],
+  [
+    ['expression', 'IOCTL', 3, null],
+    ['Filename query and output parameter checked', 'tests/test_io.py'],
+  ],
+  [
+    ['expression', 'ENCRYPT', 3, 'method 1'],
+    ['ROT13 output checked', 'tests/snippets/rot13.b'],
+  ],
+  [
+    ['expression', 'DECRYPT', 3, 'method 1'],
+    ['ROT13 output checked', 'tests/snippets/rot13.b'],
+  ],
+  [
+    ['expression', 'ENCRYPT', 3, 'method 4'],
+    ['Missing-backend diagnostic checked', 'tests/test_diagnostics.py'],
+  ],
+  [
+    ['expression', 'DECRYPT', 3, 'method 4'],
+    ['Missing-backend diagnostic checked', 'tests/test_diagnostics.py'],
+  ],
+  [
+    ['expression', 'DYNTOXML', 2, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
+  [
+    ['expression', 'DYNTOXML', 3, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
+  [
+    ['expression', 'XMLTODYN', 2, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
+  [
+    ['expression', 'XMLTODYN', 3, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
+  [
+    ['expression', 'XMLTOXML', 3, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
+  [
+    ['expression', 'INDICES', 1, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
+  [
+    ['expression', 'INDICES', 2, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
+  [
+    ['expression', 'ITYPE', 1, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
+  [
+    ['expression', 'JBASECOREDUMP', 2, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
+  [
+    ['expression', 'VALIDATE_PRODUCT_LICENSE', 1, null],
+    ['Missing-backend diagnostic checked', 'tests/test_corpus.py'],
+  ],
 ];
 export const RUNTIME_EVIDENCE: ReadonlyMap<string, { key: FormKey; value: [string, string] }> = new Map(
   RUNTIME_EVIDENCE_ITEMS.map(([k, value]) => [key(k), { key: k, value }]),
@@ -270,7 +537,8 @@ export class Coverage {
       if (!this.entries.has(key([kind, name]))) {
         this.entries.set(key([kind, name]), { kind, name, declaration: null, guide_call: null, guide: null });
       }
-      let support = (kind === 'defc' && !name.startsWith('Cache')) || BACKENDS.has(name) ? 'backend required' : 'call translates';
+      let support =
+        (kind === 'defc' && !name.startsWith('Cache')) || BACKENDS.has(name) ? 'backend required' : 'call translates';
       if (name === 'ENCRYPT' || name === 'DECRYPT') {
         support =
           variant === 'method 1'
@@ -395,8 +663,8 @@ export function render_markdown(report: any): string {
     lines.push(`| ${title} | ${entries.length} | ${found} | ${entries.length - found} |`);
   }
   const cited = apis.filter((api) => api.forms.some((form: any) => form.runtime_evidence)).length; // any: as above
-  const fixture_references = apis.filter((api) =>
-    api.forms.some((form: any) => form.snippet_references.length), // any: as above
+  const fixture_references = apis.filter(
+    (api) => api.forms.some((form: any) => form.snippet_references.length), // any: as above
   ).length;
   lines.push(
     '',
@@ -483,7 +751,8 @@ const DESCRIPTION = 'Aggregate API observations from the corpus checker and rend
 class Parser extends ArgumentParser {
   override formatHelp(): string {
     const rows = (actions: readonly { optionStrings: string[]; dest: string; help?: string }[]) => {
-      const invocation = (a: (typeof actions)[number]) => (a.optionStrings.length ? a.optionStrings.join(', ') : a.dest);
+      const invocation = (a: (typeof actions)[number]) =>
+        a.optionStrings.length ? a.optionStrings.join(', ') : a.dest;
       const width = Math.max(...this.actions.map(invocation).map((s) => s.length));
       return actions.map((a) => `  ${invocation(a).padEnd(width)}  ${a.help ?? ''}`).join('\n');
     };

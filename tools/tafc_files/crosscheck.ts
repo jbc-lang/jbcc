@@ -115,7 +115,8 @@ function main(): number {
         [process.execPath, JBCC, '--exe', '-o', path.join(work, 'jbcc-' + program), path.join(HASHED, program + '.b')],
         { ...(process.env as Record<string, string>), CC_FLAGS: '-static' },
       );
-      if (status) throw new Error(`CalledProcessError: jbcc --exe ${program}.b returned non-zero exit status ${status}.`);
+      if (status)
+        throw new Error(`CalledProcessError: jbcc --exe ${program}.b returned non-zero exit status ${status}.`);
       copy(path.join(HASHED, program + '.b'), work);
     }
     copy(path.join(HASHED, 'create.commands'), work);

@@ -624,10 +624,7 @@ function match_argument(action: Action, pattern: string): number {
 
 function match_arguments_partial(actions: Action[], pattern: string): number[] {
   for (let i = actions.length; i > 0; i--) {
-    const regex = actions
-      .slice(0, i)
-      .map(nargs_pattern)
-      .join('');
+    const regex = actions.slice(0, i).map(nargs_pattern).join('');
     const match = new RegExp(`^${regex}`).exec(pattern);
     if (match !== null) return match.slice(1).map((group) => group.length);
   }

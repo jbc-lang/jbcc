@@ -253,9 +253,15 @@ export const KNOWN: [RegExp, string][] = [
   // r"\bCHAR\('|\bCHAR\(\("
   [/\bCHAR\('|\bCHAR\(\(/, 'CHAR of text or an array: TAFC reads a stale number'],
   // r"^INSERT\(.*, -?\d*\.\d+[,;]"
-  [/^INSERT\([^\n]*, -?[0-9]*\.[0-9]+[,;]/, 'INSERT with a fractional position: TAFC can ask for garbage sizes and crash'],
+  [
+    /^INSERT\([^\n]*, -?[0-9]*\.[0-9]+[,;]/,
+    'INSERT with a fractional position: TAFC can ask for garbage sizes and crash',
+  ],
   // r"^INSERT\('?([^',;]*)'?, [^;]*; '?\1'?\)$"
-  [/^INSERT\('?([^',;]*)'?, [^;]*; '?\1'?\)(?=\n?$)/, 'INSERT of a literal equal to its source: TAFC shares the constant'],
+  [
+    /^INSERT\('?([^',;]*)'?, [^;]*; '?\1'?\)(?=\n?$)/,
+    'INSERT of a literal equal to its source: TAFC shares the constant',
+  ],
   // r"\b[IO]CONVS?\('?-?\d{19,}'?, '(D|MT)"
   [/\b[IO]CONVS?\('?-?[0-9]{19,}'?, '(D|MT)/, 'a date or time past 64 bits: TAFC crashes or gives garbage'],
 ];
@@ -330,7 +336,13 @@ export function stale_count(node: Node, theirs: Outputs, number: number, nodes: 
  * gives depends on whether each operand holds a whole number, a decimal
  * or text, and TAFC compares a NaN as false either way; jbcc gives 0
  * (TAFC-PROBES.md W3). */
-export function zero_division(node: Node, theirs: Outputs, ours: Outputs, number: number, nodes: readonly Node[]): string | null {
+export function zero_division(
+  node: Node,
+  theirs: Outputs,
+  ours: Outputs,
+  number: number,
+  nodes: readonly Node[],
+): string | null {
   for (const item of node.nodes()) {
     const k = key(number, nodes.indexOf(item));
     const values = (theirs.get(k) || '') + (ours.get(k) || '');
@@ -470,7 +482,12 @@ export class Generator {
 
 /** The innermost expression that differs while every expression inside
  * it agrees: where the difference starts. */
-export function smallest(nodes: readonly Node[], theirs: Outputs, ours: Outputs, number: number): [Node, string] | [null, null] {
+export function smallest(
+  nodes: readonly Node[],
+  theirs: Outputs,
+  ours: Outputs,
+  number: number,
+): [Node, string] | [null, null] {
   const position = new Map<Node, number>(nodes.map((node, index) => [node, index]));
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index]!;

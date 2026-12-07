@@ -31,7 +31,9 @@ function expectRun(result: Run, code: number, stdout: Buffer | string, stderr: B
 
 /** bytes `needle in haystack`. */
 function expectBytesIn(haystack: Buffer, needle: string): void {
-  expect(haystack.includes(Buffer.from(needle)), `${JSON.stringify(needle)} not in\n${haystack.toString('utf8')}`).toBe(true);
+  expect(haystack.includes(Buffer.from(needle)), `${JSON.stringify(needle)} not in\n${haystack.toString('utf8')}`).toBe(
+    true,
+  );
 }
 
 /** Python's str.splitlines(). */
@@ -48,7 +50,12 @@ async function check_output(command: readonly string[]): Promise<Buffer> {
 
 /** subprocess.run(argv, executable=binary, capture_output=True). */
 async function runAs(executable: string, argv: readonly string[]): Promise<Run> {
-  const child = Bun.spawn([executable, ...argv.slice(1)], { argv0: argv[0], stdout: 'pipe', stderr: 'pipe', stdin: 'ignore' });
+  const child = Bun.spawn([executable, ...argv.slice(1)], {
+    argv0: argv[0],
+    stdout: 'pipe',
+    stderr: 'pipe',
+    stdin: 'ignore',
+  });
   const [stdout, stderr] = await Promise.all([
     new Response(child.stdout).arrayBuffer(),
     new Response(child.stderr).arrayBuffer(),
@@ -134,9 +141,15 @@ test.concurrent('test_run_passes_the_arguments_after_double_dash_to_the_program'
   const c = compiler();
   const source = P('tests/programs/polish-calc.b');
   for (const [args, expected] of [
-    [['6', '7', 'x'], [0, '6 7 x = 42\n']],
+    [
+      ['6', '7', 'x'],
+      [0, '6 7 x = 42\n'],
+    ],
     [[], [0, '1 2 + = 3\n']],
-    [['1', '--'], [1, '1 --: unknown token --\n']],
+    [
+      ['1', '--'],
+      [1, '1 --: unknown token --\n'],
+    ],
   ] as const) {
     const result = await run([...CLI, '--run', source, '--', ...args], { cwd: c.work, timeout: 30 });
     expect([result.returncode, bin(result.stdout)], result.stderrText).toEqual([expected[0], bin(expected[1])]);
@@ -562,7 +575,10 @@ test.concurrent('test_deferred_compound_assignment_checks_previous_value_when_re
   ]);
   for (const [mode, expected] of [
     ['skip', [0, expected_bytes('deferred-compound-assignment-checks-previous-value-when-reached.stdout'), '']],
-    ['add', [1, '', expected_text('deferred-compound-assignment-checks-previous-value-when-reached.stderr', { source })]],
+    [
+      'add',
+      [1, '', expected_text('deferred-compound-assignment-checks-previous-value-when-reached.stderr', { source })],
+    ],
     [
       'append',
       [1, '', expected_text('deferred-compound-assignment-checks-previous-value-when-reached_4.stderr', { source })],
@@ -596,13 +612,16 @@ test.concurrent('test_common_storage', async () => {
 });
 
 for (const fixture_name of ['conflict_1.b', 'conflict_2.b', 'conflict_3.b', 'conflict_4.b']) {
-  test.concurrent(`test_conflicting_common_declarations[${fixture_name.replace('_', '-').replace('.b', '')}]`, async () => {
-    const c = compiler();
-    const source = P('tests/routines/conflicting-common-declarations', fixture_name);
-    const result = await jbcc([source, '-o', c.c]);
-    expect(result.returncode).not.toBe(0);
-    expect(result.stderrText).toContain(expected_text('conflicting-common-declarations.stderr', { source }));
-  });
+  test.concurrent(
+    `test_conflicting_common_declarations[${fixture_name.replace('_', '-').replace('.b', '')}]`,
+    async () => {
+      const c = compiler();
+      const source = P('tests/routines/conflicting-common-declarations', fixture_name);
+      const result = await jbcc([source, '-o', c.c]);
+      expect(result.returncode).not.toBe(0);
+      expect(result.stderrText).toContain(expected_text('conflicting-common-declarations.stderr', { source }));
+    },
+  );
 }
 
 test.concurrent('test_common_member_keeps_first_slot_when_dimensioned_later', async () => {
@@ -715,7 +734,9 @@ test.concurrent('test_forward_matrix_errors_use_reference_location', async () =>
   let source = P('tests/routines/forward-matrix-errors-use-reference-location/forward.b');
   let result = await c.run_native(source);
   expect(result.returncode).toBe(1);
-  expect(bin(result.stderr)).toBe(bin(expected_text('forward-matrix-errors-use-reference-location.stderr', { source })));
+  expect(bin(result.stderr)).toBe(
+    bin(expected_text('forward-matrix-errors-use-reference-location.stderr', { source })),
+  );
 
   source = P('tests/routines/forward-matrix-errors-use-reference-location/forward-variant-2.b');
   result = await jbcc([source, '-o', c.c]);

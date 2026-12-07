@@ -237,7 +237,12 @@ function unitOptions(recorded: Record<string, Json>, store: Store, job: Job, col
   return defined(options, recorded, 'compile_unit');
 }
 
-function programOptions(recorded: Record<string, Json>, store: Store, job: Job, collected: Collected): CompileProgramOptions {
+function programOptions(
+  recorded: Record<string, Json>,
+  store: Store,
+  job: Job,
+  collected: Collected,
+): CompileProgramOptions {
   const r = callbacks(recorded, store, job, collected);
   const map = (value: Json) => (value && typeof value === 'object' ? new Map(Object.entries(value)) : value);
   const options: CompileProgramOptions = {
@@ -263,12 +268,12 @@ function programOptions(recorded: Record<string, Json>, store: Store, job: Job, 
  * the rest; a recorded name no option takes is a gap in this file. */
 function defined<T extends object>(options: T, recorded: Record<string, Json>, call: string): T {
   const known = Object.keys(options).length;
-  const out = Object.fromEntries(
-    Object.entries(options).filter(([, value]) => value !== undefined),
-  ) as T;
+  const out = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as T;
   const used = Object.values(options).filter((value) => value !== undefined).length;
   if (used !== Object.keys(recorded).filter((k) => recorded[k] !== undefined).length) {
-    throw new Error(`${call}: a recorded option has no TypeScript name (${known} known): ${Object.keys(recorded).join(', ')}`);
+    throw new Error(
+      `${call}: a recorded option has no TypeScript name (${known} known): ${Object.keys(recorded).join(', ')}`,
+    );
   }
   return out;
 }
@@ -351,7 +356,11 @@ function ownSignatures(unit: Compiler): Map<string, boolean[]> {
   const signatures = new Map<string, boolean[]>();
   for (const [target, kinds] of unit.calls) {
     const symbol = unit.callSymbol(target.word, kinds);
-    if (!signatures.has(symbol)) signatures.set(symbol, kinds.map((kind: boolean | null) => Boolean(kind)));
+    if (!signatures.has(symbol))
+      signatures.set(
+        symbol,
+        kinds.map((kind: boolean | null) => Boolean(kind)),
+      );
   }
   return signatures;
 }
@@ -433,7 +442,10 @@ function replayMain(job: Job, replayHost: ReplayHost): Json {
     absolute: (p: string) => (path.isAbsolute(p) ? p : joinPath(job.cwd, p)),
     prog: job.inputs.prog ?? 'jbcc',
     onProgram: (result) => {
-      program = 'error' in result ? errorRecord(result.error) : { source: programHash(result.source), libraries: [...result.libraries] };
+      program =
+        'error' in result
+          ? errorRecord(result.error)
+          : { source: programHash(result.source), libraries: [...result.libraries] };
     },
   };
   try {
@@ -562,7 +574,13 @@ function sortKeys(value: unknown): unknown {
 }
 
 function firstDifference(recorded: Json, replayed: Json, prefix = ''): string {
-  if (recorded && replayed && typeof recorded === 'object' && typeof replayed === 'object' && !Array.isArray(recorded)) {
+  if (
+    recorded &&
+    replayed &&
+    typeof recorded === 'object' &&
+    typeof replayed === 'object' &&
+    !Array.isArray(recorded)
+  ) {
     for (const key of [...new Set([...Object.keys(recorded), ...Object.keys(replayed)])].sort()) {
       if (JSON.stringify(recorded[key] ?? null) !== JSON.stringify(replayed[key] ?? null)) {
         return firstDifference(recorded[key], replayed[key], `${prefix}.${key}`);
@@ -586,13 +604,19 @@ export function runJob(store: Store, name: string): Verdict {
     else outputs = replayUnit(store, job, collected);
   } catch (e) {
     if (e instanceof Miss) return [name, 'miss', e.message];
-    return [name, 'crash', e instanceof Error ? `${e.name}: ${e.message}\n${e.stack?.split('\n').slice(1, 4).join('\n')}` : String(e)];
+    return [
+      name,
+      'crash',
+      e instanceof Error ? `${e.name}: ${e.message}\n${e.stack?.split('\n').slice(1, 4).join('\n')}` : String(e),
+    ];
   }
   outputs.stderr ??= replayHost.stderr;
-  if (collected.filter_input_differs.length) return [name, 'differs', `filter input ${collected.filter_input_differs[0]}`];
+  if (collected.filter_input_differs.length)
+    return [name, 'differs', `filter input ${collected.filter_input_differs[0]}`];
   const recorded = normalise(view(job, job.outputs, { next_warnings: job.next_warnings, api_calls: job.api_calls }));
   const replayed = normalise(view(job, outputs, collected));
-  if (JSON.stringify(recorded) !== JSON.stringify(replayed)) return [name, 'differs', firstDifference(recorded, replayed)];
+  if (JSON.stringify(recorded) !== JSON.stringify(replayed))
+    return [name, 'differs', firstDifference(recorded, replayed)];
   return [name, 'same', ''];
 }
 
@@ -685,7 +709,9 @@ async function main(argv: string[]): Promise<number> {
     const names = selected(new Store(root), values.fast!, values.kind, values.job);
     const counts = await replayStore(root, names, jobs, Number(values.show));
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
-    console.log(JSON.stringify({ store: path.basename(root), jobs: names.length, ...counts, seconds: Number(seconds) }));
+    console.log(
+      JSON.stringify({ store: path.basename(root), jobs: names.length, ...counts, seconds: Number(seconds) }),
+    );
     if (counts.same !== names.length) failed = true;
   }
   return failed ? 1 : 0;

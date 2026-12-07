@@ -62,10 +62,7 @@ export function* angleTokens(words: Token[]): Generator<Token> {
     const word = token.word;
     const prev = i ? words[i - 1]! : null;
     const following = i + 1 < words.length ? words[i + 1]! : null;
-    const adjacent =
-      following !== null &&
-      token.line === following.line &&
-      token.column + 1 === following.column;
+    const adjacent = following !== null && token.line === following.line && token.column + 1 === following.column;
     if (token.kind === 'routine_name') {
       continue;
     }
@@ -80,12 +77,8 @@ export function* angleTokens(words: Token[]): Generator<Token> {
     } else if (LOGICAL.has(word)) {
       scopes[scopes.length - 1]!.length = 0;
     } else if (word === '<' && prev) {
-      if (
-        ['name', 'system_name', 'number', 'string'].includes(prev.kind) ||
-        [')', ']', '>'].includes(prev.word)
-      ) {
-        const tight =
-          prev.line === token.line && prev.column + pyLen(prev.word) === token.column;
+      if (['name', 'system_name', 'number', 'string'].includes(prev.kind) || [')', ']', '>'].includes(prev.word)) {
+        const tight = prev.line === token.line && prev.column + pyLen(prev.word) === token.column;
         if (!(adjacent && (following!.word === '=' || following!.word === '>'))) {
           scopes[scopes.length - 1]!.push([i, tight]);
         }
@@ -153,7 +146,7 @@ export function routineNameAt(
   if (call && name[0] === '@') {
     return [null, offset];
   }
-  if (call && "\"'\\".includes(name[0]!)) {
+  if (call && '"\'\\'.includes(name[0]!)) {
     const quoted = matchAt(QUOTED_ROUTINE_NAME, line, offset);
     if (!quoted) {
       directiveError(token, 'unterminated quoted routine name');
@@ -204,20 +197,17 @@ export function lexLine(
       break;
     }
     if (
-      ((words.length === firstOnLine || words.length === statementStart) &&
-        (word.startsWith('*') || word === '!')) ||
+      ((words.length === firstOnLine || words.length === statementStart) && (word.startsWith('*') || word === '!')) ||
       (word === 'REM' && words.length === statementStart)
     ) {
       // A comma continues the expression onto this physical line.
       // jpp's leading REM comment rule requires whitespace or end of line.
-      if (
-        !(
-          word === 'REM' &&
-          words.length > 0 &&
-          words[words.length - 1]!.word === ',' &&
-          line.startsWith('(', offset)
-        )
-      ) {
+      if (!(
+        word === 'REM' &&
+        words.length > 0 &&
+        words[words.length - 1]!.word === ',' &&
+        line.startsWith('(', offset)
+      )) {
         break;
       }
     }
@@ -235,26 +225,15 @@ export function lexLine(
       // A line of dots is a label named by its dots, as a lone period
       // is: TAFC PB201214 rejects ..... twice in a program
       // (tests/tafc/source-lines.b).
-      words.push(
-        new Token(trimSpace(line), 'line_label', n, codePointIndex(line, match.index) + 1, path),
-      );
+      words.push(new Token(trimSpace(line), 'line_label', n, codePointIndex(line, match.index) + 1, path));
       break;
     }
-    if (
-      word === '.' &&
-      words.length > 0 &&
-      words.length === statementStart &&
-      matchAt(DOTS_LINE, line, match.index)
-    ) {
+    if (word === '.' && words.length > 0 && words.length === statementStart && matchAt(DOTS_LINE, line, match.index)) {
       // Dots in place of a statement are skipped, not a continuation:
       // TAFC PB201214 runs CRT 'a' ; ... and the next line apart.
       break;
     }
-    if (
-      sourceLine &&
-      (word === '\\' || word === '.') &&
-      matchAt(SOURCE_CONTINUATION, line, match.index)
-    ) {
+    if (sourceLine && (word === '\\' || word === '.') && matchAt(SOURCE_CONTINUATION, line, match.index)) {
       continued = true;
       break;
     }
@@ -271,11 +250,7 @@ export function lexLine(
         offset += 1;
       }
     }
-    if (
-      word === '!' &&
-      offset < line.length &&
-      tokenKind(matchAt(TOKEN, line, offset)!) === 'name'
-    ) {
+    if (word === '!' && offset < line.length && tokenKind(matchAt(TOKEN, line, offset)!) === 'name') {
       kind = 'bang_prefix';
     }
     if (kind === 'compound_assign') {
@@ -292,8 +267,7 @@ export function lexLine(
     // the UTF framework (TUT.md); it names the program as PROGRAM does.
     if (
       (word === 'PROGRAM' &&
-        (words.length === statementStart ||
-          ['THEN', 'ELSE'].includes(words[words.length - 1]!.word))) ||
+        (words.length === statementStart || ['THEN', 'ELSE'].includes(words[words.length - 1]!.word))) ||
       (word === 'TESTCASE' && words.length === 0)
     ) {
       const program = matchAt(PROGRAM_NAME, line, offset);
@@ -310,16 +284,13 @@ export function lexLine(
       kind = 'argument_separator';
     }
     const call = word === 'CALL';
-    const isRoutineHeader =
-      (word === 'SUB' || word === 'SUBROUTINE') && words.length === firstOnLine;
+    const isRoutineHeader = (word === 'SUB' || word === 'SUBROUTINE') && words.length === firstOnLine;
     let name: Token | null = null;
     if (!parentheses && (call || isRoutineHeader)) {
       const startsStatement =
         words.length === firstOnLine ||
         words.length === statementStart ||
-        ['THEN', 'ELSE', 'ERROR', 'LOCKED', 'DO', 'LOOP'].includes(
-          words[words.length - 1]!.word,
-        ) ||
+        ['THEN', 'ELSE', 'ERROR', 'LOCKED', 'DO', 'LOOP'].includes(words[words.length - 1]!.word) ||
         words[statementStart]!.word === 'CASE';
       if (startsStatement && !line.startsWith(':', offset)) {
         [name, offset] = routineNameAt(line, offset, n, path, call);
@@ -336,17 +307,12 @@ export function lexLine(
     if (
       kind === 'line_label' ||
       (word === ';' && !parentheses) ||
-      (words.length === statementStart + 2 &&
-        isLabel(words[statementStart]!, words[words.length - 1]!))
+      (words.length === statementStart + 2 && isLabel(words[statementStart]!, words[words.length - 1]!))
     ) {
       statementStart = words.length;
     }
   }
-  while (
-    words.length > 0 &&
-    words[words.length - 1]!.kind === 'symbol' &&
-    words[words.length - 1]!.word === ';'
-  ) {
+  while (words.length > 0 && words[words.length - 1]!.kind === 'symbol' && words[words.length - 1]!.word === ';') {
     words.pop();
   }
   return [parentheses, continued];
@@ -449,9 +415,7 @@ export function sourceNulError(path: string, line: number, offset: number): neve
 }
 
 // compiler.py:1252
-export function* splitStatements(
-  tokens: readonly Token[],
-): Generator<[Token | null, Token[]]> {
+export function* splitStatements(tokens: readonly Token[]): Generator<[Token | null, Token[]]> {
   let start = 0;
   let separator: Token | null = null;
   for (let i = 0; i < tokens.length; i++) {
@@ -471,8 +435,5 @@ export function isEquate(statement: readonly Token[]): boolean {
     return false;
   }
   // EQU and EQUATE can also be assignment targets.
-  return (
-    statement.length === 1 ||
-    !(ASSIGNMENT_PREFIXES.has(statement[1]!.word) || statement[1]!.word === '(')
-  );
+  return statement.length === 1 || !(ASSIGNMENT_PREFIXES.has(statement[1]!.word) || statement[1]!.word === '(');
 }

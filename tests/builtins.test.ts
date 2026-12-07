@@ -206,9 +206,7 @@ test.concurrent('test_oconv_date_past_9999_keeps_four_year_digits', async () => 
   expectBytes(splitlines(result.stdout).at(-1)!, '01 JAN 0000');
 });
 
-for (const [id, fixture_name, message_fixture] of [
-  ['repeat-2', 'repeat_2.b', 'str-repetition-diagnostics_2.stderr'],
-]) {
+for (const [id, fixture_name, message_fixture] of [['repeat-2', 'repeat_2.b', 'str-repetition-diagnostics_2.stderr']]) {
   test.concurrent(`test_str_repetition_diagnostics[${id}]`, async () => {
     const message = expected_text(message_fixture!);
     const source = path.join(PROGRAMS, 'str-repetition-diagnostics', fixture_name!);
@@ -278,10 +276,7 @@ for (const [id, fixture_name, message_fixture] of [
     const result = await compiler().run_native(source);
     expect(result.returncode).toBe(1);
     expectBytes(result.stdout, '');
-    expectBytes(
-      result.stderr,
-      expected_text('delimited-bracket-assignment-diagnostics_5.stderr', { source, message }),
-    );
+    expectBytes(result.stderr, expected_text('delimited-bracket-assignment-diagnostics_5.stderr', { source, message }));
   });
 }
 
@@ -577,9 +572,7 @@ test.concurrent('test_insert_locations', async () => {
   const result = await c.run_native(path.join(fixtures, 'main-variant-2.b'), {
     options: ['-I', path.dirname(header)],
   });
-  expect(contains(result.stderr, expected_text('insert-locations_3.stderr', { header })), result.stderrText).toBe(
-    true,
-  );
+  expect(contains(result.stderr, expected_text('insert-locations_3.stderr', { header })), result.stderrText).toBe(true);
 });
 
 test.concurrent('test_remove_shared_cursor', async () => {

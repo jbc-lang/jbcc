@@ -59,12 +59,7 @@ function update<T>(a: Set<T>, values: Iterable<T>): void {
 
 declare module './core.ts' {
   interface Compiler {
-    expression(
-      minimum?: number,
-      colonStops?: Stops,
-      locateSource?: boolean,
-      formatStops?: Stops,
-    ): Expr;
+    expression(minimum?: number, colonStops?: Stops, locateSource?: boolean, formatStops?: Stops): Expr;
     isFormatMask(): boolean;
     missingConcatOperand(): boolean;
     expressionTail(
@@ -175,10 +170,7 @@ Compiler.prototype.isFormatMask = function (this: Compiler): boolean {
 };
 
 Compiler.prototype.missingConcatOperand = function (this: Compiler): boolean {
-  if (
-    this.current.kind === 'array_close' ||
-    ['', ':', ',', ')', ']', ';', '\n'].includes(this.word)
-  ) {
+  if (this.current.kind === 'array_close' || ['', ':', ',', ')', ']', ';', '\n'].includes(this.word)) {
     return true;
   }
   if (PRECEDENCE.has(this.word)) {
@@ -251,14 +243,7 @@ Compiler.prototype.expressionTail = function (
       if ((PRECEDENCE.get(this.word) ?? 0) > precedence) {
         // A tighter operator after it takes the value: TAFC
         // gives 2 * REUSE(3) ^ 4 as 162.
-        right = this.expressionTail(
-          right,
-          precedence + 1,
-          colonStops,
-          locateSource,
-          false,
-          formatStops,
-        );
+        right = this.expressionTail(right, precedence + 1, colonStops, locateSource, false, formatStops);
         reuseRight = false;
       }
     } else {
@@ -267,8 +252,7 @@ Compiler.prototype.expressionTail = function (
     if (reuseLeft || reuseRight) {
       const [, fn] = reuseOperator!;
       left = this.temporary(
-        `${fn}${left}, ${right}, ${Number(reuseLeft)}, ` +
-          `${Number(reuseRight)}, ${this.location(token)})`,
+        `${fn}${left}, ${right}, ${Number(reuseLeft)}, ` + `${Number(reuseRight)}, ${this.location(token)})`,
       );
       reuseLeft = false;
       continue;
@@ -380,13 +364,7 @@ Compiler.prototype.temporary = function (this: Compiler, call: Expr): string {
   return name;
 };
 
-Compiler.prototype.arithmetic = function (
-  this: Compiler,
-  token: Token,
-  left: Expr,
-  right: Expr,
-  op: string,
-): string {
+Compiler.prototype.arithmetic = function (this: Compiler, token: Token, left: Expr, right: Expr, op: string): string {
   const location = this.location(token);
   return this.temporary(`jbc_operator('${op}', ${left}, ${right}, ${location})`);
 };
@@ -507,12 +485,7 @@ Compiler.prototype.changeOrConvertStatement = function (this: Compiler): void {
   const target = this.identifier();
   const slot = this.variableSlot(target);
   const scalar = !this.matrices.has(target.word);
-  if (
-    scalar &&
-    !this.assigned.has(target.word) &&
-    !this.maybeAssigned.has(target.word) &&
-    !this.hasUnstructuredJumps
-  ) {
+  if (scalar && !this.assigned.has(target.word) && !this.maybeAssigned.has(target.word) && !this.hasUnstructuredJumps) {
     // CONVERT and CHANGE read their target, so --defer-unassigned-reads
     // applies, as in R19 IN2BMT's CONVERT ... IN V$DISPLAY.VAL.
     this.unassignedRead(target, `unassigned variable '${target.word}'`);
@@ -583,20 +556,14 @@ Compiler.prototype.delStatement = function (this: Compiler): void {
   this.advance();
   const target = this.identifier();
   const slot = this.variableSlot(target);
-  if (
-    !this.matrices.has(target.word) &&
-    !this.assigned.has(target.word) &&
-    !this.hasUnstructuredJumps
-  ) {
+  if (!this.matrices.has(target.word) && !this.assigned.has(target.word) && !this.hasUnstructuredJumps) {
     this.unassignedRead(target, `unassigned variable '${target.word}'`);
   }
   if (this.current.kind !== 'array_open') {
     this.error('expected dynamic-array indices after DEL target');
   }
   const indices = this.arrayIndices();
-  this.emit(
-    `jbc_del(&${slot}, ${indices}, ${cString(target.word)}, ${this.location(target)});`,
-  );
+  this.emit(`jbc_del(&${slot}, ${indices}, ${cString(target.word)}, ${this.location(target)});`);
 };
 
 Compiler.prototype.removeSourceSlot = function (this: Compiler, source: Token): string {
@@ -639,8 +606,7 @@ Compiler.prototype.removeExpression = function (this: Compiler): string {
     this.assigned.add(status.word);
   }
   return this.temporary(
-    `jbc_remove(NULL, ${source}, &${setting}, ` +
-      `${cString(token.word)}, ${this.location(token)})`,
+    `jbc_remove(NULL, ${source}, &${setting}, ` + `${cString(token.word)}, ${this.location(token)})`,
   );
 };
 
@@ -654,10 +620,7 @@ Compiler.prototype.removeStatement = function (this: Compiler): void {
   this.expect('SETTING');
   const status = this.identifier();
   const setting = this.variableSlot(status);
-  this.emit(
-    `jbc_remove(&${out}, &${array}, &${setting}, ` +
-      `${cString(source.word)}, ${this.location(source)});`,
-  );
+  this.emit(`jbc_remove(&${out}, &${array}, &${setting}, ` + `${cString(source.word)}, ${this.location(source)});`);
   update(this.assigned, [target.word, status.word]);
 };
 
@@ -692,8 +655,7 @@ Compiler.prototype.findStatement = function (this: Compiler): void {
   update(this.assigned, targets);
   const substring = Number(opening.word === 'FINDSTR');
   const call =
-    `jbc_find(${substring}, ${needle}, ${source}, ${occurrence}, ${slots.join(', ')}, ` +
-    `${this.location(opening)})`;
+    `jbc_find(${substring}, ${needle}, ${source}, ${occurrence}, ${slots.join(', ')}, ` + `${this.location(opening)})`;
   this.conditionalArms(opening, call);
 };
 
@@ -703,9 +665,7 @@ Compiler.prototype.statementWord = function (this: Compiler, word: string): bool
   return (
     this.word === word &&
     this.current.kind === 'name' &&
-    (this.following === null ||
-      this.following === undefined ||
-      !ASSIGNMENT_PREFIXES.has(this.following.word)) &&
+    (this.following === null || this.following === undefined || !ASSIGNMENT_PREFIXES.has(this.following.word)) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   );
 };
@@ -948,12 +908,7 @@ Compiler.prototype.fileErrorAndLockArms = function (
   this.emit('}');
 };
 
-Compiler.prototype.fileErrorArm = function (
-  this: Compiler,
-  opening: Token,
-  call: string,
-  setting: string,
-): void {
+Compiler.prototype.fileErrorArm = function (this: Compiler, opening: Token, call: string, setting: string): void {
   if (this.word === 'ON') {
     this.advance();
     this.expect('ERROR');
@@ -1059,15 +1014,7 @@ Compiler.prototype.executeStatement = function (this: Compiler, stops: Stops): v
   this.hostOnly(opening);
   this.advance();
   this.usesExecute = this.usesHashedFiles = true;
-  const clauses = [
-    'CAPTURING',
-    'RETURNING',
-    'SETTING',
-    'RTNLIST',
-    'PASSLIST',
-    'PASSDATA',
-    'RTNDATA',
-  ];
+  const clauses = ['CAPTURING', 'RETURNING', 'SETTING', 'RTNLIST', 'PASSLIST', 'PASSDATA', 'RTNDATA'];
   const command = this.expression(1, [], false, clauses);
   const outputs = new Map<string, Expr>();
   const assigned: string[] = [];
@@ -1084,23 +1031,13 @@ Compiler.prototype.executeStatement = function (this: Compiler, stops: Stops): v
     if (clause === 'PASSLIST') {
       // Without an expression, the default select list, which
       // the child shares anyway.
-      if (
-        this.word &&
-        !OUTPUT_END.has(this.word) &&
-        !isStop(stops, this.word) &&
-        !clauses.includes(this.word)
-      ) {
+      if (this.word && !OUTPUT_END.has(this.word) && !isStop(stops, this.word) && !clauses.includes(this.word)) {
         outputs.set(clause, this.expression(1, [], false, clauses));
       }
       continue;
     }
     if (clause === 'RTNLIST') {
-      if (
-        !this.word ||
-        OUTPUT_END.has(this.word) ||
-        isStop(stops, this.word) ||
-        clauses.includes(this.word)
-      ) {
+      if (!this.word || OUTPUT_END.has(this.word) || isStop(stops, this.word) || clauses.includes(this.word)) {
         outputs.set(clause, '&jbc_select_lists[0]');
         continue;
       }
@@ -1176,10 +1113,7 @@ Compiler.prototype.tapeStatement = function (this: Compiler): void {
     const record = this.temporary(this.expression());
     // jbccom's tape channel is ON or FROM (on_from); the guide's TO
     // is TAFJ syntax.
-    const channel = this.tapeChannel(
-      unit,
-      this.tafjSyntax ? ['ON', 'TO', 'FROM'] : ['ON', 'FROM'],
-    );
+    const channel = this.tapeChannel(unit, this.tafjSyntax ? ['ON', 'TO', 'FROM'] : ['ON', 'FROM']);
     call = `jbc_writet(${record}, ${channel}, ${this.location(opening)})`;
   } else {
     const channel = this.tapeChannel(unit);

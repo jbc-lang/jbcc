@@ -4,15 +4,22 @@ set positional-arguments
 default:
     @just --list
 
-# Sort imports, drop unused imports and format the Python sources.
+# The TypeScript sources bun fmt formats (style in bunfig.toml).
+ts_sources := "'src/**/*.ts' 'tools/**/*.ts' 'tests/**/*.ts' 'bin/*.ts'"
+
+# Sort imports, drop unused imports and format the Python sources; format
+# the TypeScript sources.
 format:
     uvx ruff check --select I,F401,F811,F821,F841 --fix jbcc .
     uvx ruff format jbcc .
+    bun fmt {{ts_sources}}
 
-# Check import order, unused and undefined names, and Python formatting.
+# Check import order, unused and undefined names, and the Python and
+# TypeScript formatting.
 check:
     uvx ruff check --select I,F401,F811,F821,F841 jbcc .
     uvx ruff format --check jbcc .
+    bun fmt --check {{ts_sources}}
 
 # Run the compiler and native execution tests with pytest.
 test *args:

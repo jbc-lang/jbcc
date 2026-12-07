@@ -100,8 +100,6 @@ export class Rational {
 
   /** "3" or "-3/2". */
   toString(): string {
-    return this.denominator === 1n
-      ? `${this.numerator}`
-      : `${this.numerator}/${this.denominator}`;
+    return this.denominator === 1n ? `${this.numerator}` : `${this.numerator}/${this.denominator}`;
   }
 }

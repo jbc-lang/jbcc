@@ -80,14 +80,18 @@ export function bufferOf(data: Bytes): Buffer {
 // A probe selects its emulation with a comment line near the top, for
 // example "* tafc-emulation: jbase". The default is prime, as in T24.
 // rb'^\s*[*!]\s*tafc-emulation:\s*(\w+)', re.M
-export const EMULATION_RE = new RegExp(`${BOL}${BYTES_SPACE}*[*!]${BYTES_SPACE}*tafc-emulation:${BYTES_SPACE}*([A-Za-z0-9_]+)`);
+export const EMULATION_RE = new RegExp(
+  `${BOL}${BYTES_SPACE}*[*!]${BYTES_SPACE}*tafc-emulation:${BYTES_SPACE}*([A-Za-z0-9_]+)`,
+);
 // A probe can pass jbcc options, such as the in-memory files that TAFC
 // creates with CREATE-FILE: "* jbcc-options: --memory-file VENDORS".
 // rb'^\s*[*!]\s*jbcc-options:(.*)$', re.M
 export const OPTIONS_RE = new RegExp(`${BOL}${BYTES_SPACE}*[*!]${BYTES_SPACE}*jbcc-options:([^\\n]*)${EOL}`);
 // A probe can give its standard input as hex: "* tafc-stdin-hex: 610A".
 // rb'^\*\s*tafc-stdin-hex:\s*([0-9A-Fa-f]*)\s*$', re.M
-export const STDIN_RE = new RegExp(`${BOL}\\*${BYTES_SPACE}*tafc-stdin-hex:${BYTES_SPACE}*([0-9A-Fa-f]*)${BYTES_SPACE}*${EOL}`);
+export const STDIN_RE = new RegExp(
+  `${BOL}\\*${BYTES_SPACE}*tafc-stdin-hex:${BYTES_SPACE}*([0-9A-Fa-f]*)${BYTES_SPACE}*${EOL}`,
+);
 
 /** The bytes a probe reads on standard input, or null for /dev/null. */
 export function stdin_of(data: Bytes): Buffer | null {
@@ -348,7 +352,21 @@ export class TimeoutExpired extends Error {
   }
 }
 
-const SIGNALS: Record<string, number> = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGBUS: 10, SIGFPE: 8, SIGKILL: 9, SIGSEGV: 11, SIGPIPE: 13, SIGALRM: 14, SIGTERM: 15 };
+const SIGNALS: Record<string, number> = {
+  SIGHUP: 1,
+  SIGINT: 2,
+  SIGQUIT: 3,
+  SIGILL: 4,
+  SIGTRAP: 5,
+  SIGABRT: 6,
+  SIGBUS: 10,
+  SIGFPE: 8,
+  SIGKILL: 9,
+  SIGSEGV: 11,
+  SIGPIPE: 13,
+  SIGALRM: 14,
+  SIGTERM: 15,
+};
 
 /** subprocess.run(command, capture_output=True, ...): stdin from input,
  * else /dev/null (or inherited with inherit_stdin); a timeout kills the
@@ -381,7 +399,10 @@ export async function run(
     }, options.timeout * 1000);
   }
   const [stdout, stderr] = capture
-    ? await Promise.all([new Response(child.stdout as ReadableStream).arrayBuffer(), new Response(child.stderr as ReadableStream).arrayBuffer()])
+    ? await Promise.all([
+        new Response(child.stdout as ReadableStream).arrayBuffer(),
+        new Response(child.stderr as ReadableStream).arrayBuffer(),
+      ])
     : [new ArrayBuffer(0), new ArrayBuffer(0)];
   const code = await child.exited;
   if (timer) clearTimeout(timer);
@@ -394,7 +415,9 @@ export async function run(
 async function check_call(command: readonly string[], options: Parameters<typeof run>[1] = {}): Promise<Completed> {
   const done = await run(command, options);
   if (done.returncode) {
-    throw new Error(`CalledProcessError: Command '${command.join(' ')}' returned non-zero exit status ${done.returncode}.`);
+    throw new Error(
+      `CalledProcessError: Command '${command.join(' ')}' returned non-zero exit status ${done.returncode}.`,
+    );
   }
   return done;
 }
@@ -607,7 +630,18 @@ export async function run_jbcc_one(source: PyPath, output: PyPath, emulation: st
       return;
     }
     const built = await run(
-      [process.execPath, String(JBCC), '--emulation', emulation, ...extra, '--exe', source.name, ...subroutines, '-o', name],
+      [
+        process.execPath,
+        String(JBCC),
+        '--emulation',
+        emulation,
+        ...extra,
+        '--exe',
+        source.name,
+        ...subroutines,
+        '-o',
+        name,
+      ],
       { cwd: String(work), timeout: 300 },
     );
     write_bytes(output.join(name + '.clog'), Buffer.concat([built.stdout, built.stderr]));
@@ -641,7 +675,12 @@ export async function run_jbcc_one(source: PyPath, output: PyPath, emulation: st
 
 /** Build and run every probes/*.b with jbcc; without an emulation, each
  * probe's own tafc-emulation comment decides. */
-export async function run_jbcc(probes: PyPath, output: PyPath, jobs: number, emulation: string | null = null): Promise<void> {
+export async function run_jbcc(
+  probes: PyPath,
+  output: PyPath,
+  jobs: number,
+  emulation: string | null = null,
+): Promise<void> {
   mkdirSync(String(output), { recursive: true });
   const sources = glob(probes, '.b');
 
@@ -797,7 +836,9 @@ export function summary(results: readonly Result[]): string {
     if (grouped.size) {
       lines = [...lines, '', `## ${category}, by jbcc diagnostic`];
       for (const [key, sources] of [...grouped].sort((a, b) => b[1].length - a[1].length)) {
-        lines.push(`${String(sources.length).padStart(3)}  ${head_chars(key, 100)}  [${sources.slice(0, 4).join(', ')}]`);
+        lines.push(
+          `${String(sources.length).padStart(3)}  ${head_chars(key, 100)}  [${sources.slice(0, 4).join(', ')}]`,
+        );
       }
     }
   }
@@ -816,7 +857,10 @@ export function summary(results: readonly Result[]): string {
 
 /** json.dumps(value, indent=1): ensure_ascii, Python's separators. */
 export function json_dumps(value: unknown): string {
-  return JSON.stringify(value, null, 1).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return JSON.stringify(value, null, 1).replace(
+    /[\u007f-\uffff]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }
 
 export function write_report(results: readonly Result[], out: PyPath): string {
@@ -961,9 +1005,7 @@ export async function command_recorded(args: Record<string, any>): Promise<numbe
         continue;
       }
       failed += 1;
-      const reason = jbcc.compile_status
-        ? first_line(jbcc.compile_log)
-        : first_line(jbcc.stderr) || 'different output';
+      const reason = jbcc.compile_status ? first_line(jbcc.compile_log) : first_line(jbcc.stderr) || 'different output';
       print(`differ  ${path}: ${reason}`);
     }
     print(`${files.length - failed} of ${files.length} probes match the recorded TAFC output`);
@@ -1091,7 +1133,10 @@ export async function tafc_compile(
   for (const [name, path] of names) {
     const status = read(output.join(name + '.crc'));
     const log = normalize(read(output.join(name + '.clog')));
-    results.set(String(path), [status && status.length ? Number.parseInt(status.toString('latin1').trim(), 10) : null, log]);
+    results.set(String(path), [
+      status && status.length ? Number.parseInt(status.toString('latin1').trim(), 10) : null,
+      log,
+    ]);
   }
   return results;
 }
@@ -1137,7 +1182,10 @@ async function compile_in_workers(files: readonly string[], jobs: number): Promi
   const chunks: [number, string[]][] = [];
   for (let i = 0; i < files.length; i += 8) chunks.push([i, files.slice(i, i + 8)]);
   const results: [number, string][] = new Array(files.length);
-  const workers = Array.from({ length: Math.max(1, Math.min(jobs, chunks.length)) }, () => new Worker(import.meta.path));
+  const workers = Array.from(
+    { length: Math.max(1, Math.min(jobs, chunks.length)) },
+    () => new Worker(import.meta.path),
+  );
   try {
     let next = 0;
     await Promise.all(
@@ -1248,7 +1296,11 @@ export async function main(): Promise<number | void> {
   });
   const commands = parser.add_subparsers('command');
   const guide = commands.add_parser('guide', 'run every guide code block');
-  guide.add_argument('--guide', { type: PATH, default: String(GUIDE), help: 'jbc-language checkout (default ../jbc-language)' });
+  guide.add_argument('--guide', {
+    type: PATH,
+    default: String(GUIDE),
+    help: 'jbc-language checkout (default ../jbc-language)',
+  });
   const probe = commands.add_parser('probe', 'run probes side by side');
   probe.add_argument('paths', { nargs: '+' });
   probe.add_argument('--record', { action: 'store_true', help: 'save TAFC stdout as NAME.tafc.stdout' });

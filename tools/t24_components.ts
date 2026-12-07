@@ -92,10 +92,7 @@ export const PROPERTY = new Re(
 // rank, ->MAT.LEG(2). In all 116 numbered R19 bindings the number is the
 // rank of the matrix in its insert, and every call passes that many indices.
 // r"\bjBC:[^\n]*->\s*[\w.$%]+\((?P<rank>[0-9]*)\)[ \t]*$", re.M
-export const MATRIX_PROPERTY = new Re(
-  `(?<!${W})jBC:[^\\n]*->${S}*[${WC}.$%]+\\((?<rank>[0-9]*)\\)[ \\t]*${EOL}`,
-  'u',
-);
+export const MATRIX_PROPERTY = new Re(`(?<!${W})jBC:[^\\n]*->${S}*[${WC}.$%]+\\((?<rank>[0-9]*)\\)[ \\t]*${EOL}`, 'u');
 // A constant may name a domain class field (FileDataObject.messageFormat)
 // and may leave out the EQU it binds (PaymentResponse.returnCode = 1).
 // MEMBER + rf"constant[ \t]+({NAME}(?:\.{NAME})*)[ \t]*(?:\([^()\r\n]+\)[ \t]*)?=[ \t]*(.*)$", re.M

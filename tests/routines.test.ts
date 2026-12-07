@@ -300,12 +300,7 @@ test.concurrent('test_deffun_call_as_statement_discards_return_and_updates_argum
   const main = R('deffun-call-as-statement-discards-return-and-updates-argument/main.b');
   const fn = R('deffun-call-as-statement-discards-return-and-updates-argument/function.b');
   const result = await compiler().run_native([main, fn]);
-  expectRun(
-    result,
-    0,
-    expected_bytes('deffun-call-as-statement-discards-return-and-updates-argument.stdout'),
-    EMPTY,
-  );
+  expectRun(result, 0, expected_bytes('deffun-call-as-statement-discards-return-and-updates-argument.stdout'), EMPTY);
 });
 
 test.concurrent('test_function_arguments_and_returns', async () => {
@@ -368,8 +363,24 @@ for (const n of [1, 2, 3, 4]) {
 }
 
 const BAD_ROUTINE_REFERENCES: [number, number][] = [
-  [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9],
-  [10, 10], [11, 11], [12, 12], [13, 13], [14, 9], [15, 14], [16, 5], [17, 15], [18, 16],
+  [1, 1],
+  [2, 2],
+  [3, 3],
+  [4, 4],
+  [5, 5],
+  [6, 6],
+  [7, 7],
+  [8, 8],
+  [9, 9],
+  [10, 10],
+  [11, 11],
+  [12, 12],
+  [13, 13],
+  [14, 9],
+  [15, 14],
+  [16, 5],
+  [17, 15],
+  [18, 16],
 ];
 
 for (const [n, m] of BAD_ROUTINE_REFERENCES) {
@@ -420,9 +431,9 @@ test.concurrent('test_executable_mode', async () => {
   delete env.CC_FLAGS;
   await check(cmd, { env });
   const expected = readFileSync(binary);
-  expect(
-    (await check([binary])).stdout.equals(readFileSync(path.join(ROOT, 'tests/snippets/coercion.stdout'))),
-  ).toBe(true);
+  expect((await check([binary])).stdout.equals(readFileSync(path.join(ROOT, 'tests/snippets/coercion.stdout')))).toBe(
+    true,
+  );
 
   // The Python ran a Python wrapper with sys.executable; this one runs a
   // JavaScript wrapper with bun.
@@ -500,10 +511,10 @@ test.concurrent('test_executable_mode_links_math_with_exit_callbacks', async () 
   writeFileSync(
     wrapper,
     [
-      "const args = process.argv.slice(2);",
+      'const args = process.argv.slice(2);',
       "if (!args.includes('-lm')) throw new Error('AssertionError: ' + JSON.stringify(args));",
       "const child = require('node:child_process').spawnSync('cc', args, { stdio: 'inherit' });",
-      "process.exit(child.status ?? 1);",
+      'process.exit(child.status ?? 1);',
       '',
     ].join('\n'),
   );

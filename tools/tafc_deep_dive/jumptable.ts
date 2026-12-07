@@ -42,7 +42,9 @@ function main(): void {
   }
   for (const [target, chars] of [...by].sort((a, b) => a[0] - b[0])) {
     const shown = chars.map((c) =>
-      32 < c && c < 127 ? String.fromCharCode(c) : `\\x${c < 0 ? '-' + (-c).toString(16).padStart(1, '0') : c.toString(16).padStart(2, '0')}`,
+      32 < c && c < 127
+        ? String.fromCharCode(c)
+        : `\\x${c < 0 ? '-' + (-c).toString(16).padStart(1, '0') : c.toString(16).padStart(2, '0')}`,
     );
     process.stdout.write(`${target.toString(16)}: ${shown.join(' ')}\n`);
   }

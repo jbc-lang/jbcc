@@ -54,7 +54,8 @@ export class Re {
 
   /** pattern.findall(s): whole matches, the one group, or tuples of the
    * groups, '' for a group that did not take part. */
-  findall(s: string): any[] { // any: a str or a tuple of str, as in Python
+  findall(s: string): any[] {
+    // any: a str or a tuple of str, as in Python
     const out: any[] = []; // any: as above
     for (const m of this.finditer(s)) {
       if (this.groups === 0) out.push(m[0]);
@@ -166,7 +167,8 @@ export function jsonDumps(value: unknown, indent: number | null = null): string 
 
 /** json.loads: objects keep their keys in order as Maps, so a dict with
  * integer-like keys keeps Python's order. */
-export function jsonLoads(text: string): any { // any: a JSON value
+export function jsonLoads(text: string): any {
+  // any: a JSON value
   return toMaps(JSON.parse(text));
 }
 
@@ -284,7 +286,10 @@ export class Counter extends Map<string, number> {
 
   /** counter.most_common(): by count, ties in first-seen order. */
   most_common(): [string, number][] {
-    return [...this].map((e, i) => [e, i] as const).sort((a, b) => b[0][1] - a[0][1] || a[1] - b[1]).map(([e]) => e);
+    return [...this]
+      .map((e, i) => [e, i] as const)
+      .sort((a, b) => b[0][1] - a[0][1] || a[1] - b[1])
+      .map(([e]) => e);
   }
 }
 

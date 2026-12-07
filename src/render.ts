@@ -23,11 +23,7 @@ export function routineParameters(kinds: readonly (boolean | null)[]): string[] 
   return kinds.map((matrix, i) => (matrix ? `jbc_matrix arg${i}` : `jbc_variable *arg${i}`));
 }
 
-export function routineSignature(
-  symbol: string,
-  kinds: readonly (boolean | null)[],
-  isFunction: boolean,
-): string {
+export function routineSignature(symbol: string, kinds: readonly (boolean | null)[], isFunction: boolean): string {
   const params = isFunction ? ['const char **result'] : [];
   params.push(...routineParameters(kinds));
   return `void ${symbol}(${params.length ? params.join(', ') : 'void'})`;
@@ -66,10 +62,7 @@ export function compatibleCallKinds(actual: CallKinds, expected: CallKinds): boo
 }
 
 /** signatures[symbol], raising KeyError as the Python dict does. */
-function signatureOf(
-  signatures: ReadonlyMap<string, readonly boolean[]>,
-  symbol: string,
-): readonly boolean[] {
+function signatureOf(signatures: ReadonlyMap<string, readonly boolean[]>, symbol: string): readonly boolean[] {
   const found = signatures.get(symbol);
   if (found === undefined) throw new Error(`no signature for '${symbol}'`);
   return found;
@@ -87,10 +80,7 @@ export function renderEmptyArguments(
         const kind = kinds[i];
         if (kind === null || kind === undefined) {
           const matrix = signatureOf(signatures, symbol)[i];
-          definitions.set(
-            emptyArgumentName(symbol, i),
-            matrix ? '((jbc_matrix){0})' : EMPTY_SCALAR_ARGUMENT,
-          );
+          definitions.set(emptyArgumentName(symbol, i), matrix ? '((jbc_matrix){0})' : EMPTY_SCALAR_ARGUMENT);
         }
       }
     }
@@ -99,9 +89,7 @@ export function renderEmptyArguments(
 }
 
 export function kindString(kinds: CallKinds): string {
-  return cString(
-    kinds.map((matrix) => (matrix === null || matrix === undefined ? 'E' : matrix ? 'M' : 'S')).join(''),
-  );
+  return cString(kinds.map((matrix) => (matrix === null || matrix === undefined ? 'E' : matrix ? 'M' : 'S')).join(''));
 }
 
 export function renderIndirectCalls(units: readonly Compiler[]): string {
@@ -130,9 +118,7 @@ export function renderIndirectCalls(units: readonly Compiler[]): string {
     const name = unit.routine.word;
     const kinds = [...unit.formals.values()] as boolean[];
     const args = kinds
-      .map((matrix, i) =>
-        matrix ? `(kinds[${i}] == 'E' ? (jbc_matrix){0} : args[${i}].matrix)` : `args[${i}].scalar`,
-      )
+      .map((matrix, i) => (matrix ? `(kinds[${i}] == 'E' ? (jbc_matrix){0} : args[${i}].matrix)` : `args[${i}].scalar`))
       .join(', ');
     lines.push(
       `    if (strcmp(name, ${cString(name, unit.encoding)}) == 0) {`,
@@ -191,17 +177,17 @@ export function renderUtfTargets(
     'const char *jbc_utf_table_file(const char *table)',
     '{',
     '    (void)table;',
-    ...[...(tables ?? new Map<string, string>())].sort(([a], [b]) => compareCodePoints(a, b)).map(
-      ([name, file]) => `    if (!strcmp(table, ${cString(name)})) return ${cString(file)};`,
-    ),
+    ...[...(tables ?? new Map<string, string>())]
+      .sort(([a], [b]) => compareCodePoints(a, b))
+      .map(([name, file]) => `    if (!strcmp(table, ${cString(name)})) return ${cString(file)};`),
     '    return NULL;',
     '}',
     'const char *jbc_utf_routine_name(const char *method)',
     '{',
     '    (void)method;',
-    ...[...(routines ?? new Map<string, string>())].sort(([a], [b]) => compareCodePoints(a, b)).map(
-      ([name, routine]) => `    if (!strcmp(method, ${cString(name)})) return ${cString(routine)};`,
-    ),
+    ...[...(routines ?? new Map<string, string>())]
+      .sort(([a], [b]) => compareCodePoints(a, b))
+      .map(([name, routine]) => `    if (!strcmp(method, ${cString(name)})) return ${cString(routine)};`),
     '    return NULL;',
     '}',
     'int jbc_utf_call_target(const char *name, int count, const jbc_utf_argument *params,',

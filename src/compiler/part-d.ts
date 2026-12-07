@@ -128,10 +128,11 @@ Compiler.prototype.readvStatement = function (this: Compiler): void {
   const setting = this.fileSetting();
   const status = `readv_status_${this.temporaries}`;
   this.temporaries += 1;
-  const update = new Map<string, number>([
-    ['READVU', 1],
-    ['READVL', 2],
-  ]).get(opening.word) ?? 0;
+  const update =
+    new Map<string, number>([
+      ['READVU', 1],
+      ['READVL', 2],
+    ]).get(opening.word) ?? 0;
   this.emit(
     `int ${status} = jbc_read_field(${handle}, ${key}, ${field}, &${out}, ` +
       `${setting}, ${update}, ${this.location(opening)});`,
@@ -220,8 +221,7 @@ Compiler.prototype.fieldFileKey = function (this: Compiler): [Expr, Expr, Expr] 
   this.handleName();
   if (this.word === ',') {
     this.advance();
-    this.fileHandleName =
-      start.equals(previous) && start.kind === 'name' ? cString(start.word) : cString('(UNKNOWN)');
+    this.fileHandleName = start.equals(previous) && start.kind === 'name' ? cString(start.word) : cString('(UNKNOWN)');
     [handle, key, field] = [key, field, this.expression()];
   }
   return [handle, key, field];
@@ -246,8 +246,7 @@ Compiler.prototype.readRecordStatement = function (this: Compiler): void {
     // The transform uses the file's DICT @READXML style sheet.
     const reason = cString(`${opening.word} requires an XML backend`);
     this.emit(
-      `int ${status} = jbc_readxml(${handle}, ${key}, &${out}, ${setting}, ` +
-        `${reason}, ${this.location(opening)});`,
+      `int ${status} = jbc_readxml(${handle}, ${key}, &${out}, ${setting}, ` + `${reason}, ${this.location(opening)});`,
     );
     if (target !== null) {
       this.assigned.add(target);
@@ -321,11 +320,7 @@ Compiler.prototype.recordReadArms = function (
     if (String(setting) === 'NULL') {
       this.emit(`if (${status}) ${this.fileFailed(opening)}`);
     }
-  } else if (
-    ['WEOFSEQ', 'FLUSH', 'NOBUF'].includes(opening.word) &&
-    this.word !== 'THEN' &&
-    this.word !== 'ELSE'
-  ) {
+  } else if (['WEOFSEQ', 'FLUSH', 'NOBUF'].includes(opening.word) && this.word !== 'THEN' && this.word !== 'ELSE') {
     if (String(setting) === 'NULL') {
       this.emit(`if (${status}) ${this.fileFailed(opening)}`);
     }
@@ -472,9 +467,7 @@ Compiler.prototype.selectStatement = function (this: Compiler): void {
     // TAFC PB201214 takes ON ERROR after SELECT too.
     this.fileErrorArm(opening, call, setting);
   } else if (String(setting) === 'NULL') {
-    this.emit(
-      `if (!${call}) jbc_numeric_error(${this.location(opening)}, "SELECT requires an open default file");`,
-    );
+    this.emit(`if (!${call}) jbc_numeric_error(${this.location(opening)}, "SELECT requires an open default file");`);
   } else {
     this.emit(`${call};`);
   }
@@ -609,8 +602,7 @@ Compiler.prototype.writeStatement = function (this: Compiler): void {
     const setting = this.fileSetting();
     const keepLock = op === 'WRITEVU' ? 1 : 0;
     const call =
-      `jbc_write_field(${handle}, ${key}, ${field}, ${value}, ${setting}, ` +
-      `${keepLock}, ${this.location(opening)})`;
+      `jbc_write_field(${handle}, ${key}, ${field}, ${value}, ${setting}, ` + `${keepLock}, ${this.location(opening)})`;
     this.fileErrorArm(opening, call, setting);
     return;
   }
@@ -962,9 +954,7 @@ Compiler.prototype.forStatement = function (this: Compiler): void {
   }
   const value = this.checkedRead(symbol, counter);
   const increment = this.arithmetic(opening, value, step, '+');
-  this.emit(
-    `${candidate} = ${increment}; ` + `if (!jbc_emulation_prime) jbc_assign_value(&${symbol}, ${candidate});`,
-  );
+  this.emit(`${candidate} = ${increment}; ` + `if (!jbc_emulation_prime) jbc_assign_value(&${symbol}, ${candidate});`);
   this.forStack.pop();
   this.endLoop();
   // A plain assignment in the loop can supply a read on a later iteration.
@@ -1207,20 +1197,12 @@ Compiler.prototype.checkComponentAccess = function (
 /** UTF.method(...): a call into the T24 unit-test framework that
  * .tut files drive (TUT.md). */
 Compiler.prototype.isUtfCall = function (this: Compiler, word: string): boolean {
-  return (
-    word.startsWith('UTF.') &&
-    word.length > 4 &&
-    this.following!.word === '(' &&
-    !this.usesMatrix(word, '(')
-  );
+  return word.startsWith('UTF.') && word.length > 4 && this.following!.word === '(' && !this.usesMatrix(word, '(');
 };
 
 /** Each argument is passed by reference when it is a variable, as
  * UTF.addParam(X) needs: the test reads X back after UTF.runTest(). */
-Compiler.prototype.utfCall = function (
-  this: Compiler,
-  { statement = false }: { statement?: boolean } = {},
-): string {
+Compiler.prototype.utfCall = function (this: Compiler, { statement = false }: { statement?: boolean } = {}): string {
   const target = this.identifier();
   this.usesUtf = true;
   const args = this.utfArguments();

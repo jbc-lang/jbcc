@@ -405,7 +405,9 @@ export class Compiler {
     const matrix = this.matrices.get(name);
     return (
       matrix !== undefined &&
-      (nextWord === '(' || !this.pendingMatrices.has(name) || (matrix.commonBlock !== null && matrix.commonBlock !== undefined))
+      (nextWord === '(' ||
+        !this.pendingMatrices.has(name) ||
+        (matrix.commonBlock !== null && matrix.commonBlock !== undefined))
     );
   }
 
@@ -468,11 +470,7 @@ export class Compiler {
   }
 
   readVariable(token: Token, { possibleFunction = false }: { possibleFunction?: boolean } = {}): Expr {
-    if (
-      !this.assigned.has(token.word) &&
-      !this.maybeAssigned.has(token.word) &&
-      !this.hasUnstructuredJumps
-    ) {
+    if (!this.assigned.has(token.word) && !this.maybeAssigned.has(token.word) && !this.hasUnstructuredJumps) {
       this.unassignedRead(token, `unknown variable or unsupported function '${token.word}'`, {
         possibleFunction: possibleFunction,
       });
@@ -925,25 +923,27 @@ export class Compiler {
         args.push(cString(`${word} requires numeric operands`));
         word = 'MOD';
       }
-      if ((
-        [
-          'SIN',
-          'COS',
-          'TAN',
-          'ASIN',
-          'ACOS',
-          'ATAN',
-          'PWR',
-          'SQRT',
-          'EXP',
-          'LN',
-          'FSUB',
-          'FADD',
-          'FMUL',
-          'FDIV',
-          'FCMP',
-        ] as string[]
-      ).includes(word)) {
+      if (
+        (
+          [
+            'SIN',
+            'COS',
+            'TAN',
+            'ASIN',
+            'ACOS',
+            'ATAN',
+            'PWR',
+            'SQRT',
+            'EXP',
+            'LN',
+            'FSUB',
+            'FADD',
+            'FMUL',
+            'FDIV',
+            'FCMP',
+          ] as string[]
+        ).includes(word)
+      ) {
         this.usesMath = true;
       }
       if (word === 'REGEXP') {
@@ -981,16 +981,11 @@ export class Compiler {
         word = 'KEYIN';
         args.push(this.location(target));
       }
-      if ((
-        [
-          'TIMESTAMP',
-          'MAKETIMESTAMP',
-          'LOCALDATE',
-          'LOCALTIME',
-          'TIMEDIFF',
-          'CHANGETIMESTAMP',
-        ] as string[]
-      ).includes(word)) {
+      if (
+        (['TIMESTAMP', 'MAKETIMESTAMP', 'LOCALDATE', 'LOCALTIME', 'TIMEDIFF', 'CHANGETIMESTAMP'] as string[]).includes(
+          word,
+        )
+      ) {
         this.usesTimestamp = true;
       }
       if (word === 'SYSTEM') {
@@ -998,101 +993,103 @@ export class Compiler {
         this.usesSession = true;
         this.needsArguments = true;
       }
-      if ((
-        [
-          'JBASECOREDUMP',
-          'VALIDATE_PRODUCT_LICENSE',
-          'DATELOCALETOGREGORIAN',
-          'DATEGREGORIANTOLOCALE',
-          'CHECKSUM',
-          'LN',
-          'EXP',
-          'SQRT',
-          'PWR',
-          'RND',
-          'BITOR',
-          'BITAND',
-          'BITNOT',
-          'BITXOR',
-          'DTX',
-          'LATIN1',
-          'DROUND',
-          'MATCHFIELD',
-          'COMPARE',
-          'FILEINFO',
-          'CHANGE',
-          'DELETE',
-          'EXTRACT',
-          'TIMEDATE',
-          'TIMESTAMP',
-          'MAKETIMESTAMP',
-          'LOCALDATE',
-          'LOCALTIME',
-          'TIMEDIFF',
-          'UNIQUEKEY',
-          'TIME',
-          'DATE',
-          'ITYPE',
-          'ICONV',
-          'ICONVS',
-          'OCONV',
-          'OCONVS',
-          'TRIM',
-          'ABS',
-          'ABSS',
-          'FSUB',
-          'NEG',
-          'NEGS',
-          'ADDS',
-          'SUBS',
-          'MULS',
-          'SMUL',
-          'SDIV',
-          'DIVS',
-          'DIV',
-          'MOD',
-          'SUM',
-          'SUMMATION',
-          'LEFT',
-          'RIGHT',
-          'FOLD',
-          'SUBSTRINGS',
-          'CHAR',
-          'FIELD',
-          'FIELDS',
-          'FMT',
-          'FMTS',
-          'INDEX',
-          'SPACE',
-          'SPACES',
-          'STR',
-          'INT',
-          'SIN',
-          'COS',
-          'SYSTEM',
-          'TAN',
-          'ASIN',
-          'ACOS',
-          'ATAN',
-          'FADD',
-          'FMUL',
-          'FDIV',
-          'FCMP',
-          'SADD',
-          'SSUB',
-          'SCMP',
-          'BITSET',
-          'BITRESET',
-          'BITCHANGE',
-          'BITCHECK',
-          'MODS',
-          'CHARS',
-          'STRS',
-          'CHANGETIMESTAMP',
-          'TRANS',
-          'XLATE',
-        ] as string[]
-      ).includes(word)) {
+      if (
+        (
+          [
+            'JBASECOREDUMP',
+            'VALIDATE_PRODUCT_LICENSE',
+            'DATELOCALETOGREGORIAN',
+            'DATEGREGORIANTOLOCALE',
+            'CHECKSUM',
+            'LN',
+            'EXP',
+            'SQRT',
+            'PWR',
+            'RND',
+            'BITOR',
+            'BITAND',
+            'BITNOT',
+            'BITXOR',
+            'DTX',
+            'LATIN1',
+            'DROUND',
+            'MATCHFIELD',
+            'COMPARE',
+            'FILEINFO',
+            'CHANGE',
+            'DELETE',
+            'EXTRACT',
+            'TIMEDATE',
+            'TIMESTAMP',
+            'MAKETIMESTAMP',
+            'LOCALDATE',
+            'LOCALTIME',
+            'TIMEDIFF',
+            'UNIQUEKEY',
+            'TIME',
+            'DATE',
+            'ITYPE',
+            'ICONV',
+            'ICONVS',
+            'OCONV',
+            'OCONVS',
+            'TRIM',
+            'ABS',
+            'ABSS',
+            'FSUB',
+            'NEG',
+            'NEGS',
+            'ADDS',
+            'SUBS',
+            'MULS',
+            'SMUL',
+            'SDIV',
+            'DIVS',
+            'DIV',
+            'MOD',
+            'SUM',
+            'SUMMATION',
+            'LEFT',
+            'RIGHT',
+            'FOLD',
+            'SUBSTRINGS',
+            'CHAR',
+            'FIELD',
+            'FIELDS',
+            'FMT',
+            'FMTS',
+            'INDEX',
+            'SPACE',
+            'SPACES',
+            'STR',
+            'INT',
+            'SIN',
+            'COS',
+            'SYSTEM',
+            'TAN',
+            'ASIN',
+            'ACOS',
+            'ATAN',
+            'FADD',
+            'FMUL',
+            'FDIV',
+            'FCMP',
+            'SADD',
+            'SSUB',
+            'SCMP',
+            'BITSET',
+            'BITRESET',
+            'BITCHANGE',
+            'BITCHECK',
+            'MODS',
+            'CHARS',
+            'STRS',
+            'CHANGETIMESTAMP',
+            'TRANS',
+            'XLATE',
+          ] as string[]
+        ).includes(word)
+      ) {
         args.push(this.location(target));
       }
       if (word === 'ENCRYPT' || word === 'DECRYPT') {

@@ -67,7 +67,12 @@ describe('code point order', () => {
     expect(compareCodePoints('\u{10000}', '\uffff')).toBe(1);
     expect(compareCodePoints('\ufb01', '\u{1d400}')).toBe(-1);
     expect('\u{10000}' < '\uffff').toBe(true);
-    expect(['\u{1f600}', '\ue000', 'z', '\uffff'].sort(compareCodePoints)).toEqual(['z', '\ue000', '\uffff', '\u{1f600}']);
+    expect(['\u{1f600}', '\ue000', 'z', '\uffff'].sort(compareCodePoints)).toEqual([
+      'z',
+      '\ue000',
+      '\uffff',
+      '\u{1f600}',
+    ]);
   });
 
   test('orders lone surrogates by their value', () => {

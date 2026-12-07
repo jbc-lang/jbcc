@@ -43,7 +43,8 @@ function main(): void {
         const end = data.indexOf(0, at);
         if (end < 0) throw new Error('ValueError: subsection not found');
         const text = data.subarray(at, end);
-        if (0 < text.length && text.length < 40 && text.every((c) => 32 <= c && c < 127)) return text.toString('latin1');
+        if (0 < text.length && text.length < 40 && text.every((c) => 32 <= c && c < 127))
+          return text.toString('latin1');
       }
     }
     return null;

@@ -102,7 +102,21 @@ export function pyText(bytes: Buffer): string {
   return bytes.toString('utf8').replace(/\r\n?/g, '\n');
 }
 
-const SIGNALS: Record<string, number> = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGBUS: 10, SIGFPE: 8, SIGKILL: 9, SIGSEGV: 11, SIGPIPE: 13, SIGALRM: 14, SIGTERM: 15 };
+const SIGNALS: Record<string, number> = {
+  SIGHUP: 1,
+  SIGINT: 2,
+  SIGQUIT: 3,
+  SIGILL: 4,
+  SIGTRAP: 5,
+  SIGABRT: 6,
+  SIGBUS: 10,
+  SIGFPE: 8,
+  SIGKILL: 9,
+  SIGSEGV: 11,
+  SIGPIPE: 13,
+  SIGALRM: 14,
+  SIGTERM: 15,
+};
 
 function signalNumber(name: string): number {
   return SIGNALS[name] ?? 0;
@@ -112,9 +126,7 @@ function signalNumber(name: string): number {
 export async function check(command: readonly string[], options: RunOptions = {}): Promise<Run> {
   const result = await run(command, options);
   if (result.returncode !== 0) {
-    throw new Error(
-      `CalledProcessError: ${command.join(' ')} exited with ${result.returncode}\n${result.stderrText}`,
-    );
+    throw new Error(`CalledProcessError: ${command.join(' ')} exited with ${result.returncode}\n${result.stderrText}`);
   }
   return result;
 }
@@ -188,7 +200,13 @@ export function header_options(sources: readonly string[]): string[] {
       continue;
     }
     const match = /^[ \t\n\r\f\v]*[*!][ \t\n\r\f\v]*jbcc-options:([^\n]*)$/m.exec(head.toString('latin1'));
-    if (match) options.push(...match[1]!.trim().split(/[ \t\n\r\f\v]+/).filter(Boolean));
+    if (match)
+      options.push(
+        ...match[1]!
+          .trim()
+          .split(/[ \t\n\r\f\v]+/)
+          .filter(Boolean),
+      );
   }
   return options;
 }
@@ -242,7 +260,7 @@ export function compiler(): NativeCompiler {
  * fatal error it replaced: jbcc warns, uses '' and continues, as TAFC
  * PB201214 does (TAFC-CROSSCHECK.md section 3). */
 export function unassigned_warning(expected: string): string {
-  return expected.replace(/: unassigned variable ('[^']*')$/gm, ": warning: unassigned variable $1 -- NULL USED");
+  return expected.replace(/: unassigned variable ('[^']*')$/gm, ': warning: unassigned variable $1 -- NULL USED');
 }
 
 /** The program warned about an unassigned read and went on. */

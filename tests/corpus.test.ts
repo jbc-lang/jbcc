@@ -199,7 +199,13 @@ for (const [fixture_name, name, id] of [
 for (const [case_number, call, marker, message_fixture, id] of [
   [1, "XMLTODYN('<array/>')", ')', 'xml-transform-argument-diagnostics.stderr', 'xmltodyn-array'],
   [2, "XMLTOXML('<doc/>', '', 0)", '0', 'xml-transform-argument-diagnostics_2.stderr', 'xmltoxml-doc-0'],
-  [3, "XMLTODYN('<array/>', '', Code<1>)", '<1>', 'xml-transform-argument-diagnostics_3.stderr', 'xmltodyn-array-code-1'],
+  [
+    3,
+    "XMLTODYN('<array/>', '', Code<1>)",
+    '<1>',
+    'xml-transform-argument-diagnostics_3.stderr',
+    'xmltodyn-array-code-1',
+  ],
   [
     4,
     "XMLTOXML('<doc/>', '', Code, Extra)",
@@ -239,9 +245,7 @@ for (const [fixture_name, id] of [
       latin1(expected_bytes('indices-requires-backend-only-when-a-query-is-reached.stdout')),
     );
     expect(latin1(result.stderr)).toBe(
-      latin1(
-        Buffer.from(expected_text('indices-requires-backend-only-when-a-query-is-reached.stderr', { source })),
-      ),
+      latin1(Buffer.from(expected_text('indices-requires-backend-only-when-a-query-is-reached.stderr', { source }))),
     );
   });
 }
@@ -300,9 +304,7 @@ for (const [case_number, keyword, id] of [
       latin1(expected_bytes('transactions-report-missing-backend-at-the-call.stdout')),
     );
     expect(latin1(result.stderr)).toBe(
-      latin1(
-        Buffer.from(expected_text('transactions-report-missing-backend-at-the-call.stderr', { source, keyword })),
-      ),
+      latin1(Buffer.from(expected_text('transactions-report-missing-backend-at-the-call.stderr', { source, keyword }))),
     );
   });
 }
@@ -435,7 +437,9 @@ test.concurrent('test_corpus_t24_fixes_apply_in_memory_to_known_files', async ()
 
 /** {path: path.read_bytes() for path in directory.iterdir()} */
 function contents(directory: string): Record<string, string> {
-  return Object.fromEntries(readdirSync(directory).map((name) => [name, latin1(readFileSync(path.join(directory, name)))]));
+  return Object.fromEntries(
+    readdirSync(directory).map((name) => [name, latin1(readFileSync(path.join(directory, name)))]),
+  );
 }
 
 test.concurrent('test_r07_corpus_can_apply_source_fixes_and_report_include_stub', async () => {
@@ -604,7 +608,11 @@ test.concurrent('test_corpus_api_coverage_counts_parsed_calls_by_form', async ()
   const fixture = path.join(ROOT, 'tests/corpus/api-coverage');
   const command = [...CHECK_CORPUS, path.join(fixture, 'corpus'), '--api-catalogue', path.join(fixture, 'spec')];
   const report = await report_of(command);
-  const entries = new Map<string, any>( // any: the report's JSON
+  const entries = new Map<
+    string,
+    any
+  > // any: the report's JSON
+  (
     report.api_coverage.apis.map((api: any) => [`${api.kind}\0${api.name}`, api]), // any: as above
   );
   const entry = (kind: string, name: string) => entries.get(`${kind}\0${name}`);
@@ -683,7 +691,8 @@ test.concurrent('test_corpus_index_resolves_and_reports_component_includes', asy
     { kind: 'using', name: 'BB.Billing', file: main, line: 2, column: 8 },
   ]);
   const traces = files[main].include_lookups;
-  expect(traces.map((e: any) => [e.file, e.rule, e.resolved])).toEqual([ // any: the report's JSON
+  expect(traces.map((e: any) => [e.file, e.rule, e.resolved])).toEqual([
+    // any: the report's JSON
     [main, 'source directory', 'AA/Account/Private/I_Local'],
     [main, 'component', 'AA/Account/Public/I_Choice'],
     ['AA/Account/Public/I_Choice', 'release index', 'BB/Billing/Public/I_Global'],
@@ -721,7 +730,8 @@ test.concurrent('test_corpus_generates_domain_inserts_from_catalogued_classes', 
   const files = report.files;
   const uses = 'Shop/Shop_Orders/Source/Private/Uses.b';
   const domain = 'Shop/Shop_Orders/Definition/OrderDomain.domain';
-  expect(files[uses].include_lookups.map((e: any) => [e.target, e.status, e.domain ?? null])).toEqual([ // any: as above
+  expect(files[uses].include_lookups.map((e: any) => [e.target, e.status, e.domain ?? null])).toEqual([
+    // any: as above
     ['I_OrderService_Line', 'generated', domain],
     ['I_OrderService_Header', 'resolved', null],
   ]);
@@ -920,9 +930,10 @@ test.concurrent('test_utf_runs_a_subroutine_target', async () => {
   const c = compiler();
   const result = await c.run_native([path.join(TESTCASES, 'split.tut'), path.join(TESTCASES, 'SAMPLE.SPLIT.b')]);
   expect(result.returncode).toBe(3);
-  expect(latin1(result.stderr).endsWith('split.tut:23:5: UTF.assertEquals("1", "2"): deliberately wrong\n'), latin1(result.stderr)).toBe(
-    true,
-  );
+  expect(
+    latin1(result.stderr).endsWith('split.tut:23:5: UTF.assertEquals("1", "2"): deliberately wrong\n'),
+    latin1(result.stderr),
+  ).toBe(true);
   expect(latin1(result.stderr).startsWith('UTF: failed 1, first at ')).toBe(true);
 });
 
@@ -1164,7 +1175,8 @@ test.concurrent('test_run_tuts_synthesizes_property_accessors', async () => {
     getDynArrayFromRows: ['getDynArrayFrom', 'I_SAMPLE', 'ROWS', 1],
   });
   expect(run_tuts.accessor_source('x.settoday', bindings.setToday!)).toBe(
-    'SUBROUTINE x.settoday(VALUE)\n$INSERT I_COMMON\n$INSERT I_EQUATE\n$INSERT I_SAMPLE\n' + 'TODAY = VALUE\nRETURN\nEND\n',
+    'SUBROUTINE x.settoday(VALUE)\n$INSERT I_COMMON\n$INSERT I_EQUATE\n$INSERT I_SAMPLE\n' +
+      'TODAY = VALUE\nRETURN\nEND\n',
   );
   expect(run_tuts.accessor_source('x.getrows', bindings.getRows!)).toBe(
     'FUNCTION x.getrows(I1)\n$INSERT I_COMMON\n$INSERT I_EQUATE\n$INSERT I_SAMPLE\n' + 'RETURN ROWS(I1)\nEND\n',
@@ -1258,7 +1270,10 @@ test.concurrent('test_run_tuts_wraps_component_methods_around_their_routines', a
     path.join(work, 'Shop.Orders.total.b'),
     run_tuts.method_wrapper('Shop.Orders.total', 'ORDER.TOTAL', [false, false], true),
   );
-  writeFileSync(path.join(work, 'ORDER.PLACE.b'), 'SUBROUTINE ORDER.PLACE(ID, MAT LINES)\nLINES(1) = ID\nRETURN\nEND\n');
+  writeFileSync(
+    path.join(work, 'ORDER.PLACE.b'),
+    'SUBROUTINE ORDER.PLACE(ID, MAT LINES)\nLINES(1) = ID\nRETURN\nEND\n',
+  );
   writeFileSync(path.join(work, 'ORDER.TOTAL.b'), 'FUNCTION ORDER.TOTAL(N, M)\nRETURN N * M\nEND\n');
   writeFileSync(
     path.join(work, 'main.b'),

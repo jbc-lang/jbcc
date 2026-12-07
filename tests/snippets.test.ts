@@ -8,7 +8,9 @@ import { ROOT, compiler } from './support.ts';
 
 const SNIPPETS = path.join(ROOT, 'tests/snippets');
 
-for (const name of readdirSync(SNIPPETS).filter((f) => f.endsWith('.b')).sort()) {
+for (const name of readdirSync(SNIPPETS)
+  .filter((f) => f.endsWith('.b'))
+  .sort()) {
   test.concurrent(`snippet ${name}`, async () => {
     const source = path.join(SNIPPETS, name);
     const result = await compiler().run_native(source);

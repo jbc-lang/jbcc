@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import cases from './py-cases.json';
 import * as py from '../../tools/py_compat.ts';
 
-const call = (name: string, args: any[]): unknown => { // any: JSON cases
+const call = (name: string, args: any[]): unknown => {
+  // any: JSON cases
   switch (name) {
     case 'fraction':
       return py.Rational.parse(args[0][0] === '.' ? '0' + args[0] : args[0]).toString();
@@ -18,7 +19,8 @@ const call = (name: string, args: any[]): unknown => { // any: JSON cases
   }
 };
 
-for (const [name, args, expected] of cases as [string, any[], unknown][]) { // any: JSON
+for (const [name, args, expected] of cases as [string, any[], unknown][]) {
+  // any: JSON
   test(`${name}(${JSON.stringify(args)})`, () => {
     expect(call(name, args)).toEqual(expected);
   });

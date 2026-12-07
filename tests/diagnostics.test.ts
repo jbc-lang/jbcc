@@ -17,7 +17,12 @@ function utf8(text: string): Buffer {
 }
 
 /** (returncode, stdout, stderr) == (code, stdout, stderr). */
-function expectRun(result: { returncode: number; stdout: Buffer; stderr: Buffer }, code: number, stdout: Buffer, stderr: Buffer): void {
+function expectRun(
+  result: { returncode: number; stdout: Buffer; stderr: Buffer },
+  code: number,
+  stdout: Buffer,
+  stderr: Buffer,
+): void {
   expect([result.returncode, result.stdout.toString('latin1'), result.stderr.toString('latin1')]).toEqual([
     code,
     stdout.toString('latin1'),
@@ -414,9 +419,7 @@ for (const fixtureName of ['encoding_1.b', 'encoding_2.b', 'encoding_3.b', 'enco
       expect(result.returncode).toBe(1);
       expect(result.stdout.toString('latin1')).toBe('');
       expect(result.stderr.toString('latin1')).toBe(
-        utf8(expected_text('latin1-rejects-malformed-and-unrepresentable-utf8.stderr', { source })).toString(
-          'latin1',
-        ),
+        utf8(expected_text('latin1-rejects-malformed-and-unrepresentable-utf8.stderr', { source })).toString('latin1'),
       );
     },
   );

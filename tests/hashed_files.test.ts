@@ -172,9 +172,9 @@ function latin1(data: Buffer): string {
 }
 
 function sortPairs(pairs: [Buffer, Buffer][]): [string, string][] {
-  return pairs.map(([k, b]) => [k.toString('hex'), b.toString('hex')] as [string, string]).sort((a, b) =>
-    a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0,
-  );
+  return pairs
+    .map(([k, b]) => [k.toString('hex'), b.toString('hex')] as [string, string])
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
 }
 
 // --------------------------------------------------------------- scenarios
@@ -655,7 +655,10 @@ for (const params of ['small', 'large']) {
       const expected = new Map<string, string>();
       for (const name of names) {
         for (let i = 1; i <= count; i++) {
-          expected.set(Buffer.from(`${name}-${i}`).toString('hex'), Buffer.from(name.repeat(20 + ((i * 37) % 3000))).toString('hex'));
+          expected.set(
+            Buffer.from(`${name}-${i}`).toString('hex'),
+            Buffer.from(name.repeat(20 + ((i * 37) % 3000))).toString('hex'),
+          );
         }
         for (let i = 5; i <= count; i += 5) {
           // del raises KeyError when the key is missing.
