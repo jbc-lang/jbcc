@@ -2,7 +2,7 @@
 
 import { Compiler } from './core.ts';
 import { Token, printStderr } from '../core.ts';
-import { at, isdigit, lstrip, pyEquals, pyInt, sorted } from '../py.ts';
+import { at, isdigit, pyEquals, pyInt, sorted } from '../py.ts';
 import {
   ASSIGNMENTS,
   ASSIGNMENT_PREFIXES,
@@ -1177,9 +1177,9 @@ Compiler.prototype.render = function (
   for (let i = 0; i < this.body.length; i++) {
     let line = this.body[i]!;
     if (this.gosubSites.has(i) && this.returnTargets.size > 0) {
-      const indent = '    ' + line.slice(0, line.length - lstrip(line).length);
+      const indent = '    ' + line.slice(0, line.length - line.trimStart().length);
       lines.push(indent + '{');
-      lines.push(indent + '    int resume = ' + lstrip(line));
+      lines.push(indent + '    int resume = ' + line.trimStart());
       lines.push(indent + '    if (resume) {');
       lines.push(indent + '        jbc_collect(entry_mark, live);');
       lines.push(indent + '        switch (resume) {');
@@ -1195,8 +1195,8 @@ Compiler.prototype.render = function (
         const [gotoTarget, gotoFors] = this.gotoSites.get(i)!;
         const resets = this.resetSkippedSteps(gotoTarget, gotoFors);
         if (resets) {
-          const indent = ' '.repeat(line.length - lstrip(line).length);
-          line = indent + resets + lstrip(line);
+          const indent = ' '.repeat(line.length - line.trimStart().length);
+          line = indent + resets + line.trimStart();
         }
       }
       lines.push('    ' + line);

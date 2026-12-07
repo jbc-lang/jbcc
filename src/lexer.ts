@@ -4,7 +4,7 @@
 
 import { Diagnostic, Token } from './core.ts';
 import { PyPath } from './path.ts';
-import { isdigit, lstrip, strip } from './py.ts';
+import { isdigit, strip } from './py.ts';
 import {
   ASSIGNMENT_PREFIXES,
   BARE_ROUTINE_NAME,
@@ -429,7 +429,7 @@ export function branchContinuations(lines: Iterable<string>): Set<number> {
   let n = 0;
   for (const line of lines) {
     n += 1;
-    const content = lstrip(line, ' \t');
+    const content = line.replace(/^[ \t]+/, '');
     if (!content || content.startsWith('*') || content.startsWith('!')) {
       continue;
     }

@@ -1,24 +1,9 @@
 // Compiler methods record_read_destination … component_call
 // (src/jbcc/compiler.py lines 4050–5195).
 
-import { Compiler } from './core.ts';
+import { Compiler, isStop } from './core.ts';
 import { type Expr, type Token, printStderr } from '../core.ts';
-import {
-  PyError,
-  at,
-  casefold,
-  contains,
-  count,
-  isascii,
-  isdigit,
-  lstrip,
-  pyEquals,
-  pyInt,
-  repr,
-  rsplit,
-  tupleKey,
-  upper,
-} from '../py.ts';
+import { PyError, at, casefold, count, isascii, isdigit, pyEquals, pyInt, repr, tupleKey, upper } from '../py.ts';
 import {
   CONCATENATION,
   OUTPUT_END,
@@ -322,8 +307,8 @@ Compiler.prototype.recordReadArms = function (
       // count the lines of the body.
       const declaration = `int ${status} = `;
       for (let at = this.body.length - 1; at > -1; at--) {
-        if (lstrip(this.body[at]!).startsWith(declaration)) {
-          this.body[at] = `jbc_lock_waits = 1; ${lstrip(this.body[at]!)} ` + 'jbc_lock_waits = 0;';
+        if (this.body[at]!.trimStart().startsWith(declaration)) {
+          this.body[at] = `jbc_lock_waits = 1; ${this.body[at]!.trimStart()} ` + 'jbc_lock_waits = 0;';
           break;
         }
       }
@@ -376,7 +361,7 @@ Compiler.prototype.listOperand = function (
   const quoted = quotedNumber && this.current.kind === 'string';
   if (this.current.kind === 'number' || quoted) {
     const text = quoted ? this.word.slice(1, -1) : this.word;
-    const stripped = lstrip(text, '0');
+    const stripped = text.replace(/^0+/, '');
     const number = stripped ? stripped : '0';
     if (!text || !isascii(number) || !isdigit(number)) {
       this.error(`select list number must be between 0 and ${maximum}`);
@@ -860,7 +845,7 @@ Compiler.prototype.terminationStatement = function (
 ): void {
   const aborting = this.word === 'ABORT' ? 1 : 0;
   this.advance();
-  if (!this.word || OUTPUT_END.has(this.word) || contains(stops, this.word)) {
+  if (!this.word || OUTPUT_END.has(this.word) || isStop(stops, this.word)) {
     this.emit(`jbc_stop(${aborting}, NULL, 0);`);
     return;
   }
@@ -1157,25 +1142,28 @@ Compiler.prototype.componentCallMember = function (this: Compiler, word: string)
     return null;
   }
   let member: ComponentMember | null = this.componentMembers.get(casefold(word)) ?? null;
-  if (member === null && count(word, '.') >= 3) {
+  const parts = word.split('.');
+  if (member === null && parts.length >= 4) {
     // A standard operation on a table the export does not declare,
     // with a known component: see read_component_members. Generated
     // names are mixed case (PptSodeodjoblist.Read); an upper-case
     // routine name such as EB.CONVERSION.LOG.WRITE never matches.
-    const [component, table, operation] = rsplit(word, '.', 2) as [string, string, string];
+    const [table, operation] = parts.slice(-2) as [string, string];
+    const component = parts.slice(0, -2).join('.');
     if (table !== upper(table) && operation !== upper(operation)) {
       member = this.componentMembers.get(`${casefold(component)}.*.${casefold(operation)}`) ?? null;
     }
     if (member !== null) {
-      this.undeclaredTables.add(rsplit(word, '.', 1)[0]!);
+      this.undeclaredTables.add(parts.slice(0, -1).join('.'));
     }
   }
-  if (member === null && count(word, '.') >= 2) {
+  if (member === null && parts.length >= 3) {
     // A get/set/clear accessor of a property the export does not
     // declare, on a catalogued component (one with table entries),
     // as in R19 LC.Foundation.getFDrawings(): accept its arguments
     // as given and report it.
-    const [component, accessor] = rsplit(word, '.', 1) as [string, string];
+    const accessor = parts.at(-1)!;
+    const component = parts.slice(0, -1).join('.');
     // re.match(r'(get|set|clear)(?=[A-Z])', accessor)
     const prefix = /^(get|set|clear)(?=[A-Z])/.exec(accessor);
     const owner = casefold(component);
@@ -1285,7 +1273,9 @@ Compiler.prototype.componentCall = function (
   // A TypeError in Python if the member is None.
   const [access, kind, signature0, owner] = this.componentCallMember(target.word)!;
   let signature = signature0;
-  const table = rsplit(target.word, '.', 1)[0]!;
+  // The member's table: the word up to its last point.
+  const point = target.word.lastIndexOf('.');
+  const table = point < 0 ? target.word : target.word.slice(0, point);
   if (this.undeclaredTables.has(table) && !this.warnedTables.has(table)) {
     this.warnedTables.add(table);
     this.warnings.push(

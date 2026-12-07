@@ -6,7 +6,7 @@
 import { Diagnostic, NumericConstant, Token } from '../core.ts';
 import type { Expr } from '../core.ts';
 import type { PyPath } from '../path.ts';
-import { PyError, at, casefold, contains, lstrip, partition, rstrip, tupleKey } from '../py.ts';
+import { PyError, at, casefold, tupleKey } from '../py.ts';
 import { Rational } from '../py.ts';
 import {
   BUILTINS,
@@ -34,6 +34,13 @@ export type ApiCall = (token: Token, arity: number, kind: string, form: string |
 // any: the third element is a constant's literal or a member's signature,
 // whose shape the component export tooling decides.
 export type ComponentMember = readonly [string, string, any, string];
+
+/** Words that end a construct, only tested for membership. */
+export type Stops = ReadonlySet<string> | readonly string[];
+
+export function isStop(stops: Stops, word: string): boolean {
+  return 'has' in stops ? stops.has(word) : stops.includes(word);
+}
 
 /** Compiler(path, unit, encoding, *, ...): the keyword-only arguments. */
 export interface CompilerOptions {
@@ -198,7 +205,7 @@ export class Compiler {
     this.tafcStrict = tafcStrict;
     // The argument position in each enclosing built-in function call.
     this.argumentPositions = [];
-    if (!contains(EMULATIONS, emulation)) {
+    if (!(EMULATIONS as readonly string[]).includes(emulation)) {
       throw new Diagnostic(`unknown emulation '${emulation}'`);
     }
     this.emulation = emulation;
@@ -384,7 +391,7 @@ export class Compiler {
 
   hostOnly(token: Token, operation: string | null = null): void {
     if (this.browser) {
-      this.error(`${operation ? operation : token.word} is unavailable in the browser`, token);
+      this.error(`${operation || token.word} is unavailable in the browser`, token);
     }
   }
 
@@ -1130,16 +1137,18 @@ export class Compiler {
     } else if (this.current.kind === 'name') {
       value = this.readVariable(this.current, { possibleFunction: this.following!.word === '(' });
     } else if (this.current.kind === 'number') {
-      let [whole, dot, fraction] = partition(word, '.');
+      // A number token has at most one point.
+      const [whole, fraction] = word.split('.') as [string, string?];
+      const integer = whole.replace(/^0+/, '') || '0';
       // TAFC PB201214 keeps a literal with a point as written (.5,
       // 1.50) and writes an integer without leading zeros (007 is 7)
       // (tests/tafc/literals-and-trim.b).
-      if (dot && this.tafjLiterals) {
-        fraction = rstrip(fraction, '0');
-        word = (lstrip(whole, '0') || '0') + (fraction ? dot + fraction : '');
+      if (fraction !== undefined && this.tafjLiterals) {
+        const digits = fraction.replace(/0+$/, '');
+        word = integer + (digits ? '.' + digits : '');
       }
       value = new NumericConstant(
-        cString(dot ? word : lstrip(whole, '0') || '0'),
+        cString(fraction !== undefined ? word : integer),
         Rational.parse(word[0] !== '.' ? word : '0' + word),
       );
     } else if (this.current.kind === 'string') {

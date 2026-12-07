@@ -417,7 +417,7 @@ export class Preprocessor {
       '$' + upper(kind),
       'directive',
       number,
-      cp(line.slice(0, index(line, '$'))) + 1,
+      cp(line.slice(0, line.indexOf('$'))) + 1,
       path,
     );
     const name = reFullmatch(PACKAGE_ARGUMENT, line, directive.end());

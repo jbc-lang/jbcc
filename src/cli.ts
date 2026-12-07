@@ -17,7 +17,7 @@ import {
   SourceEncodingError,
 } from './core.ts';
 import { PyPath } from './path.ts';
-import { dedent, PyOSError, pyInt, repr, strip } from './py.ts';
+import { dedent, PyOSError, pyInt, repr } from './py.ts';
 import { EMULATIONS, SOURCE_ENCODINGS } from './tables.ts';
 import {
   buildExecutable,
@@ -128,9 +128,13 @@ export class BlockHelpFormatter {
   }
 }
 
+function trimNewlines(text: string): string {
+  return text.replace(/^\n+|\n+$/g, '');
+}
+
 /** Dedent a help block written as an indented triple-quoted string. */
 export function optionHelp(text: string): string {
-  return strip(dedent(text), '\n');
+  return trimNewlines(dedent(text));
 }
 
 export const HELP_EPILOG = optionHelp(`
@@ -335,7 +339,7 @@ export class ArgumentParser {
 
   formatHelp(): string {
     const formatter = new BlockHelpFormatter(this.prog);
-    const blocks = [strip(this.formatUsage(), '\n'), this.description];
+    const blocks = [trimNewlines(this.formatUsage()), this.description];
     for (const group of this.groups) {
       if (!group.actions.length) continue;
       let text = `${group.title}:\n`;
@@ -347,7 +351,7 @@ export class ArgumentParser {
         text += '\n';
       }
       text += group.actions.map((action) => formatter._formatAction(action)).join('');
-      blocks.push(strip(text, '\n'));
+      blocks.push(trimNewlines(text));
     }
     blocks.push(this.epilog);
     return blocks.join('\n\n') + '\n';

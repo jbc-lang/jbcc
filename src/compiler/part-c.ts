@@ -1,9 +1,9 @@
 // Compiler methods expression … sequential_statement (compiler.py lines
 // 2896–4049), attached to the class declared in ./core.ts.
 
-import { Compiler } from './core.ts';
+import { Compiler, type Stops, isStop } from './core.ts';
 import { type Expr, NumericConstant, Token } from '../core.ts';
-import { PyError, at, contains, lower, lstrip, pyEquals, tupleKey } from '../py.ts';
+import { PyError, at, lower, pyEquals, tupleKey } from '../py.ts';
 import {
   ASSIGNMENT_PREFIXES,
   COMPARISONS,
@@ -20,9 +20,6 @@ import {
   foldConstants,
 } from '../tables.ts';
 import { cString } from '../text.ts';
-
-/** A Python tuple or set of words that is only tested with `in`. */
-type Stops = ReadonlySet<string> | readonly string[];
 
 // ------------------------------------------------- local Python helpers
 
@@ -227,7 +224,7 @@ Compiler.prototype.expressionTail = function (
     const token = this.current;
     const precedence = PRECEDENCE.get(operator);
     if (precedence === undefined) {
-      if (minimum > FORMAT_PRECEDENCE || contains(formatStops, operator) || !this.isFormatMask()) {
+      if (minimum > FORMAT_PRECEDENCE || isStop(formatStops, operator) || !this.isFormatMask()) {
         break;
       }
       const mask = this.primary();
@@ -235,7 +232,7 @@ Compiler.prototype.expressionTail = function (
       continue;
     }
     const concatenating = CONCATENATION.has(operator);
-    if (precedence < minimum || (concatenating && contains(colonStops, this.following!.word))) {
+    if (precedence < minimum || (concatenating && isStop(colonStops, this.following!.word))) {
       break;
     }
     this.advance();
@@ -949,7 +946,7 @@ Compiler.prototype.fileErrorAndLockArms = function (
   } else if (opening.word === 'FILELOCK') {
     // Without LOCKED it waits for another process (the runtime
     // clears the flag).
-    this.body[switch_] = `jbc_lock_waits = 1; ${lstrip(this.body[switch_]!)}`;
+    this.body[switch_] = `jbc_lock_waits = 1; ${this.body[switch_]!.trimStart()}`;
   }
   this.emit('}');
 };
@@ -1093,7 +1090,7 @@ Compiler.prototype.executeStatement = function (this: Compiler, stops: Stops): v
       if (
         this.word &&
         !OUTPUT_END.has(this.word) &&
-        !contains(stops, this.word) &&
+        !isStop(stops, this.word) &&
         !clauses.includes(this.word)
       ) {
         outputs.set(clause, this.expression(1, [], false, clauses));
@@ -1104,7 +1101,7 @@ Compiler.prototype.executeStatement = function (this: Compiler, stops: Stops): v
       if (
         !this.word ||
         OUTPUT_END.has(this.word) ||
-        contains(stops, this.word) ||
+        isStop(stops, this.word) ||
         clauses.includes(this.word)
       ) {
         outputs.set(clause, '&jbc_select_lists[0]');
