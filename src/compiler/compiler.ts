@@ -1,7 +1,8 @@
-// compiler.py lines 1847-2895: class Compiler, its fields, its constructor
-// (__init__) and its methods from word to reuse_scalar. The other parts
-// (part-c.ts ... part-f.ts) add the remaining methods by module
-// augmentation; import Compiler from ./index.ts to get all of them.
+// class Compiler: the state of one unit while it compiles (its names,
+// matrices, labels, assignment facts, the runtime features it uses and
+// the C body it emits), the token cursor, and the small helpers every
+// construct shares. The constructs themselves are functions of the
+// Compiler in the modules beside this one (index.ts lists them).
 
 import { Diagnostic, type Expr, Token } from '../core.ts';
 import { ASSIGNMENT_PREFIXES, EMULATIONS, RESERVED_WORDS, TAFJ_SYSTEM_NAMES } from '../tables.ts';
@@ -9,6 +10,7 @@ import { directiveError } from '../lexer.ts';
 import { routineSignature, routineSymbol } from '../render.ts';
 import { cString } from '../text.ts';
 import type { CommonBlock, ForAssignments, Matrix } from '../matrix.ts';
+import { parseUnit, renderUnit } from './unit.ts';
 
 /** api_call(token, arity, kind, form): the --api-scan hook. */
 export type ApiCall = (token: Token, arity: number, kind: string, form: string | null) => void;
@@ -504,7 +506,7 @@ export class Compiler {
 
   /** Compile the unit's tokens: its header, declarations and statements. */
   parse(tokens: Token[]): void {
-    this.parseUnit(tokens);
+    parseUnit(this, tokens);
   }
 
   /** The unit's C: its frame, its body function and its entry point. */
@@ -513,7 +515,7 @@ export class Compiler {
     memoryDicts: Iterable<string> = [],
     memoryLocks: Iterable<readonly [string, string]> = [],
   ): string {
-    return this.renderUnit(memoryFiles, memoryDicts, memoryLocks);
+    return renderUnit(this, memoryFiles, memoryDicts, memoryLocks);
   }
 
   /** The C symbol of a call to the routine name with arguments of kinds. */

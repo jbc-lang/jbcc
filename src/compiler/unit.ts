@@ -1,40 +1,29 @@
-// Compiler methods `statement` … `render` (compiler.py lines 5884–7115).
+// A whole unit: its header and parameters, its statements and the checks
+// at its end, and its C (the frame, the body function and the entry
+// point).
 
-import { Compiler } from './compiler.ts';
+import type { Compiler } from './compiler.ts';
 import { Token, printStderr, sameItems } from '../core.ts';
 import { compareCodePoints } from '../jbc-text.ts';
 import { DEFAULT_PRECISION, EXPRESSION_WRITES, STEP_OPERATORS } from '../tables.ts';
 import { cString } from '../text.ts';
 import { Matrix, matrixDeclarations } from '../matrix.ts';
 import { routineParameters } from '../render.ts';
-
 import { componentCallMember, parameter, subroutineName } from './calls.ts';
 import { sequence } from './statements.ts';
 
-declare module './compiler.ts' {
-  interface Compiler {
-    parseUnit(tokens: Token[]): void;
-    resetSkippedSteps(target: string, activeFors: readonly number[]): string;
-    renderUnit(
-      memoryFiles?: Iterable<string>,
-      memoryDicts?: Iterable<string>,
-      memoryLocks?: Iterable<readonly [string, string]>,
-    ): string;
-  }
-}
-
-Compiler.prototype.parseUnit = function (this: Compiler, tokens: Token[]): void {
-  this.hasExpressionWrites = tokens.some(
+export function parseUnit(c: Compiler, tokens: Token[]): void {
+  c.hasExpressionWrites = tokens.some(
     (t, i) =>
       (t.kind === 'symbol' && STEP_OPERATORS.has(t.word)) ||
       (t.kind === 'name' && EXPRESSION_WRITES.has(t.word) && tokens[i + 1]!.word === '(') ||
-      (this.componentMembers.size > 0 &&
+      (c.componentMembers.size > 0 &&
         t.kind === 'name' &&
         tokens[i + 1]!.word === '(' &&
-        componentCallMember(this, t.word) !== null) ||
+        componentCallMember(c, t.word) !== null) ||
       (t.word === 'CALLC' && tokens[i + 1]!.word === 'JBASESubroutineExist'),
   );
-  this.hasUnstructuredJumps = tokens.some(
+  c.hasUnstructuredJumps = tokens.some(
     (t, n) =>
       t.kind === 'name' &&
       (['GOTO', 'GOSUB'].includes(t.word) ||
@@ -42,165 +31,146 @@ Compiler.prototype.parseUnit = function (this: Compiler, tokens: Token[]): void 
   );
   // GO is also a legal identifier. Resolve tentative assignment diagnostics
   // once we know whether any use actually emitted a jump.
-  this.possibleGo = tokens.some(
+  c.possibleGo = tokens.some(
     (t, i) => t.kind === 'name' && t.word === 'GO' && ['name', 'number'].includes(tokens[i + 1]!.kind),
   );
-  this.pendingAssignmentError = null;
-  this.tokens = [...tokens];
-  this.advance();
-  while (this.word === '\n') {
-    this.advance();
+  c.pendingAssignmentError = null;
+  c.tokens = [...tokens];
+  c.advance();
+  while (c.word === '\n') {
+    c.advance();
   }
-  if (['SUBROUTINE', 'SUB', 'FUNCTION'].includes(this.word)) {
-    const header = this.word;
-    this.isFunction = header === 'FUNCTION';
-    this.advance();
-    this.routine = this.isFunction ? this.identifier() : subroutineName(this);
-    if (this.routine.word.startsWith('"')) {
-      this.tafcRejects(`a double-quoted ${header} name`, this.routine);
+  if (['SUBROUTINE', 'SUB', 'FUNCTION'].includes(c.word)) {
+    const header = c.word;
+    c.isFunction = header === 'FUNCTION';
+    c.advance();
+    c.routine = c.isFunction ? c.identifier() : subroutineName(c);
+    if (c.routine.word.startsWith('"')) {
+      c.tafcRejects(`a double-quoted ${header} name`, c.routine);
     }
-    if (this.word === '(') {
-      this.advance();
-      if ((this.word as string) === ')') {
-        this.tafcRejects(`empty parentheses after ${header} name`);
+    if (c.word === '(') {
+      c.advance();
+      if ((c.word as string) === ')') {
+        c.tafcRejects(`empty parentheses after ${header} name`);
       }
-      while ((this.word as string) !== ')') {
-        const [param, isMatrix] = parameter(this);
-        if (this.formals.has(param.word)) {
-          this.error('duplicate parameter', param);
+      while ((c.word as string) !== ')') {
+        const [param, isMatrix] = parameter(c);
+        if (c.formals.has(param.word)) {
+          c.error('duplicate parameter', param);
         }
-        const i = this.formals.size;
-        this.formals.set(param.word, isMatrix);
+        const i = c.formals.size;
+        c.formals.set(param.word, isMatrix);
         if (isMatrix) {
-          this.reservedName(param.word, param);
-          this.matrices.set(param.word, new Matrix(`arg${i}`, null));
+          c.reservedName(param.word, param);
+          c.matrices.set(param.word, new Matrix(`arg${i}`, null));
         } else {
-          this.reservedName(param.word, param);
-          this.names.set(param.word, `(*frame->arg${i})`);
-          this.assigned.add(param.word);
+          c.reservedName(param.word, param);
+          c.names.set(param.word, `(*frame->arg${i})`);
+          c.assigned.add(param.word);
         }
-        if ((this.word as string) !== ',') {
+        if ((c.word as string) !== ',') {
           break;
         }
-        this.advance();
-        if ((this.word as string) === ')') {
-          this.error('expected parameter');
+        c.advance();
+        if ((c.word as string) === ')') {
+          c.error('expected parameter');
         }
       }
-      this.expect(')');
+      c.expect(')');
     }
-    if (![';', '\n'].includes(this.word)) {
-      this.error(`expected separator after ${header} declaration`);
+    if (![';', '\n'].includes(c.word)) {
+      c.error(`expected separator after ${header} declaration`);
     }
   }
   let index = 0;
   for (const [token, shape, block] of matrixDeclarations(tokens)) {
-    if (!this.formals.has(token.word)) {
-      this.matrices.set(token.word, new Matrix(`declared_matrix${index}`, shape, block));
-      this.pendingMatrices.set(token.word, token);
+    if (!c.formals.has(token.word)) {
+      c.matrices.set(token.word, new Matrix(`declared_matrix${index}`, shape, block));
+      c.pendingMatrices.set(token.word, token);
     }
     index += 1;
   }
-  sequence(this, new Set(['', 'END']));
-  if (this.word === 'END') {
-    this.advance();
-    while ([';', '\n'].includes(this.word)) {
-      this.advance();
+  sequence(c, new Set(['', 'END']));
+  if (c.word === 'END') {
+    c.advance();
+    while ([';', '\n'].includes(c.word)) {
+      c.advance();
     }
     // The reference warns about a stray END after the final END
     // ("END is misplaced", warning 47) and compiles the unit, as
     // in T24 R19 CRS.CHECK.SKIP.ACCOUNT. Other text is an error.
-    while (this.word === 'END') {
-      const token = this.current;
+    while (c.word === 'END') {
+      const token = c.current;
       printStderr(`${token.path}:${token.line}:${token.column}: warning: END after the final END ignored`);
-      this.advance();
-      while ([';', '\n'].includes(this.word)) {
-        this.advance();
+      c.advance();
+      while ([';', '\n'].includes(c.word)) {
+        c.advance();
       }
     }
-    if (this.word) {
-      this.error('unexpected text after final END');
+    if (c.word) {
+      c.error('unexpected text after final END');
     }
   }
   // Set by this.sequence(), which TypeScript cannot see.
-  const pending = this.pendingAssignmentError as readonly [string, Token] | null;
-  if (pending && !this.hasGoto) {
+  const pending = c.pendingAssignmentError as readonly [string, Token] | null;
+  if (pending && !c.hasGoto) {
     const [message, token] = pending;
-    this.error(message, token);
+    c.error(message, token);
   }
-  if (this.hasGoto) {
+  if (c.hasGoto) {
     // GOTO makes the deferred-read warnings unreliable; keep the
     // component warnings, which do not depend on control flow.
-    const kept = this.warnings.filter(
+    const kept = c.warnings.filter(
       (w: string) =>
         w.includes("warning: table '") || w.includes('for testing') || w.includes('not declared by its component'),
     );
-    this.warnings.splice(0, this.warnings.length, ...kept);
+    c.warnings.splice(0, c.warnings.length, ...kept);
   }
-  for (const token of this.pendingMatrices.values()) {
-    this.error(`expected a declaration of '${token.word}'`, token);
+  for (const token of c.pendingMatrices.values()) {
+    c.error(`expected a declaration of '${token.word}'`, token);
   }
-  for (const [name, target] of this.returnTargets) {
-    if (!this.labels.has(name)) {
-      this.error(`unknown label '${name}'`, target);
+  for (const [name, target] of c.returnTargets) {
+    if (!c.labels.has(name)) {
+      c.error(`unknown label '${name}'`, target);
     }
   }
-  for (const target of this.references) {
-    if (!this.labels.has(target.word)) {
-      this.error(`unknown label '${target.word}'`, target);
+  for (const target of c.references) {
+    if (!c.labels.has(target.word)) {
+      c.error(`unknown label '${target.word}'`, target);
     }
   }
-};
+}
 
-Compiler.prototype.resetSkippedSteps = function (
-  this: Compiler,
-  target: string,
-  activeFors: readonly number[],
-): string {
-  // A jump can enter a loop that ran before. Discard its stale STEP.
-  const entered = this.labels.get(target)!;
-  let out = '';
-  for (let depth = 1; depth <= entered.length; depth++) {
-    const loop = entered[depth - 1]!;
-    if (this.savedSteps.has(loop) && !sameItems(entered.slice(0, depth), activeFors.slice(0, depth))) {
-      out += `${this.savedSteps.get(loop)} = NULL; `;
-    }
-  }
-  return out;
-};
-
-Compiler.prototype.renderUnit = function (
-  this: Compiler,
+export function renderUnit(
+  c: Compiler,
   memoryFiles: Iterable<string> = [],
   memoryDicts: Iterable<string> = [],
   memoryLocks: Iterable<readonly [string, string]> = [],
 ): string {
-  const u = this.unit;
-  const fields = routineParameters([...this.formals.values()]).map((arg) => arg + ';');
-  if (this.isFunction) {
+  const u = c.unit;
+  const fields = routineParameters([...c.formals.values()]).map((arg) => arg + ';');
+  if (c.isFunction) {
     fields.push('const char *result;');
   }
   const localScalars: string[] = [];
-  for (const [name, var_] of this.names) {
-    if (!this.formals.has(name) && !this.commonScalars.has(name)) {
+  for (const [name, var_] of c.names) {
+    if (!c.formals.has(name) && !c.commonScalars.has(name)) {
       localScalars.push(var_);
     }
   }
   fields.push(...localScalars.map((var_) => `jbc_variable ${var_.split('->')[1]};`));
-  fields.push(...[...this.commons.values()].map((b) => `jbc_variable *${b.field};`));
-  fields.push(
-    ...[...this.matrices.values()].filter((m) => m.shape != null).map((m) => `struct jbc_slots *${m.field};`),
-  );
-  fields.push(...[...this.matParameterStorage].sort(compareCodePoints).map((field) => `struct jbc_slots *${field};`));
+  fields.push(...[...c.commons.values()].map((b) => `jbc_variable *${b.field};`));
+  fields.push(...[...c.matrices.values()].filter((m) => m.shape != null).map((m) => `struct jbc_slots *${m.field};`));
+  fields.push(...[...c.matParameterStorage].sort(compareCodePoints).map((field) => `struct jbc_slots *${field};`));
   const lines: string[] = [
     `struct frame_${u} {`,
     ...(fields.length ? fields : ['char unused;']).map((f) => '    ' + f),
     '};',
   ];
-  if (this.clearAssignments != null) {
+  if (c.clearAssignments != null) {
     lines.push(`static void clear_locals_${u}(struct frame_${u} *frame)`, '{', '    (void)frame;');
     lines.push(...localScalars.map((var_) => `    jbc_assign_value(&${var_}, "0");`));
-    for (const field of this.localArrays.keys()) {
+    for (const field of c.localArrays.keys()) {
       lines.push(
         `    if (frame->${field}) jbc_matrix_fill(frame->${field}->values, ` + `frame->${field}->count, "0");`,
       );
@@ -209,45 +179,45 @@ Compiler.prototype.renderUnit = function (
   }
   lines.push(`static int body_${u}(struct frame_${u} *frame, int entry)`, '{');
   lines.push('    (void)frame;', '    (void)entry;');
-  if (this.loops !== 0 || this.hasGoto || (this.returnTargets.size > 0 && this.gosubSites.size > 0)) {
+  if (c.loops !== 0 || c.hasGoto || (c.returnTargets.size > 0 && c.gosubSites.size > 0)) {
     lines.push('    struct jbc_buffer *entry_mark = jbc_buffers;');
-    for (const step of [...this.savedSteps.values(), ...this.forCandidates]) {
+    for (const step of [...c.savedSteps.values(), ...c.forCandidates]) {
       lines.push(`    const char *${step} = NULL;`);
     }
-    const roots = [...this.names.values()].map((var_) => '&' + var_ + '.value');
-    roots.push(...[...this.savedSteps.values()].map((step) => '&' + step));
-    roots.push(...this.forCandidates.map((name: string) => '&' + name));
+    const roots = [...c.names.values()].map((var_) => '&' + var_ + '.value');
+    roots.push(...[...c.savedSteps.values()].map((step) => '&' + step));
+    roots.push(...c.forCandidates.map((name: string) => '&' + name));
     roots.push('NULL');
     lines.push('    const char **live[] = {' + roots.join(', ') + '};');
   }
-  if (this.labels.size > 0) {
+  if (c.labels.size > 0) {
     lines.push('    switch (entry) {');
-    for (const name of this.labels.keys()) {
-      const n = this.targets.get(name);
+    for (const name of c.labels.keys()) {
+      const n = c.targets.get(name);
       lines.push(`    case ${n}: goto label_${n};`);
     }
     lines.push('    }');
   }
-  for (let i = 0; i < this.body.length; i++) {
-    let line = this.body[i]!;
-    if (this.gosubSites.has(i) && this.returnTargets.size > 0) {
+  for (let i = 0; i < c.body.length; i++) {
+    let line = c.body[i]!;
+    if (c.gosubSites.has(i) && c.returnTargets.size > 0) {
       const indent = '    ' + line.slice(0, line.length - line.trimStart().length);
       lines.push(indent + '{');
       lines.push(indent + '    int resume = ' + line.trimStart());
       lines.push(indent + '    if (resume) {');
       lines.push(indent + '        jbc_collect(entry_mark, live);');
       lines.push(indent + '        switch (resume) {');
-      const activeFors = this.gosubSites.get(i)!;
-      for (const name of this.returnTargets.keys()) {
-        const n = this.targets.get(name);
-        const resets = this.resetSkippedSteps(name, activeFors);
+      const activeFors = c.gosubSites.get(i)!;
+      for (const name of c.returnTargets.keys()) {
+        const n = c.targets.get(name);
+        const resets = resetSkippedSteps(c, name, activeFors);
         lines.push(indent + `        case ${n}: ${resets}goto label_${n};`);
       }
       lines.push(indent + '        }', indent + '    }', indent + '}');
     } else {
-      if (this.gotoSites.has(i)) {
-        const [gotoTarget, gotoFors] = this.gotoSites.get(i)!;
-        const resets = this.resetSkippedSteps(gotoTarget, gotoFors);
+      if (c.gotoSites.has(i)) {
+        const [gotoTarget, gotoFors] = c.gotoSites.get(i)!;
+        const resets = resetSkippedSteps(c, gotoTarget, gotoFors);
         if (resets) {
           const indent = ' '.repeat(line.length - line.trimStart().length);
           line = indent + resets + line.trimStart();
@@ -257,19 +227,19 @@ Compiler.prototype.renderUnit = function (
     }
   }
   lines.push('    return 0;');
-  lines.push('}', this.signature(), '{', `    struct frame_${u} frame = {0};`);
-  for (let i = 0; i < this.formals.size; i++) {
+  lines.push('}', c.signature(), '{', `    struct frame_${u} frame = {0};`);
+  for (let i = 0; i < c.formals.size; i++) {
     lines.push(`    frame.arg${i} = arg${i};`);
   }
   // Before any COMMON storage exists, whose start depends on it.
-  if (!this.routine && !this.prime) {
+  if (!c.routine && !c.prime) {
     lines.push('    jbc_emulation_prime = 0;');
   }
-  for (const [name, block] of this.commons) {
+  for (const [name, block] of c.commons) {
     lines.push(`    frame.${block.field} = jbc_storage(${block.shapes.length}, ${cString(name)});`);
     lines.push(...block.initializers.map((init: string) => '    ' + init));
   }
-  for (const [field, static_] of this.localArrays) {
+  for (const [field, static_] of c.localArrays) {
     if (static_ != null) {
       const [bounds, location] = static_;
       lines.push(
@@ -278,16 +248,16 @@ Compiler.prototype.renderUnit = function (
       );
     }
   }
-  if (!this.routine) {
+  if (!c.routine) {
     // The default select list an EXECUTE caller passed.
     lines.push('    jbc_init_lists();');
-    if (this.usesStartupClock) {
+    if (c.usesStartupClock) {
       lines.push('    jbc_init_startup_clock();');
     }
-    if (this.usesSession) {
+    if (c.usesSession) {
       lines.push('    jbc_init_session();');
     }
-    if (this.needsArguments) {
+    if (c.needsArguments) {
       lines.push('    jbc_init_arguments(argc, argv);');
     }
     for (const [section, names] of [
@@ -304,41 +274,41 @@ Compiler.prototype.renderUnit = function (
   }
   // Each unit runs at its own precision: the first PRECISION in it, or
   // 4. A routine restores its caller's on return (observed TAFC run).
-  if (this.routine) {
+  if (c.routine) {
     lines.push('    int saved_precision = jbc_precision;');
   }
-  const precision = this.defaultPrecision == null ? DEFAULT_PRECISION : this.defaultPrecision;
+  const precision = c.defaultPrecision == null ? DEFAULT_PRECISION : c.defaultPrecision;
   lines.push(`    jbc_precision = ${precision};`);
-  const seqScope = Boolean(this.routine) && (this.usesSequential || this.calls.length > 0 || this.hasIndirectCall);
+  const seqScope = Boolean(c.routine) && (c.usesSequential || c.calls.length > 0 || c.hasIndirectCall);
   if (seqScope) {
     lines.push('#ifdef JBC_SEQUENTIAL', '    ++jbc_seq_depth;', '#endif');
   }
   lines.push(`    body_${u}(&frame, 0);`);
-  if (this.opensLocalFiles) {
+  if (c.opensLocalFiles) {
     lines.push('    jbc_close_local_files(&frame);');
   }
-  if (this.routine) {
+  if (c.routine) {
     lines.push('    jbc_precision = saved_precision;');
   }
-  if (this.isFunction) {
+  if (c.isFunction) {
     lines.push('    *result = frame.result ? frame.result : "";');
   }
-  for (const field of this.localArrays.keys()) {
+  for (const field of c.localArrays.keys()) {
     lines.push(`    if (frame.${field}) jbc_release(frame.${field}->values);`);
   }
-  for (const field of [...this.matParameterStorage].sort(compareCodePoints)) {
+  for (const field of [...c.matParameterStorage].sort(compareCodePoints)) {
     lines.push(`    if (frame.${field}) jbc_release(frame.${field}->values);`);
   }
   if (seqScope) {
     const roots: string[] = [];
     let i = 0;
-    for (const matrix of this.formals.values()) {
+    for (const matrix of c.formals.values()) {
       if (!matrix) {
         roots.push(`&arg${i}->value`);
       }
       i += 1;
     }
-    if (this.isFunction) {
+    if (c.isFunction) {
       roots.push('result');
     }
     roots.push('NULL');
@@ -348,8 +318,21 @@ Compiler.prototype.renderUnit = function (
       '#endif',
     );
   }
-  if (!this.routine) {
+  if (!c.routine) {
     lines.push('    jbc_finish();', '    return 0;');
   }
   return [...lines, '}', ''].join('\n');
-};
+}
+
+export function resetSkippedSteps(c: Compiler, target: string, activeFors: readonly number[]): string {
+  // A jump can enter a loop that ran before. Discard its stale STEP.
+  const entered = c.labels.get(target)!;
+  let out = '';
+  for (let depth = 1; depth <= entered.length; depth++) {
+    const loop = entered[depth - 1]!;
+    if (c.savedSteps.has(loop) && !sameItems(entered.slice(0, depth), activeFors.slice(0, depth))) {
+      out += `${c.savedSteps.get(loop)} = NULL; `;
+    }
+  }
+  return out;
+}
