@@ -3,7 +3,7 @@
 
 import { Diagnostic, host, packagePath, printStderr, readText, type Token } from './core.ts';
 import { PyPath } from './path.ts';
-import { PyError, casefold, repr, shlexJoin, shlexSplit, sorted } from './py.ts';
+import { PyError, repr, shlexJoin, shlexSplit, sorted } from './py.ts';
 import { Compiler } from './compiler/index.ts';
 import { Preprocessor } from './preprocessor.ts';
 import { SOURCE_ENCODINGS } from './tables.ts';
@@ -110,7 +110,7 @@ export function compileUnit(
   });
   const tokens = [...preprocessor.read(path)];
   if (preprocessor.package) {
-    unit.package = casefold(preprocessor.package.word);
+    unit.package = preprocessor.package.word.toLowerCase();
   }
   unit.parse(tokens);
   unit.packageDirectives = [...preprocessor.packageDirectives];

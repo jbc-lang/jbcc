@@ -11,7 +11,7 @@ import {
   readText,
 } from './core.ts';
 import { PyPath } from './path.ts';
-import { at, index, lower, upper } from './py.ts';
+import { at, index } from './py.ts';
 import { trimSpaceStart } from './jbc-text.ts';
 import { EQUATE_OPERATORS } from './tables.ts';
 import {
@@ -360,7 +360,7 @@ export class Preprocessor {
     n: number,
     conditions: ConditionalDirective[],
   ): void {
-    const name = upper(match.group(1)!);
+    const name = match.group(1)!.toUpperCase();
     const opening = new Token('#' + name, 'directive', n, 1, path);
     const active = conditions.length === 0 || conditions[conditions.length - 1]!.active;
     if (name === 'DEFINE' && !active) {
@@ -413,9 +413,9 @@ export class Preprocessor {
   }
 
   packageDirective(directive: PyMatch, line: string, path: PyPath, number: number): void {
-    const kind = lower(directive.group(1)!);
+    const kind = directive.group(1)!.toLowerCase();
     const opening = new Token(
-      '$' + upper(kind),
+      '$' + kind.toUpperCase(),
       'directive',
       number,
       cp(line.slice(0, line.indexOf('$'))) + 1,

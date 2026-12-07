@@ -3,7 +3,7 @@
 
 import { Compiler, isStop } from './core.ts';
 import { type Expr, type Token, printStderr } from '../core.ts';
-import { PyError, at, casefold, count, pyEquals, repr, tupleKey, upper } from '../py.ts';
+import { PyError, at, count, pyEquals, repr, tupleKey, upper } from '../py.ts';
 import {
   CONCATENATION,
   OUTPUT_END,
@@ -1141,7 +1141,7 @@ Compiler.prototype.componentCallMember = function (this: Compiler, word: string)
   if (this.componentMembers.size === 0) {
     return null;
   }
-  let member: ComponentMember | null = this.componentMembers.get(casefold(word)) ?? null;
+  let member: ComponentMember | null = this.componentMembers.get(word.toLowerCase()) ?? null;
   const parts = word.split('.');
   if (member === null && parts.length >= 4) {
     // A standard operation on a table the export does not declare,
@@ -1150,8 +1150,8 @@ Compiler.prototype.componentCallMember = function (this: Compiler, word: string)
     // routine name such as EB.CONVERSION.LOG.WRITE never matches.
     const [table, operation] = parts.slice(-2) as [string, string];
     const component = parts.slice(0, -2).join('.');
-    if (table !== upper(table) && operation !== upper(operation)) {
-      member = this.componentMembers.get(`${casefold(component)}.*.${casefold(operation)}`) ?? null;
+    if (table !== table.toUpperCase() && operation !== operation.toUpperCase()) {
+      member = this.componentMembers.get(`${component.toLowerCase()}.*.${operation.toLowerCase()}`) ?? null;
     }
     if (member !== null) {
       this.undeclaredTables.add(parts.slice(0, -1).join('.'));
@@ -1166,11 +1166,11 @@ Compiler.prototype.componentCallMember = function (this: Compiler, word: string)
     const component = parts.slice(0, -1).join('.');
     // re.match(r'(get|set|clear)(?=[A-Z])', accessor)
     const prefix = /^(get|set|clear)(?=[A-Z])/.exec(accessor);
-    const owner = casefold(component);
+    const owner = component.toLowerCase();
     if (
       prefix !== null &&
       this.componentMembers.has(`${owner}.*.read`) &&
-      !this.componentMembers.has(`${owner}.!${casefold(accessor)}`)
+      !this.componentMembers.has(`${owner}.!${accessor.toLowerCase()}`)
     ) {
       member = ['public', prefix[1] === 'get' ? 'function' : 'subroutine', null, owner];
       this.undeclaredAccessors.add(word);
@@ -1180,7 +1180,7 @@ Compiler.prototype.componentCallMember = function (this: Compiler, word: string)
 };
 
 Compiler.prototype.componentConstant = function (this: Compiler, word: string): ComponentMember | null {
-  const member = this.componentMembers.size > 0 ? (this.componentMembers.get(casefold(word)) ?? null) : null;
+  const member = this.componentMembers.size > 0 ? (this.componentMembers.get(word.toLowerCase()) ?? null) : null;
   return member !== null && member![1] === 'constant' ? member : null;
 };
 
@@ -1330,7 +1330,7 @@ Compiler.prototype.componentCall = function (
       args[i] = '((jbc_matrix){0})';
     }
   }
-  const result = this.emitDirectCall(target.replace({ word: casefold(target.word) }), args, signature, {
+  const result = this.emitDirectCall(target.replace({ word: target.word.toLowerCase() }), args, signature, {
     isFunction: isFunction,
   });
   return stubResult ? '"0"' : result;

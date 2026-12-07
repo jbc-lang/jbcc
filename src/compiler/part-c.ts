@@ -3,7 +3,7 @@
 
 import { Compiler, type Stops, isStop } from './core.ts';
 import { type Expr, NumericConstant, Token } from '../core.ts';
-import { PyError, at, lower, pyEquals, tupleKey } from '../py.ts';
+import { PyError, at, pyEquals, tupleKey } from '../py.ts';
 import {
   ASSIGNMENT_PREFIXES,
   COMPARISONS,
@@ -1186,7 +1186,7 @@ Compiler.prototype.tapeStatement = function (this: Compiler): void {
     call = `jbc_writet(${record}, ${channel}, ${this.location(opening)})`;
   } else {
     const channel = this.tapeChannel(unit);
-    call = `jbc_${lower(opening.word)}(${channel}, ${this.location(opening)})`;
+    call = `jbc_${opening.word.toLowerCase()}(${channel}, ${this.location(opening)})`;
   }
   this.conditionalArms(opening, call);
 };

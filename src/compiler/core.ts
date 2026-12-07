@@ -6,7 +6,7 @@
 import { Diagnostic, NumericConstant, Token } from '../core.ts';
 import type { Expr } from '../core.ts';
 import type { PyPath } from '../path.ts';
-import { PyError, at, casefold, tupleKey } from '../py.ts';
+import { PyError, at, tupleKey } from '../py.ts';
 import { Rational } from '../py.ts';
 import {
   BUILTINS,
@@ -1131,7 +1131,7 @@ export class Compiler {
       const target = this.identifier();
       return this.variableExpression(target, this.variable(target.word), locateSource);
     } else if (this.componentConstant(word) !== null) {
-      const [access, , literal, owner] = this.componentMembers.get(casefold(word))!;
+      const [access, , literal, owner] = this.componentMembers.get(word.toLowerCase())!;
       this.checkComponentAccess(this.current, access, owner);
       value = cString(literal);
     } else if (this.current.kind === 'name') {
