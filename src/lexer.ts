@@ -4,7 +4,8 @@
 
 import { Diagnostic, Token } from './core.ts';
 import { PyPath } from './path.ts';
-import { isdigit, strip } from './py.ts';
+import { isdigit } from './py.ts';
+import { trimSpace } from './jbc-text.ts';
 import {
   ASSIGNMENT_PREFIXES,
   BARE_ROUTINE_NAME,
@@ -168,7 +169,7 @@ export function lexLine(
   parentheses: number,
   { sourceLine = false }: { sourceLine?: boolean } = {},
 ): [number, boolean] {
-  if (strip(line) === '//') {
+  if (trimSpace(line) === '//') {
     return [parentheses, false];
   }
   let continued = false;
@@ -225,7 +226,7 @@ export function lexLine(
       // is: TAFC PB201214 rejects ..... twice in a program
       // (tests/tafc/source-lines.b).
       words.push(
-        new Token(strip(line), 'line_label', n, codePointIndex(line, match.start()) + 1, path),
+        new Token(trimSpace(line), 'line_label', n, codePointIndex(line, match.start()) + 1, path),
       );
       break;
     }

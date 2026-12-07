@@ -11,7 +11,8 @@ import {
   readText,
 } from './core.ts';
 import { PyPath } from './path.ts';
-import { at, index, isdigit, lower, lstrip, upper } from './py.ts';
+import { at, index, isdigit, lower, upper } from './py.ts';
+import { trimSpaceStart } from './jbc-text.ts';
 import { EQUATE_OPERATORS } from './tables.ts';
 import {
   ConditionalDirective,
@@ -442,7 +443,7 @@ export class Preprocessor {
    * skips too, and stops when there is none (TAFC PB201214). */
   strictInactiveInclude(line: string, path: PyPath, number: number): void {
     const include = reFullmatch(INCLUDE, line);
-    if (!include || lstrip(line).startsWith('#')) {
+    if (!include || trimSpaceStart(line).startsWith('#')) {
       return;
     }
     const name = include.group(include.lastindex!)!;
@@ -524,7 +525,7 @@ export class Preprocessor {
         let name = include.group(group)!;
         if (
           this.tafcStrict &&
-          !lstrip(line).startsWith('#') &&
+          !trimSpaceStart(line).startsWith('#') &&
           line.slice(include.end(group)).slice(0, 1) === ';'
         ) {
           // jpp takes a ';' right after the name, and the comment
