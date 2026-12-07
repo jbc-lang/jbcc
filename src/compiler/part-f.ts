@@ -54,6 +54,7 @@ import {
   transactionStatement,
   writeStatement,
 } from './files.ts';
+import { clearselectStatement, readnextCall, savedListStatement, selectList, selectStatement } from './select-lists.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
@@ -290,7 +291,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.savedListStatement();
+    savedListStatement(this);
   } else if (
     this.word === 'FORMLIST' &&
     !this.matrices.has(this.word) &&
@@ -298,7 +299,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     this.advance();
     const source = this.temporary(this.expression());
-    const dest = this.selectList('TO', { quotedNumber: true });
+    const dest = selectList(this, 'TO', { quotedNumber: true });
     const setting = fileSetting(this);
     this.emit(`jbc_formlist(${source}, ${dest}, ${setting});`);
   } else if (
@@ -307,7 +308,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
     this.advance();
-    const dest = this.selectList('TO', { quotedNumber: true });
+    const dest = selectList(this, 'TO', { quotedNumber: true });
     const setting = fileSetting(this);
     this.emit(`jbc_selecte(${dest}, ${setting});`);
   } else if (
@@ -316,12 +317,12 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
     if (SELECT_WORDS.has(this.word)) {
-      this.selectStatement();
+      selectStatement(this);
     } else if (this.word === 'CLEARSELECT') {
-      this.clearselectStatement();
+      clearselectStatement(this);
     } else {
       const opening = this.current;
-      this.conditionalArms(opening, this.readnextCall());
+      this.conditionalArms(opening, readnextCall(this));
     }
   } else if (
     ['READT', 'REWIND', 'WEOF', 'WRITET'].includes(this.word) &&

@@ -37,6 +37,7 @@ import {
   subroutineExistsCall,
   utfCall,
 } from './calls.ts';
+import { readnextCall } from './select-lists.ts';
 
 /** api_call(token, arity, kind, form): the --api-scan hook. */
 export type ApiCall = (token: Token, arity: number, kind: string, form: string | null) => void;
@@ -779,7 +780,7 @@ export class Compiler {
       this.recordApiCall(opening, args === '0, NULL' ? 0 : 1);
       return this.postfix(this.temporary(`jbc_inmat(${args})`), locateSource);
     } else if (word === 'READNEXT' && (this.following!.kind === 'name' || this.following!.word === '@')) {
-      const call = this.readnextCall();
+      const call = readnextCall(this);
       return this.postfix(this.temporary(`${call} ? "1" : "0"`), locateSource);
     } else if ((word === 'ASSIGNED' || word === 'UNASSIGNED') && this.following!.word === '(') {
       const opening = this.current;
