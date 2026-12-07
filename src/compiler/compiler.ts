@@ -7,18 +7,16 @@
 import { Diagnostic, type Expr, Token } from '../core.ts';
 import { ASSIGNMENT_PREFIXES, EMULATIONS, RESERVED_WORDS, TAFJ_SYSTEM_NAMES } from '../tables.ts';
 import { directiveError } from '../lexer.ts';
-import { routineSignature, routineSymbol } from '../render.ts';
+import { type CallKinds, routineSignature, routineSymbol } from '../render.ts';
 import { cString } from '../text.ts';
 import type { CommonBlock, ForAssignments, Matrix } from '../matrix.ts';
+import type { Bound } from './matrices.ts';
 import { RuntimeFeatures } from './features.ts';
 import { parseUnit, renderUnit } from './unit.ts';
 
 /** api_call(token, arity, kind, form): the --api-scan hook. */
 export type ApiCall = (token: Token, arity: number, kind: string, form: string | null) => void;
 
-/** A component_members value: (access, kind, literal or signature, owner). */
-// any: the third element is a constant's literal or a member's signature,
-// whose shape the component export tooling decides.
 /** The key of assignmentFacts for an expression and a truth value. */
 export function factKey(value: Expr | null, truth: boolean): string {
   return `${value}\0${truth}`;
@@ -28,7 +26,16 @@ export function factKey(value: Expr | null, truth: boolean): string {
  * omitted ("") argument. */
 export type ArgumentKind = boolean | null;
 
-export type ComponentMember = readonly [string, string, any, string];
+/** A component member (componentMembers, from the T24 component export):
+ * its access, its kind ('constant', 'function', 'subroutine', ...), a
+ * constant's literal or a method's signature (each parameter's isMatrix;
+ * null when the export does not say), and its owner. */
+export type ComponentMember = readonly [
+  access: string,
+  kind: string,
+  value: string | readonly boolean[] | null,
+  owner: string,
+];
 
 /** Words that end a construct, only tested for membership. */
 export type Stops = ReadonlySet<string> | readonly string[];
@@ -92,8 +99,9 @@ export class Compiler {
   /** Label to tuple(self.for_stack) where it is defined. */
   labels: Map<string, readonly number[]>;
   targets: Map<string, number>;
-  // any: (target, kinds, is_function); kinds come from call_arguments.
-  calls: Array<[Token, any, boolean]>;
+  /** Each call to another routine: its target, its argument kinds and
+   * whether it is a function. */
+  calls: Array<[target: Token, kinds: CallKinds, isFunction: boolean]>;
   references: Token[];
   /** len(self.body) to (target word, tuple(self.for_stack)). */
   gotoSites: Map<number, readonly [string, readonly number[]]>;
@@ -114,8 +122,9 @@ export class Compiler {
   scalarFields: number;
   matrices: Map<string, Matrix>;
   pendingMatrices: Map<string, Token>;
-  // any: None, or (bounds, location) for a local array (compiler.py 5594).
-  localArrays: Map<string, any>;
+  /** A local array's field to its constant bounds and their C source
+   * location, or null when a bound is computed at run time. */
+  localArrays: Map<string, readonly [bounds: readonly Bound[], location: string] | null>;
   matParameterStorage: Set<string>;
   commons: Map<string, CommonBlock>;
   commonScalars: Map<string, string>;

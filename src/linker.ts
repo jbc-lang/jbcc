@@ -5,9 +5,14 @@ import { Diagnostic, host, packagePath, printStderr, readText, type Token } from
 import { joinPath, parentPath } from './paths.ts';
 import { ShellSyntaxError, joinShellWords, splitShellWords } from './shell.ts';
 import { compareCodePoints } from './jbc-text.ts';
-import { Compiler } from './compiler/index.ts';
-import { FEATURE_MACROS } from './compiler/features.ts';
-import { Preprocessor } from './preprocessor.ts';
+import {
+  type ApiCall,
+  Compiler,
+  type CompilerOptions,
+  type ComponentMember,
+  FEATURE_MACROS,
+} from './compiler/index.ts';
+import { type IncludeResolver, Preprocessor, type SourceFilter } from './preprocessor.ts';
 import { SOURCE_ENCODINGS } from './tables.ts';
 import { cString } from './text.ts';
 import {
@@ -30,12 +35,12 @@ export interface CompileUnitOptions {
   sourceEncoding?: string;
   separateExternalArities?: boolean;
   deferUnassignedReads?: boolean;
-  sourceFilter?: any; // any: a callable the Preprocessor owns the type of
-  includeResolver?: any; // any: a callable the Preprocessor owns the type of
-  nextWarning?: any; // any: a callable the Compiler owns the type of
-  apiCall?: any; // any: a callable the Compiler owns the type of
-  packageDirectives?: any; // any: a list the Preprocessor fills
-  componentMembers?: any; // any: R19 component settings the Compiler owns
+  sourceFilter?: SourceFilter | null;
+  includeResolver?: IncludeResolver | null;
+  nextWarning?: CompilerOptions['nextWarning'];
+  apiCall?: ApiCall | null;
+  packageDirectives?: Token[] | null;
+  componentMembers?: Map<string, ComponentMember> | null;
   browser?: boolean;
   includeDepth?: number | null;
   builtinIncludes?: boolean;
@@ -161,8 +166,8 @@ export interface CompileProgramOptions {
   sourceEncoding?: string;
   deferUnassignedReads?: boolean;
   browser?: boolean;
-  sourceFilter?: any; // any: see CompileUnitOptions
-  includeResolver?: any; // any: see CompileUnitOptions
+  sourceFilter?: SourceFilter | null;
+  includeResolver?: IncludeResolver | null;
   includeDepth?: number | null;
   builtinIncludes?: boolean;
   emulation?: string;

@@ -267,8 +267,9 @@ export function componentCall(
   { expression = false }: { expression?: boolean } = {},
 ): string | null {
   // A TypeError in Python if the member is None.
-  const [access, kind, signature0, owner] = componentCallMember(c, target.word)!;
-  let signature = signature0;
+  const [access, kind, value, owner] = componentCallMember(c, target.word)!;
+  // A method's value is its signature; only a constant's is a literal.
+  let signature = value as readonly boolean[] | null;
   // The member's table: the word up to its last point.
   const point = target.word.lastIndexOf('.');
   const table = point < 0 ? target.word : target.word.slice(0, point);

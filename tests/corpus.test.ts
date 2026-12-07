@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 
 import { setHost } from '../src/core.ts';
+import type { ComponentMember } from '../src/compiler/index.ts';
 import { compileProgram, type CompileUnitOptions } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { splitlines } from '../tools/corpus_py.ts';
@@ -960,7 +961,7 @@ async function utf_build(
     utf_routines?: Record<string, string>;
     utf_tables?: Record<string, string>;
     stub_missing?: boolean;
-    unit_options?: { stub_c_functions?: boolean; component_members?: Record<string, unknown[]> };
+    unit_options?: { stub_c_functions?: boolean; component_members?: Record<string, ComponentMember> };
   } = {},
 ): Promise<Run> {
   const unit_options: CompileUnitOptions | undefined = options.unit_options
@@ -1093,7 +1094,7 @@ test.concurrent('test_utf_matrix_parameter_dimensioned_after_add_param', async (
 test.concurrent('test_utf_native_components', async () => {
   // TF.List and TF.ErrorHandling answer from the runtime when the test
   // doesn't stub them.
-  const members: Record<string, unknown[]> = {};
+  const members: Record<string, ComponentMember> = {};
   for (const [name, kind] of [
     ['add', 'subroutine'],
     ['insert', 'subroutine'],
@@ -1101,13 +1102,13 @@ test.concurrent('test_utf_native_components', async () => {
     ['remove', 'function'],
     ['get', 'function'],
     ['size', 'function'],
-  ]) {
+  ] as const) {
     members[`tf.list.${name}`] = ['public', kind, null, 'tf.list'];
   }
   for (const [name, kind] of [
     ['setexception', 'subroutine'],
     ['consumeexception', 'function'],
-  ]) {
+  ] as const) {
     members[`tf.errorhandling.${name}`] = ['public', kind, null, 'tf.errorhandling'];
   }
   const result = await utf_build(compiler(), ['native.tut', 'SAMPLE.NATIVE.b'], {

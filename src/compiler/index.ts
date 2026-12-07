@@ -13,6 +13,8 @@
 //   files.ts           OPEN, READ, WRITE, DELETE, locks, transactions, tapes
 //   select-lists.ts    SELECT, READNEXT and saved lists
 //   io.ts              PRINT, PRINTER, HEADING, EXECUTE, GET(ARG.)
+//   features.ts        the parts of the C runtime a unit uses
 //   sets.ts            set operations for the assignment facts
 
-export { Compiler } from './compiler.ts';
+export { Compiler, type ApiCall, type CompilerOptions, type ComponentMember } from './compiler.ts';
+export { FEATURE_MACROS, RuntimeFeatures } from './features.ts';

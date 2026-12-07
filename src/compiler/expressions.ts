@@ -889,7 +889,7 @@ export function primary(c: Compiler, locateSource = false): Expr {
   } else if (componentConstant(c, word) !== null) {
     const [access, , literal, owner] = c.componentMembers.get(word.toLowerCase())!;
     checkComponentAccess(c, c.current, access, owner);
-    value = cString(literal);
+    value = cString(literal as string); // a constant's value is its literal
   } else if (c.current.kind === 'name') {
     value = c.readVariable(c.current, { possibleFunction: c.following!.word === '(' });
   } else if (c.current.kind === 'number') {
