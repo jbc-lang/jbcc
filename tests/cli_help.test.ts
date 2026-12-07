@@ -2,10 +2,10 @@
 import { expect, test } from 'bun:test';
 import path from 'node:path';
 
-import { CLI, ROOT, check } from './support.ts';
+import { CLI, ROOT, runOrThrow } from './support.ts';
 
 async function help_text(command: readonly string[]): Promise<string> {
-  const run = await check([...command, '--help']);
+  const run = await runOrThrow([...command, '--help']);
   return run.stdoutText;
 }
 

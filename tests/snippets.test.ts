@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { ROOT, compiler } from './support.ts';
+import { ROOT, nativeCompiler } from './support.ts';
 
 const SNIPPETS = path.join(ROOT, 'tests/snippets');
 
@@ -13,8 +13,8 @@ for (const name of readdirSync(SNIPPETS)
   .sort()) {
   test.concurrent(`snippet ${name}`, async () => {
     const source = path.join(SNIPPETS, name);
-    const result = await compiler().run_native(source);
-    expect(result.returncode, result.stderrText).toBe(0);
+    const result = await nativeCompiler().compileAndRun(source);
+    expect(result.status, result.stderrText).toBe(0);
     expect(result.stdout.equals(readFileSync(source.replace(/\.b$/, '.stdout')))).toBe(true);
     expect(result.stderrText).toBe('');
   });

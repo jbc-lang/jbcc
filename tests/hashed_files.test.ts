@@ -26,7 +26,17 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 
-import { C_FLAGS, CLI, ROOT, check, compiler, precompiled_runtime, pyFormat, run, tmp_path } from './support.ts';
+import {
+  C_FLAGS,
+  CLI,
+  ROOT,
+  runOrThrow,
+  nativeCompiler,
+  precompiledRuntime,
+  fillTemplate,
+  run,
+  temporaryDirectory,
+} from './support.ts';
 
 const HASHED = path.join(ROOT, 'tests/hashed');
 const STAMP = 1800000000; // the time TAFC's clock gave when it made the listings
@@ -99,7 +109,7 @@ type Call =
 
 /** Run calls through the jfiles models in one Python process. */
 async function jfiles(calls: Call[]): Promise<unknown[]> {
-  const result = await check(['python3', '-I', '-c', BRIDGE, path.join(ROOT, 'jfiles/src'), String(STAMP)], {
+  const result = await runOrThrow(['python3', '-I', '-c', BRIDGE, path.join(ROOT, 'jfiles/src'), String(STAMP)], {
     input: JSON.stringify(calls),
   });
   return JSON.parse(result.stdoutText) as unknown[];
@@ -130,11 +140,11 @@ async function keys(kind: Kind, file: string): Promise<Buffer[]> {
 async function build(source: string, directory: string): Promise<string> {
   mkdirSync(directory, { recursive: true });
   const c_file = path.join(directory, 'generated.c');
-  await check([...CLI, source, '-o', c_file]);
-  const runtime = precompiled_runtime();
-  const inputs = runtime ? runtime.compiler_inputs(c_file) : [c_file];
+  await runOrThrow([...CLI, source, '-o', c_file]);
+  const runtime = precompiledRuntime();
+  const inputs = runtime ? runtime.compilerInputs(c_file) : [c_file];
   const binary = path.join(directory, 'program');
-  await check(['cc', ...C_FLAGS, ...inputs, '-lm', '-o', binary]);
+  await runOrThrow(['cc', ...C_FLAGS, ...inputs, '-lm', '-o', binary]);
   return binary;
 }
 
@@ -157,7 +167,7 @@ let built: Promise<Programs> | undefined;
 /** The module-scoped `programs` fixture: every program built once. */
 function programs(): Promise<Programs> {
   built ??= (async () => {
-    const work = tmp_path('hashed-');
+    const work = temporaryDirectory('hashed-');
     const binaries = await Promise.all(
       PROGRAM_NAMES.map((name) => build(path.join(HASHED, name + '.b'), path.join(work, name))),
     );
@@ -182,7 +192,7 @@ function sortPairs(pairs: [Buffer, Buffer][]): [string, string][] {
 for (const [kind, name] of SCENARIOS) {
   test.concurrent(`test_scenario_matches_tafc[${kind}-${name}]`, async () => {
     const binaries = await programs();
-    const tmp = tmp_path();
+    const tmp = temporaryDirectory();
     const scenario = path.join(HASHED, kind, name + '.ops');
     const lines = readFileSync(scenario, 'utf8').split(/\r\n|\r|\n/);
     if (lines.at(-1) === '') lines.pop();
@@ -193,7 +203,7 @@ for (const [kind, name] of SCENARIOS) {
     await create(kind, model, params, method);
     const result = await run([binaries.ops, mine, scenario], { env: ENV });
     await replay(kind, lines.slice(1), model);
-    expect([result.returncode, latin1(result.stderr)]).toEqual([0, '']);
+    expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
     expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(HASHED, kind, name + '.list'))));
     expect(readFileSync(mine).equals(readFileSync(model))).toBe(true);
   });
@@ -203,12 +213,12 @@ for (const name of ['threshold', 'regrow']) {
   for (const kind of KINDS) {
     test.concurrent(`test_reads_file_made_by_tafc[${kind}-${name}]`, async () => {
       const binaries = await programs();
-      const tmp = tmp_path();
+      const tmp = temporaryDirectory();
       const fixtures = path.join(ROOT, 'jfiles/tests/fixtures', kind);
       const empty = path.join(tmp, 'none.ops');
       writeFileSync(empty, '');
       const result = await run([binaries.ops, path.join(fixtures, name), empty], { env: ENV });
-      expect([result.returncode, latin1(result.stderr)]).toEqual([0, '']);
+      expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
       expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(fixtures, name + '.list'))));
     });
   }
@@ -238,7 +248,7 @@ for (const search of [false, true]) {
     // With search, the file is found through JEDIFILEPATH.
     test.concurrent(`test_record_statements[${kind}-${search}]`, async () => {
       const binaries = await programs();
-      const tmp = tmp_path();
+      const tmp = temporaryDirectory();
       const home = path.join(tmp, 'files');
       mkdirSync(home);
       await create(kind, path.join(home, 'CUSTOMERS'));
@@ -247,8 +257,8 @@ for (const search of [false, true]) {
       mkdirSync(elsewhere);
       const env = search ? { ...ENV, JEDIFILEPATH: '/nowhere:' + home } : ENV;
       const result = await run([binaries.statements], { env, cwd: search ? elsewhere : home });
-      expect([result.returncode, result.stderrText]).toEqual([0, '']);
-      expect(result.stdoutText).toBe(pyFormat(STATEMENTS, { type: kind.toUpperCase() }));
+      expect([result.status, result.stderrText]).toEqual([0, '']);
+      expect(result.stdoutText).toBe(fillTemplate(STATEMENTS, { type: kind.toUpperCase() }));
       expect(sortPairs(await records(kind, path.join(home, 'CUSTOMERS')))).toEqual(
         sortPairs([
           [Buffer.from('2'), Buffer.from('Bob\xfeRome', 'latin1')],
@@ -263,11 +273,11 @@ for (const search of [false, true]) {
 for (const kind of KINDS) {
   test.concurrent(`test_file_that_cannot_be_written[${kind}]`, async () => {
     const binaries = await programs();
-    const file = path.join(tmp_path(), 'LOCKED');
+    const file = path.join(temporaryDirectory(), 'LOCKED');
     await create(kind, file);
     chmodSync(file, 0o444);
     const result = await run([binaries.failures, file], { env: ENV });
-    expect([result.returncode, result.stderrText]).toEqual([0, '']);
+    expect([result.status, result.stderrText]).toEqual([0, '']);
     expect(result.stdoutText).toBe('write error 24576 13\nno record 128\nselect 0\n');
   });
 }
@@ -275,12 +285,12 @@ for (const kind of KINDS) {
 for (const kind of KINDS) {
   test.concurrent(`test_damaged_file[${kind}]`, async () => {
     const binaries = await programs();
-    const file = path.join(tmp_path(), 'DAMAGED');
+    const file = path.join(temporaryDirectory(), 'DAMAGED');
     await create(kind, file);
     await replay(kind, ['W 1 65 10'], file);
     truncateSync(file, FRAME[kind] + 100);
     const result = await run([binaries.failures, file], { env: ENV });
-    expect([result.returncode, result.stderrText]).toEqual([0, '']);
+    expect([result.status, result.stderrText]).toEqual([0, '']);
     expect(result.stdoutText).toBe('write error 32768 22\nread error 32768 22\nselect 32768\n');
   });
 }
@@ -288,7 +298,7 @@ for (const kind of KINDS) {
 for (const kind of KINDS) {
   test.concurrent(`test_file_with_a_damaged_group[${kind}]`, async () => {
     const binaries = await programs();
-    const file = path.join(tmp_path(), 'DAMAGED');
+    const file = path.join(temporaryDirectory(), 'DAMAGED');
     await create(kind, file);
     await replay(kind, ['W 1 65 10', 'W 2 65 10'], file);
     const data = readFileSync(file);
@@ -296,27 +306,27 @@ for (const kind of KINDS) {
     expect(at).not.toBe(-1); // bytes.index raises when it is missing
     writeFileSync(file, Buffer.concat([data.subarray(0, at + 1), Buffer.from('A'), data.subarray(at + 2)]));
     const result = await run([binaries.failures, file], { env: ENV });
-    expect([result.returncode, result.stderrText]).toEqual([0, '']);
+    expect([result.status, result.stderrText]).toEqual([0, '']);
     expect(result.stdoutText).toBe('write error 32768 2007\nread error 32768 2007\nselect 32768\n');
   });
 }
 
 test.concurrent('test_short_jr_file_is_not_opened', async () => {
   const binaries = await programs();
-  const file = path.join(tmp_path(), 'SHORT');
+  const file = path.join(temporaryDirectory(), 'SHORT');
   await create('jr', file);
   truncateSync(file, 4000);
   const result = await run([binaries.failures, file], { env: ENV });
-  expect([result.returncode, result.stdoutText]).toEqual([0, 'no file\n']);
+  expect([result.status, result.stdoutText]).toEqual([0, 'no file\n']);
 });
 
 test.concurrent('test_other_files_are_not_opened', async () => {
   const binaries = await programs();
-  const tmp = tmp_path();
+  const tmp = temporaryDirectory();
   writeFileSync(path.join(tmp, 'TEXT'), 'JBC__HS4 is not all a file needs\n');
   for (const name of ['TEXT', 'ABSENT']) {
     const result = await run([binaries.failures, name], { env: ENV, cwd: tmp });
-    expect([result.returncode, result.stdoutText]).toEqual([0, 'no file\n']);
+    expect([result.status, result.stdoutText]).toEqual([0, 'no file\n']);
   }
 });
 
@@ -346,10 +356,10 @@ for (const name of ['create', 'ud']) {
   // create.commands, and `ud` the record statements on a UD file.
   test.concurrent(`test_program_matches_tafc[${name}]`, async () => {
     const binaries = await programs();
-    const tmp = tmp_path();
+    const tmp = temporaryDirectory();
     const args = name === 'create' ? [path.join(HASHED, 'create.commands')] : [];
     const result = await run([binaries[name as 'create' | 'ud'], ...args], { env: ENV, cwd: tmp });
-    expect([result.returncode, latin1(result.stderr)]).toEqual([0, '']);
+    expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
     expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(HASHED, name + '.tafc.stdout'))));
     const expected = readFileSync(path.join(HASHED, name + '.tafc.files'), 'utf8').split(/\r\n|\r|\n/);
     if (expected.at(-1) === '') expected.pop();
@@ -361,13 +371,13 @@ test.concurrent('test_ud_record_is_a_text_file', async () => {
   // Line feeds are field marks and one at the end is dropped; a directory
   // without `.jbase_header` is a UD file too (TAFC PB201214, observed
   // 2026-12-03 in the tafc-106034 image).
-  const c = compiler();
-  const folder = path.join(c.work, 'NOTES');
+  const c = nativeCompiler();
+  const folder = path.join(c.directory, 'NOTES');
   mkdirSync(folder);
   writeFileSync(path.join(folder, 'a'), 'x\ny');
   writeFileSync(path.join(folder, 'b'), '\n\nq\n\n');
   writeFileSync(path.join(folder, 'c]2fd'), 'slash\n');
-  const source = path.join(c.work, 'notes.b');
+  const source = path.join(c.directory, 'notes.b');
   writeFileSync(
     source,
     `    OPEN "NOTES" TO F ELSE CRT "no file" ; STOP
@@ -379,8 +389,8 @@ test.concurrent('test_ud_record_is_a_text_file', async () => {
     REPEAT
 `,
   );
-  const result = await c.run_native(source, { cwd: c.work, env: ENV });
-  expect([result.returncode, latin1(result.stderr)]).toEqual([0, '']);
+  const result = await c.compileAndRun(source, { cwd: c.directory, env: ENV });
+  expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
   expect(result.stdoutText).toBe('a=78FE79\nb=FEFE71FE\nc/d=736C617368\n');
 });
 
@@ -388,8 +398,8 @@ test.concurrent('test_q_pointer_opens_another_file', async () => {
   // A name without a data section opens through the dictionary record of
   // that name: the dictionary itself for "Q", and the file named in the
   // third field when there is one (TAFC PB201214, observed 2026-12-03).
-  const c = compiler();
-  const source = path.join(c.work, 'pointer.b');
+  const c = nativeCompiler();
+  const source = path.join(c.directory, 'pointer.b');
   writeFileSync(
     source,
     `    EXECUTE "CREATE-FILE STOCK 1 1" CAPTURING C
@@ -408,8 +418,8 @@ test.concurrent('test_q_pointer_opens_another_file', async () => {
     OPEN "ALIAS" TO A THEN CRT "opens" ELSE CRT "no alias"
 `,
   );
-  const result = await c.run_native(source, { cwd: c.work, env: ENV });
-  expect([result.returncode, latin1(result.stderr)]).toEqual([0, '']);
+  const result = await c.compileAndRun(source, { cwd: c.directory, env: ENV });
+  expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
   expect(result.stdoutText).toBe('Q\nnuts\nno alias\n');
 });
 
@@ -418,8 +428,8 @@ test.concurrent('test_recursive_delete_leaves_a_directory', async () => {
   // not come back (observed 2026-12-04; its loop over the entries skips `.`
   // without reading on). jbcc's own decision: the directory and what is in
   // it stay, and the word is reported as no file.
-  const c = compiler();
-  const source = path.join(c.work, 'recursive.b');
+  const c = nativeCompiler();
+  const source = path.join(c.directory, 'recursive.b');
   writeFileSync(
     source,
     `    EXECUTE "CREATE-FILE NOTES TYPE=UD" CAPTURING C
@@ -432,8 +442,8 @@ test.concurrent('test_recursive_delete_leaves_a_directory', async () => {
     OPEN "DICT", "PLACE/STOCK" TO F THEN CRT "its dictionary stays"
 `,
   );
-  const result = await c.run_native(source, { cwd: c.work, env: ENV });
-  expect([result.returncode, latin1(result.stderr)]).toEqual([0, '']);
+  const result = await c.compileAndRun(source, { cwd: c.directory, env: ENV });
+  expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
   expect(result.stdoutText).toBe(
     '[ 201 ] NOTES is not a file name|[ 201 ] PLACE is not a file name' +
       '|FILE PLACE/STOCK DELETED\n' +
@@ -445,8 +455,8 @@ test.concurrent('test_recursive_delete_leaves_a_directory', async () => {
 
 for (const type of ['J4', 'JR', 'J3', 'JP', 'UD']) {
   test.concurrent(`test_created_file_takes_records[${type}]`, async () => {
-    const c = compiler();
-    const source = path.join(c.work, 'made.b');
+    const c = nativeCompiler();
+    const source = path.join(c.directory, 'made.b');
     writeFileSync(
       source,
       `    EXECUTE "CREATE-FILE STOCK 1 3 TYPE=${type}"
@@ -459,8 +469,8 @@ for (const type of ['J4', 'JR', 'J3', 'JP', 'UD']) {
     READNEXT K THEN CRT "dictionary holds ":K ELSE CRT "empty dictionary"
 `,
     );
-    const result = await c.run_native(source, { cwd: c.work, env: ENV });
-    expect([result.returncode, latin1(result.stderr)]).toEqual([0, '']);
+    const result = await c.compileAndRun(source, { cwd: c.directory, env: ENV });
+    expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
     expect(result.stdoutText).toBe(
       `[ 417 ] File STOCK]D created , type = ${type}\n` +
         `[ 417 ] File STOCK created , type = ${type}\n` +
@@ -579,7 +589,7 @@ for (const mode of Object.keys(LOCKED)) {
   for (const kind of KINDS) {
     test.concurrent(`test_lock_of_another_process[${mode}-${kind}]`, async () => {
       const binaries = await programs();
-      const file = path.join(tmp_path(), 'SHARED');
+      const file = path.join(temporaryDirectory(), 'SHARED');
       await create(kind, file);
       const holder = await hold(binaries, mode, file);
       let result;
@@ -588,7 +598,7 @@ for (const mode of Object.keys(LOCKED)) {
       } finally {
         await let_go(holder);
       }
-      expect([result.returncode, result.stderrText]).toEqual([0, '']);
+      expect([result.status, result.stderrText]).toEqual([0, '']);
       expect(result.stdoutText).toBe(LOCKED[mode]!);
     });
   }
@@ -598,7 +608,7 @@ for (const [held, wanted] of ['UU', 'LU', 'FU', 'UF', 'FF', 'FW'].map((pair) => 
   for (const kind of KINDS) {
     test.concurrent(`test_statement_waits_for_another_process[${held}-${wanted}-${kind}]`, async () => {
       const binaries = await programs();
-      const file = path.join(tmp_path(), 'SHARED');
+      const file = path.join(temporaryDirectory(), 'SHARED');
       await create(kind, file);
       // FILELOCK holds up a write to a group that has a frame. The first
       // write to an empty JR file locks nothing in FILELOCK's range.
@@ -624,7 +634,7 @@ for (const [held, wanted] of ['UU', 'LU', 'FU', 'UF', 'FF', 'FW'].map((pair) => 
 
 test.concurrent('test_write_does_not_wait_for_a_record_lock', async () => {
   const binaries = await programs();
-  const file = path.join(tmp_path(), 'SHARED');
+  const file = path.join(temporaryDirectory(), 'SHARED');
   await create('j4', file);
   const holder = await hold(binaries, 'U', file);
   let result;
@@ -641,7 +651,7 @@ for (const params of ['small', 'large']) {
     // Four processes write, delete and read their own keys of one file.
     test.concurrent(`test_processes_share_a_file[${params}-${kind}]`, async () => {
       const binaries = await programs();
-      const file = path.join(tmp_path(), 'BUSY');
+      const file = path.join(temporaryDirectory(), 'BUSY');
       const sizes: Record<Kind, string> = { j4: '3', jr: '-', j3: '3,4', jp: '3' };
       await create(kind, file, params === 'small' ? sizes[kind] : '-');
       const count = 150;
@@ -675,7 +685,7 @@ for (const params of ['small', 'large']) {
 
 test.concurrent('test_status_of_a_file', async () => {
   const binaries = await programs();
-  const tmp = tmp_path();
+  const tmp = temporaryDirectory();
   for (const [kind, params] of [
     ['j4', '7,2'],
     ['jr', '-'],
@@ -686,7 +696,7 @@ test.concurrent('test_status_of_a_file', async () => {
   }
   mkdirSync(path.join(tmp, 'UD'));
   const result = await run([binaries.status], { env: ENV, cwd: tmp });
-  expect([result.returncode, result.stderrText]).toEqual([0, '']);
+  expect([result.status, result.stderrText]).toEqual([0, '']);
   const lines = result.stdoutText.split(/\r\n|\r|\n/);
   if (lines.at(-1) === '') lines.pop();
   const info = lines.filter((line) => line.startsWith('fileinfo '));
@@ -719,11 +729,11 @@ test.concurrent('test_status_of_a_file', async () => {
 for (const kind of KINDS) {
   test.concurrent(`test_deleted_file_stays_open[${kind}]`, async () => {
     const binaries = await programs();
-    const tmp = tmp_path();
+    const tmp = temporaryDirectory();
     await create(kind, path.join(tmp, 'GONE'));
     await create(kind, path.join(tmp, 'GONE]D'));
     const result = await run([binaries.deleted], { env: ENV, cwd: tmp });
-    expect([result.returncode, result.stderrText]).toEqual([0, '']);
+    expect([result.status, result.stderrText]).toEqual([0, '']);
     expect(result.stdoutText).toBe(
       'before one\nopenpath 1\nsystem 0\nafter one\nwritten two\nkeys 2\n' + 'opens again 0\nopenpath missing 128 2\n',
     );

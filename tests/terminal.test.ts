@@ -14,7 +14,17 @@ import { dlopen, ptr, type Pointer } from 'bun:ffi';
 import { closeSync, openSync, readFileSync, readdirSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 
-import { CLI, C_FLAGS, ROOT, check, compiler, expected_bytes, expected_text, run, type Run } from './support.ts';
+import {
+  CLI,
+  C_FLAGS,
+  ROOT,
+  runOrThrow,
+  nativeCompiler,
+  expectedBytes,
+  expectedText,
+  run,
+  type Run,
+} from './support.ts';
 
 // ------------------------------------------------------------------ libc
 
@@ -399,7 +409,7 @@ async function runWith(
   try {
     const [out, err] = await proc.communicate(options.timeout ?? 5);
     return {
-      returncode: proc.returncode!,
+      status: proc.returncode!,
       stdout: out,
       stderr: err,
       stdoutText: out.toString('utf8'),
@@ -422,7 +432,7 @@ function contains(haystack: Buffer, needle: string | Buffer) {
 }
 
 function triple(result: Run): [number, string, string] {
-  return [result.returncode, latin1(result.stdout), latin1(result.stderr)];
+  return [result.status, latin1(result.stdout), latin1(result.stderr)];
 }
 
 function io(name: string): string {
@@ -442,8 +452,8 @@ async function translateAndCc(
   cflags: string[] = [],
   extra: string[] = [],
 ) {
-  await check([...CLI, ...sources, '-o', c]);
-  await check(['cc', ...C_FLAGS, ...cflags, c, ...extra, '-o', binary]);
+  await runOrThrow([...CLI, ...sources, '-o', c]);
+  await runOrThrow(['cc', ...C_FLAGS, ...cflags, c, ...extra, '-o', binary]);
 }
 
 function globBytes(directory: string, prefix: string): string[] {
@@ -457,10 +467,10 @@ const CC_FLAGS_ENV = () => env({ CC_FLAGS: '-Wall -Wextra -Werror -pedantic' });
 // ------------------------------------------------------------------- tests
 
 test.concurrent('test_heading_terminal_pause', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('heading-terminal-pause.b');
-  const binary = path.join(compiler_.work, 'report');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'report');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const pty = openpty();
   const proc = new Popen([binary], { stdin: pty.slave, stdout: pty.slave });
   try {
@@ -474,7 +484,7 @@ test.concurrent('test_heading_terminal_pause', async () => {
       expect(await select(pty.master, 5), latin1(output)).toBe(true);
       output = Buffer.concat([output, osRead(pty.master, 1024)]);
     }
-    contains(output, expected_bytes('heading-terminal-pause.stdout'));
+    contains(output, expectedBytes('heading-terminal-pause.stdout'));
   } finally {
     proc.kill();
     closePty(pty);
@@ -482,11 +492,11 @@ test.concurrent('test_heading_terminal_pause', async () => {
 });
 
 test.concurrent('test_lptrhigh_tracks_current_print_destination', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('lptrhigh-print-destination.b');
-  const binary = path.join(compiler_.work, 'height');
-  await translateAndCc([source], compiler_.c, binary);
-  const environment = env({ JBCC_PRINT_DIR: compiler_.work });
+  const binary = path.join(compiler_.directory, 'height');
+  await translateAndCc([source], compiler_.cFile, binary);
+  const environment = env({ JBCC_PRINT_DIR: compiler_.directory });
 
   // The Python test sets the size with TIOCSWINSZ right after openpty.
   const pty = openpty([42, 80]);
@@ -495,8 +505,8 @@ test.concurrent('test_lptrhigh_tracks_current_print_destination', async () => {
     mode.oflag &= ~T.OPOST;
     tcsetattr(pty.slave, mode);
     let result = await runWith([binary], { stdin: 'inherit' as never, stdout: pty.slave, env: environment });
-    expect([result.returncode, latin1(result.stderr)]).toEqual([0, '']);
-    const expected = expected_bytes('lptrhigh-tracks-current-print-destination.stdout');
+    expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
+    const expected = expectedBytes('lptrhigh-tracks-current-print-destination.stdout');
     let output = Buffer.alloc(0);
     while (output.length < expected.length) {
       expect(await select(pty.master, 5), latin1(output)).toBe(true);
@@ -507,31 +517,31 @@ test.concurrent('test_lptrhigh_tracks_current_print_destination', async () => {
     result = await runWith([binary], { stdin: 'inherit' as never, env: environment });
     expect(triple(result)).toEqual([
       0,
-      latin1(expected_bytes('lptrhigh-tracks-current-print-destination_2.stdout')),
+      latin1(expectedBytes('lptrhigh-tracks-current-print-destination_2.stdout')),
       '',
     ]);
-    expect(globBytes(compiler_.work, 'unit-7-')).toEqual(['24\n', '24\n']);
+    expect(globBytes(compiler_.directory, 'unit-7-')).toEqual(['24\n', '24\n']);
   } finally {
     closePty(pty);
   }
 });
 
 test.concurrent('test_footing_terminal_pause_and_no_pause', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('footing-terminal-pause.b');
-  const binary = path.join(compiler_.work, 'footing');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'footing');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const pty = openpty();
   const proc = new Popen([binary], { stdin: pty.slave, stdout: pty.slave });
   try {
     const first = await read_until_quiet(pty.master, Buffer.alloc(0));
-    expect(latin1(first)).toBe(latin1(expected_bytes('footing-terminal-pause-and-no-pause.stdout')));
+    expect(latin1(first)).toBe(latin1(expectedBytes('footing-terminal-pause-and-no-pause.stdout')));
     expect(proc.running).toBe(true);
     writeMaster(pty.master, '\n');
     expect(await proc.wait(5)).toBe(0);
     const rest = await read_until_quiet(pty.master, Buffer.alloc(0));
-    contains(rest, expected_bytes('footing-terminal-pause-and-no-pause_2.stdout'));
-    expect(endsWith(rest, expected_bytes('footing-terminal-pause-and-no-pause_3.stdout')), latin1(rest)).toBe(true);
+    contains(rest, expectedBytes('footing-terminal-pause-and-no-pause_2.stdout'));
+    expect(endsWith(rest, expectedBytes('footing-terminal-pause-and-no-pause_3.stdout')), latin1(rest)).toBe(true);
   } finally {
     proc.kill();
     closePty(pty);
@@ -539,18 +549,18 @@ test.concurrent('test_footing_terminal_pause_and_no_pause', async () => {
 });
 
 test.concurrent('test_data_queues_input_and_hands_it_to_commands', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('data-queued-input.b');
-  const binary = path.join(compiler_.work, 'data');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'data');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const result = await run([binary], { input: 'fallback\n', timeout: 5 });
-  expect(result.returncode, result.stderrText).toBe(0);
-  expect(latin1(result.stdout)).toBe(latin1(expected_bytes('data-queues-input-and-hands-it-to-commands.stdout')));
+  expect(result.status, result.stderrText).toBe(0);
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('data-queues-input-and-hands-it-to-commands.stdout')));
   expect(latin1(result.stderr)).toBe('');
 });
 
 test.concurrent('test_ttyget_reads_pseudoterminal_settings', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   let source = io('ttyget-settings.b');
   const pty = openpty();
   try {
@@ -561,31 +571,31 @@ test.concurrent('test_ttyget_reads_pseudoterminal_settings', async () => {
     mode.lflag |= T.ISIG | T.ICANON | T.ECHO;
     mode.ispeed = mode.ospeed = T.B9600;
     tcsetattr(pty.slave, mode);
-    const canonical = await compiler_.run_native(source, { env: environment });
-    expect(triple(canonical)).toEqual([0, latin1(expected_bytes('ttyget-reads-pseudoterminal-settings.stdout')), '']);
+    const canonical = await compiler_.compileAndRun(source, { env: environment });
+    expect(triple(canonical)).toEqual([0, latin1(expectedBytes('ttyget-reads-pseudoterminal-settings.stdout')), '']);
 
     mode.lflag &= ~(T.ICANON | T.ECHO);
     mode.cc[T.VMIN] = 3;
     mode.cc[T.VTIME] = 2;
     tcsetattr(pty.slave, mode);
-    const noncanonical = await compiler_.run_native(source, { env: environment });
+    const noncanonical = await compiler_.compileAndRun(source, { env: environment });
     expect(triple(noncanonical)).toEqual([
       0,
-      latin1(expected_bytes('ttyget-reads-pseudoterminal-settings_2.stdout')),
+      latin1(expectedBytes('ttyget-reads-pseudoterminal-settings_2.stdout')),
       '',
     ]);
 
     source = io('timeout-terminal-handle.b');
-    const result = await compiler_.run_native(source, { env: environment });
-    expect(result.returncode).not.toBe(0);
-    contains(result.stderr, expected_text('ttyget-reads-pseudoterminal-settings.stderr', { source }));
+    const result = await compiler_.compileAndRun(source, { env: environment });
+    expect(result.status).not.toBe(0);
+    contains(result.stderr, expectedText('ttyget-reads-pseudoterminal-settings.stderr', { source }));
   } finally {
     closePty(pty);
   }
 });
 
 test.concurrent('test_ttyset_round_trip_and_validation', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const pty = openpty();
   try {
     const mode = tcgetattr(pty.slave);
@@ -596,8 +606,8 @@ test.concurrent('test_ttyset_round_trip_and_validation', async () => {
     const original = tcgetattr(pty.slave);
     const environment = env({ JBCC_TEST_PTY: ttyname(pty.slave) });
     const source = io('ttyset-round-trip.b');
-    const result = await compiler_.run_native(source, { env: environment });
-    expect(triple(result)).toEqual([0, latin1(expected_bytes('ttyset-round-trip-and-validation.stdout')), '']);
+    const result = await compiler_.compileAndRun(source, { env: environment });
+    expect(triple(result)).toEqual([0, latin1(expectedBytes('ttyset-round-trip-and-validation.stdout')), '']);
     const restored = tcgetattr(pty.slave);
     const local_mask = T.ICANON | T.ECHO | T.ISIG;
     expect([restored.iflag, restored.oflag, restored.cflag]).toEqual([original.iflag, original.oflag, original.cflag]);
@@ -609,15 +619,15 @@ test.concurrent('test_ttyset_round_trip_and_validation', async () => {
 });
 
 test.concurrent('test_cleardata_discards_the_queue_and_preserves_standard_input', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('cleardata-queued-input.b');
-  const binary = path.join(compiler_.work, 'cleardata');
-  await check([...CLI, '--tafj-syntax', source, '-o', compiler_.c]);
-  await check(['cc', ...C_FLAGS, compiler_.c, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'cleardata');
+  await runOrThrow([...CLI, '--tafj-syntax', source, '-o', compiler_.cFile]);
+  await runOrThrow(['cc', ...C_FLAGS, compiler_.cFile, '-o', binary]);
   const result = await run([binary], { input: 'pipe\n', timeout: 5 });
   expect(triple(result)).toEqual([
     0,
-    latin1(expected_bytes('cleardata-discards-the-queue-and-preserves-standard-input.stdout')),
+    latin1(expectedBytes('cleardata-discards-the-queue-and-preserves-standard-input.stdout')),
     '',
   ]);
 });
@@ -629,10 +639,10 @@ function at(seconds: number, offset: number) {
 }
 
 test.concurrent('test_date_and_time_in_local_timezone', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = programs('date-and-time.b');
-  const binary = path.join(compiler_.work, 'date');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'date');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const epoch = Date.UTC(1967, 11, 31);
   // These fixed offsets span 24 hours, so a UTC-only implementation fails.
   for (const [zone, offset] of [
@@ -640,7 +650,7 @@ test.concurrent('test_date_and_time_in_local_timezone', async () => {
     ['UTC-14', 14],
   ] as const) {
     const before = Math.floor(Date.now() / 1000);
-    const result = await check([binary], { env: env({ TZ: zone }) });
+    const result = await runOrThrow([binary], { env: env({ TZ: zone }) });
     const after = Math.floor(Date.now() / 1000);
     const lines = result.stdoutText.split(/\r\n|\r|\n/);
     if (lines.at(-1) === '') lines.pop();
@@ -680,49 +690,49 @@ time_t test_clock(time_t *out)
 `;
 
 test.concurrent('test_timedate_at_local_midnight', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = programs('timedate-midnight.b');
-  await check([...CLI, source, '-o', compiler_.c]);
+  await runOrThrow([...CLI, source, '-o', compiler_.cFile]);
 
   // Advance one second per read, starting at 2024-01-01 00:59:59 UTC.
-  const clock = path.join(compiler_.work, 'clock.c');
+  const clock = path.join(compiler_.directory, 'clock.c');
   writeFileSync(clock, TEST_CLOCK);
-  const binary = path.join(compiler_.work, 'timedate');
-  await check(['cc', ...C_FLAGS, '-Dtime=test_clock', compiler_.c, clock, '-o', binary]);
-  const result = await check([binary], { env: env({ TZ: 'UTC+1' }) });
-  expect(result.stdoutText).toBe(expected_text('timedate-at-local-midnight.stdout'));
+  const binary = path.join(compiler_.directory, 'timedate');
+  await runOrThrow(['cc', ...C_FLAGS, '-Dtime=test_clock', compiler_.cFile, clock, '-o', binary]);
+  const result = await runOrThrow([binary], { env: env({ TZ: 'UTC+1' }) });
+  expect(result.stdoutText).toBe(expectedText('timedate-at-local-midnight.stdout'));
   expect(result.stderrText).toBe('');
 });
 
 test.concurrent('test_timestamp_returns_utc_seconds_at_current_precision', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = programs('timestamp-clock.b');
   const clock = io('timestamp-clock.c');
-  const binary = path.join(compiler_.work, 'timestamp');
-  await check([...CLI, source, '-o', compiler_.c]);
-  await check(['cc', ...C_FLAGS, '-Dclock_gettime=test_clock_gettime', compiler_.c, clock, '-o', binary]);
-  const result = await check([binary], { env: env({ TZ: 'UTC+10' }) });
-  expect(result.stdoutText).toBe(expected_text('timestamp-returns-utc-seconds-at-current-precision.stdout'));
+  const binary = path.join(compiler_.directory, 'timestamp');
+  await runOrThrow([...CLI, source, '-o', compiler_.cFile]);
+  await runOrThrow(['cc', ...C_FLAGS, '-Dclock_gettime=test_clock_gettime', compiler_.cFile, clock, '-o', binary]);
+  const result = await runOrThrow([binary], { env: env({ TZ: 'UTC+10' }) });
+  expect(result.stdoutText).toBe(expectedText('timestamp-returns-utc-seconds-at-current-precision.stdout'));
   expect(result.stderrText).toBe('');
 });
 
 test.concurrent('test_startup_clock_is_shared_across_midnight', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const sources = path.join(ROOT, 'tests/routines/startup-clock');
   const main = path.join(sources, 'main.b');
   // Start one second before midnight in UTC+1.
-  const clock = path.join(compiler_.work, 'clock.c');
+  const clock = path.join(compiler_.directory, 'clock.c');
   writeFileSync(clock, TEST_CLOCK);
-  const binary = path.join(compiler_.work, 'startup-clock');
+  const binary = path.join(compiler_.directory, 'startup-clock');
   for (const [name, expected] of [
-    ['date-and-time.b', expected_text('startup-clock-is-shared-across-midnight_2.stdout')],
-    ['time-only.b', expected_text('startup-clock-is-shared-across-midnight_3.stdout')],
-    ['date-only.b', expected_text('startup-clock-is-shared-across-midnight_4.stdout')],
+    ['date-and-time.b', expectedText('startup-clock-is-shared-across-midnight_2.stdout')],
+    ['time-only.b', expectedText('startup-clock-is-shared-across-midnight_3.stdout')],
+    ['date-only.b', expectedText('startup-clock-is-shared-across-midnight_4.stdout')],
   ] as const) {
     const routine = path.join(sources, name);
-    await translateAndCc([main, routine], compiler_.c, binary, ['-Dtime=test_clock'], [clock]);
-    const result = await check([binary], { env: env({ TZ: 'UTC+1' }) });
-    expect(result.stdoutText, name).toBe(expected_text('startup-clock-is-shared-across-midnight.stdout') + expected);
+    await translateAndCc([main, routine], compiler_.cFile, binary, ['-Dtime=test_clock'], [clock]);
+    const result = await runOrThrow([binary], { env: env({ TZ: 'UTC+1' }) });
+    expect(result.stdoutText, name).toBe(expectedText('startup-clock-is-shared-across-midnight.stdout') + expected);
     expect(result.stderrText, name).toBe('');
   }
 });
@@ -731,8 +741,8 @@ for (const [id, fixture_name] of [['cursor-1', 'cursor_1.b']] as const) {
   test.concurrent(`test_cursor_coordinate_diagnostics[${id}]`, async () => {
     // A text coordinate is 0 with a warning, as in TAFC PB201214.
     const source = io(path.join('cursor-coordinate-diagnostics', fixture_name));
-    const result = await compiler().run_native(source);
-    expect(result.returncode, result.stderrText).toBe(0);
+    const result = await nativeCompiler().compileAndRun(source);
+    expect(result.status, result.stderrText).toBe(0);
     contains(result.stderr, 'warning: Non-numeric value -- ZERO USED');
   });
 }
@@ -744,58 +754,58 @@ for (const [id, fixture_name, output] of [
   test.concurrent(`test_negative_cursor_coordinate_is_the_one_argument_code[${id}]`, async () => {
     // TAFC: @(-1,0) is @(-1) and @(0,-1) is @(0) (tests/tafc/cursor-negative.b).
     const source = io(path.join('cursor-coordinate-diagnostics', fixture_name));
-    const result = await compiler().run_native(source);
-    expect([result.returncode, latin1(result.stdout)]).toEqual([0, output]);
+    const result = await nativeCompiler().compileAndRun(source);
+    expect([result.status, latin1(result.stdout)]).toEqual([0, output]);
   });
 }
 
 test.concurrent('test_input_from_pipe', async () => {
-  const compiler_ = compiler();
-  const binary = path.join(compiler_.work, 'input');
-  await check([...CLI, '--exe', io('input.b'), '-o', binary]);
+  const compiler_ = nativeCompiler();
+  const binary = path.join(compiler_.directory, 'input');
+  await runOrThrow([...CLI, '--exe', io('input.b'), '-o', binary]);
   const first = '  ' + 'x'.repeat(512) + '  ';
   let result = await run([binary], { input: Buffer.from(first + '\n\nlast', 'latin1'), timeout: 5 });
   // INPUT at the end of the input stops with status 6, as TAFC PB201214
   // does (tests/tafc/runtime-errors*.b).
-  expect(result.returncode, result.stderrText).toBe(6);
-  expect(latin1(result.stdout)).toBe(latin1(expected_bytes('input-from-pipe.stdout')));
+  expect(result.status, result.stderrText).toBe(6);
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('input-from-pipe.stdout')));
   result = await run([binary], { input: Buffer.from('a\0b\n', 'latin1'), timeout: 5 });
   // Byte 0 is kept, as in TAFC (tests/tafc/nul-input.b).
-  expect([result.returncode, latin1(result.stdout.subarray(0, 5))], result.stderrText).toEqual([6, '"a\x00b"']);
+  expect([result.status, latin1(result.stdout.subarray(0, 5))], result.stderrText).toEqual([6, '"a\x00b"']);
 });
 
 test.concurrent('test_positioned_input_from_pipe_writes_no_cursor', async () => {
   // Without a terminal INPUT writes neither the prompt nor the cursor
   // move (TAFC PB201214, tests/tafc/runtime-errors-input.b).
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('input-positioned.b');
-  const binary = path.join(compiler_.work, 'input');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'input');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const result = await run([binary], { input: 'first\nsecond\n', timeout: 5 });
   expect(triple(result)).toEqual([0, '[first]\n[second]\n', '']);
 });
 
 test.concurrent('test_length_limited_input_from_pipe', async () => {
-  const compiler_ = compiler();
-  const binary = path.join(compiler_.work, 'input');
-  await check([...CLI, '--exe', io('input-limit.b'), '-o', binary]);
+  const compiler_ = nativeCompiler();
+  const binary = path.join(compiler_.directory, 'input');
+  await runOrThrow([...CLI, '--exe', io('input-limit.b'), '-o', binary]);
   const result = await run([binary], { input: 'abcde\nx\nend', timeout: 5 });
-  expect(result.returncode, result.stderrText).toBe(0);
-  expect(latin1(result.stdout)).toBe(latin1(expected_bytes('length-limited-input-from-pipe.stdout')));
+  expect(result.status, result.stderrText).toBe(0);
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('length-limited-input-from-pipe.stdout')));
 });
 
 test.concurrent('test_inputclear_discards_only_terminal_typeahead', async () => {
-  const compiler_ = compiler();
-  const binary = path.join(compiler_.work, 'input');
+  const compiler_ = nativeCompiler();
+  const binary = path.join(compiler_.directory, 'input');
   const ptys: Pty[] = [];
   try {
     for (const fixture_name of ['input_1.b', 'input_2.b']) {
       const source = io(path.join('inputclear-discards-only-terminal-typeahead', fixture_name));
-      await check([...CLI, '--exe', source, '-o', binary]);
+      await runOrThrow([...CLI, '--exe', source, '-o', binary]);
       const result = await run([binary], { input: 'pipe\n', timeout: 5 });
-      expect(result.returncode, result.stderrText).toBe(0);
+      expect(result.status, result.stderrText).toBe(0);
       expect(latin1(result.stdout), fixture_name).toBe(
-        latin1(expected_bytes('inputclear-discards-only-terminal-typeahead.stdout')),
+        latin1(expectedBytes('inputclear-discards-only-terminal-typeahead.stdout')),
       );
       expect(latin1(result.stderr)).toBe('');
 
@@ -809,11 +819,11 @@ test.concurrent('test_inputclear_discards_only_terminal_typeahead', async () => 
       const proc = new Popen([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
       try {
         expect(latin1(await read_until(pty.master, '>')), fixture_name).toBe(
-          latin1(expected_bytes('inputclear-discards-only-terminal-typeahead_2.stdout')),
+          latin1(expectedBytes('inputclear-discards-only-terminal-typeahead_2.stdout')),
         );
         writeMaster(pty.master, 'fresh\n');
         expect(latin1(await read_until(pty.master, '\r\n')), fixture_name).toBe(
-          latin1(expected_bytes('inputclear-discards-only-terminal-typeahead_3.stdout')),
+          latin1(expectedBytes('inputclear-discards-only-terminal-typeahead_3.stdout')),
         );
         expect(await proc.wait(5)).toBe(0);
       } finally {
@@ -826,36 +836,36 @@ test.concurrent('test_inputclear_discards_only_terminal_typeahead', async () => 
 });
 
 test.concurrent('test_input_underscore_discards_excess_in_queue_and_pipe', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('input-underscore-discards-excess-in-queue-and-pipe.b');
-  const binary = path.join(compiler_.work, 'input');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'input');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const result = await run([binary], { input: 'first\nsecond\nlast', timeout: 5 });
-  expect(result.returncode, result.stderrText).toBe(0);
+  expect(result.status, result.stderrText).toBe(0);
   expect(latin1(result.stdout)).toBe(
-    latin1(expected_bytes('input-underscore-discards-excess-in-queue-and-pipe.stdout')),
+    latin1(expectedBytes('input-underscore-discards-excess-in-queue-and-pipe.stdout')),
   );
   expect(latin1(result.stderr)).toBe('');
 });
 
 test.concurrent('test_input_underscore_rings_bell_and_waits_for_enter', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('input-underscore-rings-bell-and-waits-for-enter.b');
-  const binary = path.join(compiler_.work, 'input');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'input');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const pty = openpty();
   const proc = new Popen([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
   try {
     expect(latin1(await read_until(pty.master, '>'))).toBe(
-      latin1(expected_bytes('input-underscore-rings-bell-and-waits-for-enter.stdout')),
+      latin1(expectedBytes('input-underscore-rings-bell-and-waits-for-enter.stdout')),
     );
     writeMaster(pty.master, 'ab');
     expect(latin1(await read_until(pty.master, '\x07'))).toBe(
-      latin1(expected_bytes('input-underscore-rings-bell-and-waits-for-enter_2.stdout')),
+      latin1(expectedBytes('input-underscore-rings-bell-and-waits-for-enter_2.stdout')),
     );
     writeMaster(pty.master, '\n');
     expect(latin1(await read_until(pty.master, '\r\n'))).toBe(
-      latin1(expected_bytes('input-underscore-rings-bell-and-waits-for-enter_3.stdout')),
+      latin1(expectedBytes('input-underscore-rings-bell-and-waits-for-enter_3.stdout')),
     );
     expect(await proc.wait(5)).toBe(0);
   } finally {
@@ -865,10 +875,10 @@ test.concurrent('test_input_underscore_rings_bell_and_waits_for_enter', async ()
 });
 
 test.concurrent('test_sleep_duration_and_default', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = programs('sleep.b');
-  const binary = path.join(compiler_.work, 'pause');
-  await check([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
+  const binary = path.join(compiler_.directory, 'pause');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
   for (const [args, minimum] of [
     [[], 1.0],
     [['.15'], 0.15],
@@ -876,27 +886,27 @@ test.concurrent('test_sleep_duration_and_default', async () => {
   ] as const) {
     const start = performance.now();
     const result = await runWith([binary, ...args], { argv0: 'pause' });
-    expect(result.returncode, result.stderrText).toBe(0);
+    expect(result.status, result.stderrText).toBe(0);
     expect((performance.now() - start) / 1000, `args ${args}`).toBeGreaterThanOrEqual(minimum);
-    expect(latin1(result.stdout)).toBe(latin1(expected_bytes('sleep-duration-and-default.stdout')));
+    expect(latin1(result.stdout)).toBe(latin1(expectedBytes('sleep-duration-and-default.stdout')));
   }
   for (const [value, message] of [
-    ['-0.1', expected_text('sleep-duration-and-default_2.stderr')],
-    ['later', expected_text('sleep-duration-and-default_2.stderr')],
-    ['08:30', expected_text('sleep-duration-and-default_3.stderr')],
+    ['-0.1', expectedText('sleep-duration-and-default_2.stderr')],
+    ['later', expectedText('sleep-duration-and-default_2.stderr')],
+    ['08:30', expectedText('sleep-duration-and-default_3.stderr')],
   ] as const) {
     const result = await runWith([binary, value], { argv0: 'pause' });
-    expect(result.returncode, value).not.toBe(0);
-    contains(result.stderr, expected_text('sleep-duration-and-default.stderr', { source }));
+    expect(result.status, value).not.toBe(0);
+    contains(result.stderr, expectedText('sleep-duration-and-default.stderr', { source }));
     contains(result.stderr, message);
   }
 });
 
 test.concurrent('test_msleep_milliseconds_and_default', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = programs('msleep.b');
-  const binary = path.join(compiler_.work, 'mpause');
-  await check([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
+  const binary = path.join(compiler_.directory, 'mpause');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
   for (const [args, minimum] of [
     [[], 0.001],
     [['150'], 0.15],
@@ -904,32 +914,32 @@ test.concurrent('test_msleep_milliseconds_and_default', async () => {
   ] as const) {
     const start = performance.now();
     const result = await runWith([binary, ...args], { argv0: 'mpause' });
-    expect(result.returncode, result.stderrText).toBe(0);
+    expect(result.status, result.stderrText).toBe(0);
     expect((performance.now() - start) / 1000, `args ${args}`).toBeGreaterThanOrEqual(minimum);
-    expect(latin1(result.stdout)).toBe(latin1(expected_bytes('sleep-duration-and-default.stdout')));
+    expect(latin1(result.stdout)).toBe(latin1(expectedBytes('sleep-duration-and-default.stdout')));
   }
   for (const value of ['-1', 'later']) {
     const result = await runWith([binary, value], { argv0: 'mpause' });
-    expect(result.returncode, value).not.toBe(0);
-    contains(result.stderr, expected_text('msleep-milliseconds-and-default.stderr', { source }));
-    contains(result.stderr, expected_text('msleep-milliseconds-and-default_2.stderr'));
+    expect(result.status, value).not.toBe(0);
+    contains(result.stderr, expectedText('msleep-milliseconds-and-default.stderr', { source }));
+    contains(result.stderr, expectedText('msleep-milliseconds-and-default_2.stderr'));
   }
 });
 
 test.concurrent('test_keyin_shares_queued_and_piped_input', async () => {
-  const compiler_ = compiler();
-  const binary = path.join(compiler_.work, 'keyin');
+  const compiler_ = nativeCompiler();
+  const binary = path.join(compiler_.directory, 'keyin');
   const source = io('keyin-shares-queued-and-piped-input.b');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const result = await run([binary], { input: 'xyz\n', timeout: 5 });
-  expect(triple(result)).toEqual([0, latin1(expected_bytes('keyin-shares-queued-and-piped-input.stdout')), '']);
+  expect(triple(result)).toEqual([0, latin1(expectedBytes('keyin-shares-queued-and-piped-input.stdout')), '']);
 });
 
 test.concurrent('test_keyin_reads_unedited_terminal_byte_and_restores_mode', async () => {
-  const compiler_ = compiler();
-  const binary = path.join(compiler_.work, 'keyin');
+  const compiler_ = nativeCompiler();
+  const binary = path.join(compiler_.directory, 'keyin');
   const source = io('keyin-reads-unedited-terminal-byte-and-restores-mode.b');
-  await check([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
+  await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
   const pty = openpty();
   try {
     const original = tcgetattr(pty.slave);
@@ -942,7 +952,7 @@ test.concurrent('test_keyin_reads_unedited_terminal_byte_and_restores_mode', asy
       try {
         expect(await proc.stdout!.until((data) => data.length > 0, 5), `value ${JSON.stringify(value)}`).toBe(true);
         expect(latin1(await proc.stdout!.readline())).toBe(
-          latin1(expected_bytes('keyin-reads-unedited-terminal-byte-and-restores-mode.stdout')),
+          latin1(expectedBytes('keyin-reads-unedited-terminal-byte-and-restores-mode.stdout')),
         );
         const deadline = performance.now() + 5000;
         let mode: Mode;
@@ -978,22 +988,22 @@ for (const [id, case_number, fn] of [
   ['in', 2, 'IN'],
 ] as const) {
   test.concurrent(`test_keyin_function_diagnostics[${id}]`, async () => {
-    const compiler_ = compiler();
+    const compiler_ = nativeCompiler();
     const source = io(path.join('keyin-function-diagnostics', `keyin_${case_number}.b`));
-    const result = await run([...CLI, source, '-o', compiler_.c]);
-    expect(result.returncode).not.toBe(0);
-    contains(result.stderr, expected_text('keyin-function-diagnostics.stderr', { source, function: fn }));
+    const result = await run([...CLI, source, '-o', compiler_.cFile]);
+    expect(result.status).not.toBe(0);
+    contains(result.stderr, expectedText('keyin-function-diagnostics.stderr', { source, function: fn }));
   });
 }
 
 test.concurrent('test_timed_input_restarts_after_each_byte', async () => {
-  const compiler_ = compiler();
-  const binary = path.join(compiler_.work, 'input');
-  await check([...CLI, '--exe', io('input-timeout.b'), '-o', binary]);
+  const compiler_ = nativeCompiler();
+  const binary = path.join(compiler_.directory, 'input');
+  await runOrThrow([...CLI, '--exe', io('input-timeout.b'), '-o', binary]);
   for (const data of ['x\n', 'x']) {
     const result = await run([binary], { input: data, timeout: 5 });
-    expect(result.returncode, result.stderrText).toBe(0);
-    expect(latin1(result.stdout)).toBe(latin1(expected_bytes('timed-input-restarts-after-each-byte.stdout')));
+    expect(result.status, result.stderrText).toBe(0);
+    expect(latin1(result.stdout)).toBe(latin1(expectedBytes('timed-input-restarts-after-each-byte.stdout')));
   }
   const proc = new Popen([binary], { stdin: 'pipe', stdout: 'pipe' });
   try {
@@ -1004,7 +1014,7 @@ test.concurrent('test_timed_input_restarts_after_each_byte', async () => {
     }
     expect(await proc.wait(5)).toBe(0);
     expect(latin1(await proc.stdout!.rest())).toBe(
-      latin1(expected_bytes('timed-input-restarts-after-each-byte_3.stdout')),
+      latin1(expectedBytes('timed-input-restarts-after-each-byte_3.stdout')),
     );
   } finally {
     proc.kill();
@@ -1012,22 +1022,22 @@ test.concurrent('test_timed_input_restarts_after_each_byte', async () => {
 });
 
 test.concurrent('test_timed_input_diagnostics', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   let source = io('timed-input-diagnostics/input.b');
-  let result = await run([...CLI, source, '-o', compiler_.c]);
-  expect(result.returncode).not.toBe(0);
-  contains(result.stderr, expected_text('timed-input-diagnostics.stderr', { source }));
+  let result = await run([...CLI, source, '-o', compiler_.cFile]);
+  expect(result.status).not.toBe(0);
+  contains(result.stderr, expectedText('timed-input-diagnostics.stderr', { source }));
   source = io('timed-input-diagnostics/input-variant-2.b');
-  result = await compiler_.run_native(source);
-  expect(result.returncode).not.toBe(0);
-  contains(result.stderr, expected_text('timed-input-diagnostics_2.stderr', { source }));
+  result = await compiler_.compileAndRun(source);
+  expect(result.status).not.toBe(0);
+  contains(result.stderr, expectedText('timed-input-diagnostics_2.stderr', { source }));
 });
 
 test.concurrent('test_input_negative_one_polls_without_consuming_bytes', async () => {
-  const compiler_ = compiler();
-  const binary = path.join(compiler_.work, 'input-poll');
+  const compiler_ = nativeCompiler();
+  const binary = path.join(compiler_.directory, 'input-poll');
   const source = io('input-negative-one-polls-without-consuming-bytes.b');
-  await check([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
+  await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
   const reader = preloadedPipe('z');
   let result: Run;
   try {
@@ -1037,21 +1047,21 @@ test.concurrent('test_input_negative_one_polls_without_consuming_bytes', async (
   }
   expect(triple(result)).toEqual([
     0,
-    latin1(expected_bytes('input-negative-one-polls-without-consuming-bytes.stdout')),
+    latin1(expectedBytes('input-negative-one-polls-without-consuming-bytes.stdout')),
     '',
   ]);
 });
 
 test.concurrent('test_input_negative_one_polls_an_empty_open_pipe', async () => {
-  const compiler_ = compiler();
-  const binary = path.join(compiler_.work, 'input-poll');
+  const compiler_ = nativeCompiler();
+  const binary = path.join(compiler_.directory, 'input-poll');
   const source = io('input-negative-one-polls-an-empty-open-pipe.b');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const proc = new Popen([binary], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
   try {
     expect(await proc.wait(5)).toBe(0);
     expect([latin1(await proc.stdout!.rest()), latin1(await proc.stderr!.rest())]).toEqual([
-      latin1(expected_bytes('input-negative-one-polls-an-empty-open-pipe.stdout')),
+      latin1(expectedBytes('input-negative-one-polls-an-empty-open-pipe.stdout')),
       '',
     ]);
   } finally {
@@ -1060,10 +1070,10 @@ test.concurrent('test_input_negative_one_polls_an_empty_open_pipe', async () => 
 });
 
 test.concurrent('test_input_negative_one_detects_terminal_typeahead', async () => {
-  const compiler_ = compiler();
-  const binary = path.join(compiler_.work, 'input-poll');
+  const compiler_ = nativeCompiler();
+  const binary = path.join(compiler_.directory, 'input-poll');
   const source = io('input-negative-one-detects-terminal-typeahead.b');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const pty = openpty();
   try {
     const original = tcgetattr(pty.slave);
@@ -1073,13 +1083,13 @@ test.concurrent('test_input_negative_one_detects_terminal_typeahead', async () =
     try {
       expect(await proc.stdout!.until((data) => data.length > 0, 5)).toBe(true);
       expect(latin1(await proc.stdout!.readline())).toBe(
-        latin1(expected_bytes('input-negative-one-detects-terminal-typeahead.stdout')),
+        latin1(expectedBytes('input-negative-one-detects-terminal-typeahead.stdout')),
       );
       writeMaster(pty.master, 'q');
       const [stdout, stderr] = await proc.communicate(5);
       expect([proc.returncode, latin1(stdout), latin1(stderr)]).toEqual([
         0,
-        latin1(expected_bytes('input-negative-one-detects-terminal-typeahead_2.stdout')),
+        latin1(expectedBytes('input-negative-one-detects-terminal-typeahead_2.stdout')),
         '',
       ]);
       expect(withoutPendin(tcgetattr(pty.slave))).toEqual(original);
@@ -1094,8 +1104,8 @@ test.concurrent('test_input_negative_one_detects_terminal_typeahead', async () =
 test.concurrent('test_input_text_length_continues', async () => {
   // TAFC PB201214 carries on after INPUT X, 'x'.
   const source = io('input-length-diagnostics/input_2.b');
-  const result = await compiler().run_native(source);
-  expect(result.returncode, result.stderrText).toBe(0);
+  const result = await nativeCompiler().compileAndRun(source);
+  expect(result.status, result.stderrText).toBe(0);
   contains(result.stderr, 'warning: Non-numeric value -- ZERO USED');
 });
 
@@ -1103,19 +1113,19 @@ for (const [id, fixture_name, message_fixture] of [
   ['input-1', 'input_1.b', 'input-length-diagnostics.stderr'],
 ] as const) {
   test.concurrent(`test_input_length_diagnostics[${id}]`, async () => {
-    const message = expected_text(message_fixture);
+    const message = expectedText(message_fixture);
     const source = io(path.join('input-length-diagnostics', fixture_name));
-    const result = await compiler().run_native(source);
-    expect(result.returncode).not.toBe(0);
-    contains(result.stderr, expected_text('input-length-diagnostics_3.stderr', { source, message }));
+    const result = await nativeCompiler().compileAndRun(source);
+    expect(result.status).not.toBe(0);
+    contains(result.stderr, expectedText('input-length-diagnostics_3.stderr', { source, message }));
   });
 }
 
 test.concurrent('test_hush_nonnumeric_operand', async () => {
   const source = io('hush-nonnumeric-operand.b');
-  const result = await compiler().run_native(source);
-  expect(result.returncode).not.toBe(0);
-  contains(result.stderr, expected_text('hush-nonnumeric-operand.stderr', { source }));
+  const result = await nativeCompiler().compileAndRun(source);
+  expect(result.status).not.toBe(0);
+  contains(result.stderr, expectedText('hush-nonnumeric-operand.stderr', { source }));
 });
 
 /** A Bun script that makes its standard input the controlling terminal and
@@ -1141,10 +1151,10 @@ throw new Error('execv failed');
 }
 
 test.concurrent('test_break_key_controls_terminal_interrupts', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('break-key-controls-terminal-interrupts.b');
-  const binary = path.join(compiler_.work, 'break-key');
-  await check([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
+  const binary = path.join(compiler_.directory, 'break-key');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: CC_FLAGS_ENV() });
   const pty = openpty();
   try {
     const mode = tcgetattr(pty.slave);
@@ -1153,7 +1163,7 @@ test.concurrent('test_break_key_controls_terminal_interrupts', async () => {
     tcsetattr(pty.slave, mode);
 
     // Attach the slave as the child's controlling terminal so VINTR sends SIGINT.
-    const launch = controllingTerminalLauncher(compiler_.work);
+    const launch = controllingTerminalLauncher(compiler_.directory);
     const proc = new Popen([process.execPath, launch, binary], {
       stdin: pty.slave,
       stdout: 'pipe',
@@ -1166,9 +1176,9 @@ test.concurrent('test_break_key_controls_terminal_interrupts', async () => {
       expect(latin1(proc.stdout!.take(expected.length))).toBe(latin1(expected));
     };
     try {
-      await expect_output(expected_bytes('break-key-controls-terminal-interrupts.stdout'));
+      await expect_output(expectedBytes('break-key-controls-terminal-interrupts.stdout'));
       writeMaster(pty.master, '\x03ok\n');
-      await expect_output(expected_bytes('break-key-controls-terminal-interrupts_2.stdout'));
+      await expect_output(expectedBytes('break-key-controls-terminal-interrupts_2.stdout'));
       writeMaster(pty.master, '\x03');
       expect(await proc.wait(5)).toBe(-SIGNALS.SIGINT!);
       expect(latin1(await proc.stderr!.rest())).toBe('');
@@ -1181,24 +1191,24 @@ test.concurrent('test_break_key_controls_terminal_interrupts', async () => {
 });
 
 test.concurrent('test_echo_controls_terminal_input_and_system24', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('echo-controls-terminal-input-and-system24.b');
-  const binary = path.join(compiler_.work, 'echo');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'echo');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const pty = openpty();
   const original = tcgetattr(pty.slave);
   const proc = new Popen([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
   try {
     expect(latin1(await read_until(pty.master, '>'))).toBe(
-      latin1(expected_bytes('echo-controls-terminal-input-and-system24.stdout')),
+      latin1(expectedBytes('echo-controls-terminal-input-and-system24.stdout')),
     );
     writeMaster(pty.master, 'secret\n');
     expect(latin1(await read_until(pty.master, '>'))).toBe(
-      latin1(expected_bytes('echo-controls-terminal-input-and-system24_2.stdout')),
+      latin1(expectedBytes('echo-controls-terminal-input-and-system24_2.stdout')),
     );
     writeMaster(pty.master, 'visible\n');
     expect(latin1(await read_until(pty.master, '1\r\n0\r\n'))).toBe(
-      latin1(expected_bytes('echo-controls-terminal-input-and-system24_3.stdout')),
+      latin1(expectedBytes('echo-controls-terminal-input-and-system24_3.stdout')),
     );
     expect(await proc.wait(5)).toBe(0);
     expect(withoutPendin(tcgetattr(pty.slave))).toEqual(original);
@@ -1209,12 +1219,12 @@ test.concurrent('test_echo_controls_terminal_input_and_system24', async () => {
 });
 
 test.concurrent('test_hush_terminal_input_and_printer', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('hush-terminal-input-and-printer.b');
-  const binary = path.join(compiler_.work, 'hush');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'hush');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const pty = openpty();
-  const environment = env({ JBCC_PRINT_DIR: compiler_.work });
+  const environment = env({ JBCC_PRINT_DIR: compiler_.directory });
   const proc = new Popen([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave, env: environment });
   try {
     const deadline = performance.now() + 5000;
@@ -1228,7 +1238,7 @@ test.concurrent('test_hush_terminal_input_and_printer', async () => {
       expect(await select(pty.master, 5), latin1(output)).toBe(true);
       output = Buffer.concat([output, osRead(pty.master, 1024)]);
     }
-    expect(latin1(output)).toBe(latin1(expected_bytes('hush-terminal-input-and-printer.stdout')));
+    expect(latin1(output)).toBe(latin1(expectedBytes('hush-terminal-input-and-printer.stdout')));
     expect(tcgetattr(pty.slave).lflag & T.ECHO).not.toBe(0);
     writeMaster(pty.master, 'ok\n');
     expect(await proc.wait(5)).toBe(0);
@@ -1236,14 +1246,14 @@ test.concurrent('test_hush_terminal_input_and_printer', async () => {
     proc.kill();
     closePty(pty);
   }
-  expect(globBytes(compiler_.work, 'unit-1-')).toEqual(['job\n']);
+  expect(globBytes(compiler_.directory, 'unit-1-')).toEqual(['job\n']);
 });
 
 test.concurrent('test_input_terminal_echo', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('input-terminal-echo.b');
-  const binary = path.join(compiler_.work, 'input');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'input');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const pty = openpty();
   try {
     const original = tcgetattr(pty.slave);
@@ -1255,20 +1265,20 @@ test.concurrent('test_input_terminal_echo', async () => {
 
     let proc = new Popen([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
     try {
-      expect(latin1(await until('?'))).toBe(latin1(expected_bytes('input-terminal-echo.stdout')));
+      expect(latin1(await until('?'))).toBe(latin1(expectedBytes('input-terminal-echo.stdout')));
       writeMaster(pty.master, 'ax');
-      expect(latin1(await until('x'))).toBe(latin1(expected_bytes('input-terminal-echo_2.stdout')));
+      expect(latin1(await until('x'))).toBe(latin1(expectedBytes('input-terminal-echo_2.stdout')));
       writeMaster(pty.master, Buffer.concat([Buffer.from([original.cc[T.VERASE]!]), Buffer.from('b\n')]));
-      expect(latin1(await until('?'))).toBe(latin1(expected_bytes('input-terminal-echo_3.stdout')));
+      expect(latin1(await until('?'))).toBe(latin1(expectedBytes('input-terminal-echo_3.stdout')));
       writeMaster(pty.master, 'c\n');
-      expect(latin1(await until('?'))).toBe(latin1(expected_bytes('input-terminal-echo_4.stdout')));
+      expect(latin1(await until('?'))).toBe(latin1(expectedBytes('input-terminal-echo_4.stdout')));
       writeMaster(pty.master, 'xy');
-      expect(latin1(await until('?'))).toBe(latin1(expected_bytes('input-terminal-echo_5.stdout')));
+      expect(latin1(await until('?'))).toBe(latin1(expectedBytes('input-terminal-echo_5.stdout')));
       writeMaster(pty.master, 'z');
-      expect(latin1(await until('?'))).toBe(latin1(expected_bytes('input-terminal-echo_6.stdout')));
+      expect(latin1(await until('?'))).toBe(latin1(expectedBytes('input-terminal-echo_6.stdout')));
       writeMaster(pty.master, 'ab');
       expect(await proc.wait(5)).toBe(0);
-      expect(latin1(await until('""\r\n'))).toBe(latin1(expected_bytes('input-terminal-echo_7.stdout')));
+      expect(latin1(await until('""\r\n'))).toBe(latin1(expectedBytes('input-terminal-echo_7.stdout')));
       check_mode_restored();
     } finally {
       proc.kill();
@@ -1276,7 +1286,7 @@ test.concurrent('test_input_terminal_echo', async () => {
 
     proc = new Popen([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
     try {
-      expect(latin1(await until('?'))).toBe(latin1(expected_bytes('input-terminal-echo.stdout')));
+      expect(latin1(await until('?'))).toBe(latin1(expectedBytes('input-terminal-echo.stdout')));
       proc.terminate();
       await proc.wait(5);
       check_mode_restored();
@@ -1289,11 +1299,11 @@ test.concurrent('test_input_terminal_echo', async () => {
 });
 
 test.concurrent('test_banner', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = programs('banner.b');
-  const binary = path.join(compiler_.work, 'banner');
-  await check([...CLI, '--exe', source, '-o', binary]);
-  const blank = expected_bytes('banner.stdout');
+  const binary = path.join(compiler_.directory, 'banner');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
+  const blank = expectedBytes('banner.stdout');
   const proc = new Popen([binary], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
   let frames: Buffer;
   try {
@@ -1331,10 +1341,10 @@ function splitlines(data: Buffer): Buffer[] {
 }
 
 test.concurrent('test_snake', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = programs('snake.b');
-  const binary = path.join(compiler_.work, 'snake');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'snake');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
   const pty = openpty();
   const [height, width] = [20, 40];
   let opening: Buffer;
@@ -1374,10 +1384,10 @@ test.concurrent('test_snake', async () => {
 });
 
 test.concurrent('test_life', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = programs('life.b');
-  const binary = path.join(compiler_.work, 'life');
-  await check([...CLI, '--exe', source, '-o', binary]);
+  const binary = path.join(compiler_.directory, 'life');
+  await runOrThrow([...CLI, '--exe', source, '-o', binary]);
 
   // The glider moves and the blinker turns vertical after one generation.
   const generations = [
@@ -1428,14 +1438,14 @@ test.concurrent('test_life', async () => {
 });
 
 test.concurrent('test_system14_input_queue', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = io('system14-input-queue.b');
-  const binary = path.join(compiler_.work, 'pending');
-  await translateAndCc([source], compiler_.c, binary);
+  const binary = path.join(compiler_.directory, 'pending');
+  await translateAndCc([source], compiler_.cFile, binary);
   const empty = openSync('/dev/null', 'r');
   try {
     const result = await runWith([binary], { stdin: empty });
-    expect(triple(result)).toEqual([0, latin1(expected_bytes('system14-input-queue.stdout')), '']);
+    expect(triple(result)).toEqual([0, latin1(expectedBytes('system14-input-queue.stdout')), '']);
   } finally {
     closeSync(empty);
   }
@@ -1443,17 +1453,17 @@ test.concurrent('test_system14_input_queue', async () => {
   const reader = preloadedPipe('abc');
   try {
     const result = await runWith([binary], { stdin: reader });
-    expect(triple(result)).toEqual([0, latin1(expected_bytes('system14-input-queue_2.stdout')), '']);
+    expect(triple(result)).toEqual([0, latin1(expectedBytes('system14-input-queue_2.stdout')), '']);
   } finally {
     closeSync(reader);
   }
 });
 
 test.concurrent('test_tty_name_with_terminal_and_redirected_input', async () => {
-  const compiler_ = compiler();
+  const compiler_ = nativeCompiler();
   const source = programs('tty-name-with-terminal-and-redirected-input.b');
-  const binary = path.join(compiler_.work, 'tty');
-  await translateAndCc([source], compiler_.c, binary);
+  const binary = path.join(compiler_.directory, 'tty');
+  await translateAndCc([source], compiler_.cFile, binary);
 
   const pty = openpty();
   try {
@@ -1461,14 +1471,14 @@ test.concurrent('test_tty_name_with_terminal_and_redirected_input', async () => 
     const devnull = openSync('/dev/null', 'r');
     for (const [stdin, expected] of [
       [pty.slave, terminal],
-      [devnull, latin1(expected_bytes('tty-name-with-terminal-and-redirected-input_2.stdout'))],
+      [devnull, latin1(expectedBytes('tty-name-with-terminal-and-redirected-input_2.stdout'))],
     ] as const) {
       const result = await runWith([binary], { stdin });
-      expect(result.returncode, result.stderrText).toBe(0);
+      expect(result.status, result.stderrText).toBe(0);
       expect(latin1(result.stdout), `stdin ${stdin}`).toBe(
-        latin1(expected_bytes('tty-name-with-terminal-and-redirected-input.stdout')) +
+        latin1(expectedBytes('tty-name-with-terminal-and-redirected-input.stdout')) +
           expected +
-          latin1(expected_bytes('tty-name-with-terminal-and-redirected-input_3.stdout')) +
+          latin1(expectedBytes('tty-name-with-terminal-and-redirected-input_3.stdout')) +
           expected.slice(0, 1) +
           '\n',
       );

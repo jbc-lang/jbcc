@@ -13,7 +13,7 @@ import path from 'node:path';
 import { Diagnostic, setHost } from '../src/core.ts';
 import { compileUnit } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { ROOT, jbcc, tmp_path } from './support.ts';
+import { ROOT, jbcc, temporaryDirectory } from './support.ts';
 
 setHost(nodeHost);
 
@@ -65,12 +65,12 @@ for (const source of ACCEPTS) {
 
 test.concurrent('test_tafc_strict_option', async () => {
   const source = path.join(SOURCES, 'rejects/write-else.b');
-  const command = [source, '-o', path.join(tmp_path(), 'program.c')];
-  expect((await jbcc(command)).returncode).toBe(0);
+  const command = [source, '-o', path.join(temporaryDirectory(), 'program.c')];
+  expect((await jbcc(command)).status).toBe(0);
   const strict = await jbcc([...command, '--tafc-strict']);
-  expect(strict.returncode).toBe(1);
+  expect(strict.status).toBe(1);
   expect(strict.stderrText).toBe(`${source}:2:21: TAFC rejects ELSE after WRITE (--tafc-strict)\n`);
   const both = await jbcc([...command, '--tafc-strict', '--tafj-syntax']);
-  expect(both.returncode).toBe(2);
+  expect(both.status).toBe(2);
   expect(both.stderrText).toContain('cannot be used together');
 });

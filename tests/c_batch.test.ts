@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import * as c_batch from '../tools/c_batch.ts';
-import { ROOT, check, run, tmp_path } from './support.ts';
+import { ROOT, runOrThrow, run, temporaryDirectory } from './support.ts';
 
 const b = (text: string): Buffer => Buffer.from(text, 'latin1');
 
@@ -47,7 +47,7 @@ async function cc(...units: string[]): Promise<number> {
       input: Buffer.concat([HEADER, c_batch.join(units.map((unit, i) => [b(unit), names[i]!] as const))]),
     },
   );
-  return result.returncode;
+  return result.status;
 }
 
 test.concurrent('test_declared_finds_a_units_names_and_macros', () => {
@@ -107,7 +107,7 @@ for (const [before, after] of [
 }
 
 test.concurrent('test_corpus_check_in_batches_reports_what_it_reports_unit_by_unit', async () => {
-  const tmp = tmp_path();
+  const tmp = temporaryDirectory();
   const sources: Record<string, string> = {
     'CALLS.TWO': 'SUBROUTINE CALLS.TWO(A)\nCALL TARGET(A, 1)\nRETURN\nEND\n',
     'CALLS.ONE': 'SUBROUTINE CALLS.ONE(A)\nCALL TARGET(A)\nRETURN\nEND\n',
@@ -119,9 +119,9 @@ test.concurrent('test_corpus_check_in_batches_reports_what_it_reports_unit_by_un
   };
   for (const [name, source] of Object.entries(sources)) writeFileSync(path.join(tmp, name), source);
   const command = [process.execPath, path.join(ROOT, 'tools/check_corpus.ts'), tmp];
-  const alone = await check([...command, '--c-batch', '1']);
-  const batched = await check([...command, '--c-batch', '4']);
-  const defaulted = await check(command);
+  const alone = await runOrThrow([...command, '--c-batch', '1']);
+  const batched = await runOrThrow([...command, '--c-batch', '4']);
+  const defaulted = await runOrThrow(command);
   expect(batched.stdoutText).toBe(alone.stdoutText);
   expect(alone.stdoutText).toBe(defaulted.stdoutText);
   expect(defaulted.stderrText).toBe(alone.stderrText);

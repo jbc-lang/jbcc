@@ -1,15 +1,15 @@
-// Shared test support for the Bun suites: a port of tests/compiler_support.py,
-// tests/conftest.py and tests/precompiled_runtime.py.
+// What the Bun suites share: the expected files, running processes,
+// temporary directories, and native programs.
 //
 // Native tests translate a program with the jbcc CLI (bin/jbcc.ts), compile
 // it with cc against the runtime object built once (tools/runtime_object.ts)
 // and run it. Set JBCC_EMBEDDED_RUNTIME=1 to compile the whole runtime into
-// every program instead, as `jbcc -o` and `--exe` do (pytest's
-// --embedded-runtime).
+// every program instead, as `jbcc -o` and `--exe` do.
 //
 // Everything that runs a process is async, so tests can run concurrently
 // (bun test --concurrent, and --parallel across files).
 
+import { expect } from 'bun:test';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -23,49 +23,52 @@ export const C_FLAGS: readonly string[] = ['-std=c99', '-Wall', '-Wextra', '-Wer
 
 // ----------------------------------------------------------- expected files
 
-export function expected_bytes(name: string): Buffer {
+/** A file of tests/expected. */
+export function expectedBytes(name: string): Buffer {
   return readFileSync(path.join(ROOT, 'tests/expected', name));
 }
 
-/** Python's str.format with named fields: {name} is replaced, {{ and }}
- * stand for braces. */
-export function pyFormat(text: string, fields: Record<string, unknown>): string {
+/** Fill a template's named fields: {name} is the field's value, {{ and }}
+ * stand for braces. A field that is not given throws. */
+export function fillTemplate(text: string, fields: Record<string, unknown>): string {
   return text.replace(/\{\{|\}\}|\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name: string | undefined) => {
     if (match === '{{') return '{';
     if (match === '}}') return '}';
-    if (!(name! in fields)) throw new Error(`KeyError: '${name}'`);
+    if (!(name! in fields)) throw new Error(`template field '${name}' is not given`);
     return String(fields[name!]);
   });
 }
 
-/** expected_text(name, **fields): the expected file as UTF-8 text, through
- * str.format when fields are given. */
-export function expected_text(name: string, fields?: Record<string, unknown>): string {
-  const text = expected_bytes(name).toString('utf8');
-  return fields && Object.keys(fields).length ? pyFormat(text, fields) : text;
+/** A file of tests/expected as UTF-8 text, with its fields filled when
+ * fields are given. */
+export function expectedText(name: string, fields?: Record<string, unknown>): string {
+  const text = expectedBytes(name).toString('utf8');
+  return fields && Object.keys(fields).length ? fillTemplate(text, fields) : text;
 }
 
 // ---------------------------------------------------------------- processes
 
+/** A finished process. */
 export type Run = {
-  returncode: number;
+  /** The exit status, or minus the signal number that killed it. */
+  status: number;
   stdout: Buffer;
   stderr: Buffer;
-  /** stdout and stderr decoded as UTF-8 (text=True in Python). */
+  /** stdout and stderr through decodeOutput. */
   stdoutText: string;
   stderrText: string;
 };
 
 export type RunOptions = {
   cwd?: string;
-  /** The whole environment, as Python's env= replaces it. */
+  /** The whole environment (process.env when not given; see withEnv). */
   env?: Record<string, string>;
   input?: string | Buffer | Uint8Array | null;
-  /** Seconds; a timeout throws, as subprocess.run's does. */
+  /** Seconds; the process is killed and run throws when it takes longer. */
   timeout?: number;
 };
 
-/** subprocess.run(command, capture_output=True, ...). */
+/** Run a command to its end, capturing stdout and stderr. */
 export async function run(command: readonly string[], options: RunOptions = {}): Promise<Run> {
   const child = Bun.spawn([...command], {
     cwd: options.cwd,
@@ -88,17 +91,15 @@ export async function run(command: readonly string[], options: RunOptions = {}):
   ]);
   const code = await child.exited;
   if (timer) clearTimeout(timer);
-  if (timedOut) throw new Error(`TimeoutExpired: ${command.join(' ')} after ${options.timeout} s`);
-  // A process killed by signal N has returncode -N, as in Python.
-  const returncode = child.signalCode ? -signalNumber(child.signalCode) : code;
+  if (timedOut) throw new Error(`${command.join(' ')} timed out after ${options.timeout} s`);
+  const status = child.signalCode ? -signalNumber(child.signalCode) : code;
   const out = Buffer.from(stdout);
   const err = Buffer.from(stderr);
-  return { returncode, stdout: out, stderr: err, stdoutText: pyText(out), stderrText: pyText(err) };
+  return { status, stdout: out, stderr: err, stdoutText: decodeOutput(out), stderrText: decodeOutput(err) };
 }
 
-/** Bytes decoded as Python's text=True does: UTF-8 with universal
- * newlines, so \r\n and \r read as \n. */
-export function pyText(bytes: Buffer): string {
+/** Output as text: UTF-8, with \r\n and \r read as \n. */
+export function decodeOutput(bytes: Buffer): string {
   return bytes.toString('utf8').replace(/\r\n?/g, '\n');
 }
 
@@ -122,11 +123,11 @@ function signalNumber(name: string): number {
   return SIGNALS[name] ?? 0;
 }
 
-/** subprocess.run(command, check=True): throws when the status is not 0. */
-export async function check(command: readonly string[], options: RunOptions = {}): Promise<Run> {
+/** run, throwing when the status is not 0. */
+export async function runOrThrow(command: readonly string[], options: RunOptions = {}): Promise<Run> {
   const result = await run(command, options);
-  if (result.returncode !== 0) {
-    throw new Error(`CalledProcessError: ${command.join(' ')} exited with ${result.returncode}\n${result.stderrText}`);
+  if (result.status !== 0) {
+    throw new Error(`${command.join(' ')} exited with ${result.status}\n${result.stderrText}`);
   }
   return result;
 }
@@ -136,20 +137,54 @@ export function jbcc(args: readonly string[], options: RunOptions = {}): Promise
   return run([...CLI, ...args], options);
 }
 
-// ------------------------------------------------------------- temp dirs
+/** process.env with these variables set and those in `drop` removed. */
+export function withEnv(set: Record<string, string> = {}, drop: readonly string[] = []): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[name] = value;
+  }
+  for (const name of drop) delete env[name];
+  return Object.assign(env, set);
+}
+
+// ---------------------------------------------------------------- bytes
+
+/** Bytes as a string of the same length, one character per byte, so that
+ * expect shows a readable difference. */
+export function latin1(data: Buffer | Uint8Array | string): string {
+  return (typeof data === 'string' ? Buffer.from(data) : Buffer.from(data)).toString('latin1');
+}
+
+/** Expect a run's status, stdout and stderr, comparing the output as bytes
+ * (a string is taken as UTF-8). */
+export function expectRun(
+  result: Pick<Run, 'status' | 'stdout' | 'stderr'>,
+  status: number,
+  stdout: Buffer | string,
+  stderr: Buffer | string,
+): void {
+  expect([result.status, latin1(result.stdout), latin1(result.stderr)]).toEqual([
+    status,
+    latin1(stdout),
+    latin1(stderr),
+  ]);
+}
+
+// ---------------------------------------------------- temporary directories
 
 const temporaries: string[] = [];
 
-/** Removes the directories tmp_path made. tests/setup.ts runs it after the
- * last test of each process: bun test does not emit process 'exit'. */
+/** Removes the directories temporaryDirectory made. tests/setup.ts runs it
+ * after the last test of each process: bun test does not emit process
+ * 'exit'. */
 export function removeTemporaries(): void {
   for (const directory of temporaries.splice(0)) rmSync(directory, { recursive: true, force: true });
 }
 
-/** pytest's tmp_path: a fresh directory, removed after the last test.
- * Like pytest's, it is a real path (/private/var/... on macOS, not the
- * /var/... symlink), which paths the CLI resolves are compared with. */
-export function tmp_path(prefix = 'jbcc-test-'): string {
+/** A fresh directory, removed after the last test. It is a real path
+ * (/private/var/... on macOS, not the /var/... symlink), which paths the
+ * CLI resolves are compared with. */
+export function temporaryDirectory(prefix = 'jbcc-test-'): string {
   const directory = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
   temporaries.push(directory);
   return directory;
@@ -163,7 +198,7 @@ let runtime: PrecompiledRuntime | null | undefined;
 /** The runtime object every native test links, built once per machine
  * and runtime version in a shared directory; null with the embedded
  * runtime. */
-export function precompiled_runtime(): PrecompiledRuntime | null {
+export function precompiledRuntime(): PrecompiledRuntime | null {
   if (runtime === undefined) {
     runtime = EMBEDDED ? null : new PrecompiledRuntime(path.join(tmpdir(), 'jbcc-bun-test-runtime'));
   }
@@ -179,7 +214,7 @@ export class PrecompiledRuntime {
 
   /** The cc inputs for a standalone program: the thin program after the
    * runtime header, and the runtime object. */
-  compiler_inputs(standalone: string): string[] {
+  compilerInputs(standalone: string): string[] {
     const parts = this.objects.split(readFileSync(standalone));
     if (parts === null) return [standalone];
     const [directory, hooks] = this.objects.forFeatures(parts[0]);
@@ -189,11 +224,11 @@ export class PrecompiledRuntime {
   }
 }
 
-// --------------------------------------------------------- NativeCompiler
+// --------------------------------------------------------- native programs
 
-/** header_options: jbcc options a test program asks for in a comment
- * line, as the TAFC probes do: "* jbcc-options: --tafj-syntax". */
-export function header_options(sources: readonly string[]): string[] {
+/** The jbcc options a test program asks for in a comment line, as the TAFC
+ * probes do: "* jbcc-options: --tafj-syntax". */
+export function headerOptions(sources: readonly string[]): string[] {
   const options: string[] = [];
   for (const source of sources) {
     let head: Buffer;
@@ -214,20 +249,20 @@ export function header_options(sources: readonly string[]): string[] {
   return options;
 }
 
+/** Builds and runs native programs in its own directory. */
 export class NativeCompiler {
-  readonly c: string;
+  readonly cFile: string;
 
   constructor(
-    readonly work: string,
+    readonly directory: string,
     readonly runtime: PrecompiledRuntime | null,
   ) {
-    this.c = path.join(work, 'generated.c');
+    this.cFile = path.join(directory, 'generated.c');
   }
 
-  /** Translate sources with jbcc, compile with cc and run the program:
-   * run_native(*sources, options=(), env=None, cwd=None, stdin=None,
-   * args=()). Translation or C compilation failures throw. */
-  async run_native(
+  /** Translate sources with jbcc, compile the C with cc and run the
+   * program. A translation or C compilation that fails throws. */
+  async compileAndRun(
     sources: string | readonly string[],
     {
       options = [],
@@ -244,17 +279,17 @@ export class NativeCompiler {
     } = {},
   ): Promise<Run> {
     const list = typeof sources === 'string' ? [sources] : [...sources];
-    await check([...CLI, ...header_options(list), ...options, ...list, '-o', this.c]);
-    const binary = path.join(this.work, 'program');
-    const inputs = this.runtime ? this.runtime.compiler_inputs(this.c) : [this.c];
-    await check(['cc', ...C_FLAGS, ...inputs, '-lm', '-o', binary]);
+    await runOrThrow([...CLI, ...headerOptions(list), ...options, ...list, '-o', this.cFile]);
+    const binary = path.join(this.directory, 'program');
+    const inputs = this.runtime ? this.runtime.compilerInputs(this.cFile) : [this.cFile];
+    await runOrThrow(['cc', ...C_FLAGS, ...inputs, '-lm', '-o', binary]);
     return run([binary, ...args], { input: stdin, timeout: 5, env, cwd });
   }
 }
 
-/** The `compiler` fixture: a NativeCompiler in a fresh directory. */
-export function compiler(): NativeCompiler {
-  return new NativeCompiler(tmp_path(), precompiled_runtime());
+/** A NativeCompiler in a fresh directory. */
+export function nativeCompiler(): NativeCompiler {
+  return new NativeCompiler(temporaryDirectory(), precompiledRuntime());
 }
 
 // ------------------------------------------------- unassigned reads
@@ -262,35 +297,33 @@ export function compiler(): NativeCompiler {
 /** The warning a runtime unassigned read gives, from the text of the
  * fatal error it replaced: jbcc warns, uses '' and continues, as TAFC
  * PB201214 does (TAFC-CROSSCHECK.md section 3). */
-export function unassigned_warning(expected: string): string {
+export function unassignedWarning(expected: string): string {
   return expected.replace(/: unassigned variable ('[^']*')$/gm, ': warning: unassigned variable $1 -- NULL USED');
 }
 
 /** The program warned about an unassigned read and went on. */
-export function assert_unassigned_warning(result: Run, expected: string): void {
-  if (result.returncode !== 0) throw new Error(`expected status 0, got ${result.returncode}\n${result.stderrText}`);
-  if (!result.stderrText.includes(unassigned_warning(expected))) {
-    throw new Error(`stderr lacks ${JSON.stringify(unassigned_warning(expected))}:\n${result.stderrText}`);
+export function expectUnassignedWarning(result: Run, expected: string): void {
+  if (result.status !== 0) throw new Error(`expected status 0, got ${result.status}\n${result.stderrText}`);
+  if (!result.stderrText.includes(unassignedWarning(expected))) {
+    throw new Error(`stderr lacks ${JSON.stringify(unassignedWarning(expected))}:\n${result.stderrText}`);
   }
 }
 
-/** Compare [returncode, stdout, stderr] with expected, except that an
+/** Compare [status, stdout, stderr] with expected, except that an
  * expected fatal unassigned read is now a warning after which the program
- * goes on (see unassigned_warning). */
-export function assert_run_matches(result: Run, expected: [number, Buffer | string, Buffer | string]): void {
+ * goes on (see unassignedWarning). */
+export function expectRunMatches(result: Run, expected: [number, Buffer | string, Buffer | string]): void {
   const [code, stdout, stderr] = expected;
   const text = typeof stderr === 'string' ? stderr : stderr.toString('utf8');
   if (code === 1 && /: unassigned variable '[^']*'$/m.test(text)) {
-    assert_unassigned_warning(result, text);
+    expectUnassignedWarning(result, text);
     return;
   }
   const same =
-    result.returncode === code &&
-    result.stdout.equals(Buffer.from(stdout)) &&
-    result.stderr.equals(Buffer.from(stderr));
+    result.status === code && result.stdout.equals(Buffer.from(stdout)) && result.stderr.equals(Buffer.from(stderr));
   if (!same) {
     throw new Error(
-      `run differs:\n  status ${result.returncode} vs ${code}\n  stdout ${JSON.stringify(result.stdoutText)}\n` +
+      `run differs:\n  status ${result.status} vs ${code}\n  stdout ${JSON.stringify(result.stdoutText)}\n` +
         `  expected ${JSON.stringify(Buffer.from(stdout).toString('utf8'))}\n  stderr ${JSON.stringify(result.stderrText)}\n` +
         `  expected ${JSON.stringify(text)}`,
     );

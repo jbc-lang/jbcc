@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import * as crosscheck from '../tools/tafc_crosscheck/crosscheck.ts';
-import { CLI, ROOT, check, compiler, run } from './support.ts';
+import { CLI, ROOT, runOrThrow, nativeCompiler, run } from './support.ts';
 
 function sortedGlob(directory: string, suffix: string): string[] {
   return readdirSync(path.join(ROOT, directory))
@@ -34,7 +34,7 @@ for (const probe of PROBES) {
     continue;
   }
   test.concurrent(`test_probe_matches_tafc[${name}]`, async () => {
-    const work = compiler().work;
+    const work = nativeCompiler().directory;
     const data = crosscheck.assemble(probe);
     const options = crosscheck.OPTIONS_RE.exec(data);
     const extra = options ? crosscheck.words(Buffer.from(options[1]!, 'latin1').toString('utf8')) : [];
@@ -42,7 +42,7 @@ for (const probe of PROBES) {
     const [main, companions] = crosscheck.splitPrograms(data);
     for (const [companion, source] of companions) {
       writeFileSync(path.join(work, companion + '.b'), crosscheck.bufferOf(source));
-      await check([...CLI, '--emulation', emulation, ...extra, '--exe', companion + '.b', '-o', companion], {
+      await runOrThrow([...CLI, '--emulation', emulation, ...extra, '--exe', companion + '.b', '-o', companion], {
         cwd: work,
       });
     }
@@ -54,7 +54,7 @@ for (const probe of PROBES) {
       writeFileSync(subroutines[subroutines.length - 1]!, crosscheck.bufferOf(subSource));
     }
     const binary = path.join(work, 'probe');
-    await check([...CLI, '--emulation', emulation, ...extra, '--exe', source, ...subroutines, '-o', binary]);
+    await runOrThrow([...CLI, '--emulation', emulation, ...extra, '--exe', source, ...subroutines, '-o', binary]);
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) {
       if (k !== 'COLUMNS' && k !== 'LINES' && v !== undefined) env[k] = v;
