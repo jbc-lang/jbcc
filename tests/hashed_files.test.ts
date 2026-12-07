@@ -1,5 +1,6 @@
-// A port of tests/test_hashed_files.py: jBASE files on disk through the
-// record statements: the hashed types J4, JR, J3 and JP, and UD directories.
+// jBASE files on disk through the record statements: the hashed types J4,
+// JR, J3 and JP, and UD directories. The pytest twin is
+// tests/test_hashed_files.py.
 //
 // tests/hashed/j4, jr, j3 and jp hold scenarios: operations (`*.ops`) and
 // the listing TAFC PB201214 printed after applying them (`*.list`, observed

@@ -1,5 +1,5 @@
-// A port of tests/test_session.py: environment, invocation, EXECUTE and
-// user-session system variables.
+// Environment, invocation, EXECUTE and user-session system variables. The
+// pytest twin is tests/test_session.py.
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';

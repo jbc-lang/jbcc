@@ -1,5 +1,5 @@
-// A port of tests/test_routines.py: programs linked with external
-// subroutines and functions, and the build modes (--exe, --run).
+// Programs linked with external subroutines and functions, and the build
+// modes (--exe, --run). The pytest twin is tests/test_routines.py.
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

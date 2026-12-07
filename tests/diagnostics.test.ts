@@ -1,5 +1,5 @@
-// A port of tests/test_diagnostics.py: compile-time and runtime diagnostics,
-// the preprocessor, source encodings and byte conversions.
+// Compile-time and runtime diagnostics, the preprocessor, source encodings
+// and byte conversions. The pytest twin is tests/test_diagnostics.py.
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

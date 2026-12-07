@@ -1,14 +1,13 @@
-// Terminal, input and clock behaviour (the pytest twin is
-// tests/test_terminal.py).
+// Terminal, input and clock behaviour. The pytest twin is
+// tests/test_terminal.py.
 //
 // The tests drive pseudo-terminals through libc. Bun's own `terminal` spawn
-// option puts every stdio stream of the child on a new
-// pty and exposes neither c_cc nor the line speeds, so this file reaches
+// option puts every stdio stream of the child on a new pty and exposes neither c_cc nor the line speeds, so this file reaches
 // libc through bun:ffi instead: openpty, tcgetattr/tcsetattr, cfget/cfset
 // speed, ttyname, poll, read, pipe and ioctl(FIOCLEX). A window size is set
 // through openpty's winsize argument (ioctl is variadic, which bun:ffi cannot
 // call with a pointer on Apple arm64). The controlling-terminal launcher of
-// test_break_key_controls_terminal_interrupts is a small Bun script doing
+// 'break key controls terminal interrupts' is a small Bun script doing
 // ioctl(0, TIOCSCTTY) and execv.
 import { describe, expect, test } from 'bun:test';
 import { dlopen, ptr, type Pointer } from 'bun:ffi';

@@ -1,7 +1,7 @@
-// A port of tests/test_corpus.py: the corpus checker (tools/check_corpus.ts),
+// The corpus checker (tools/check_corpus.ts),
 // API coverage (tools/api_coverage.ts), the R19 component readers
 // (tools/t24_components.ts), missing backends, UTF unit tests and the
-// runtime object.
+// runtime object. The pytest twin is tests/test_corpus.py.
 import { describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { dlopen } from 'bun:ffi';

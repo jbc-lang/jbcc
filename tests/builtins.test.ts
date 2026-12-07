@@ -1,5 +1,6 @@
-// A port of tests/test_builtins.py: built-in functions and statements,
-// their diagnostics, and element-wise operations as TAFC PB201214 runs them.
+// Built-in functions and statements, their diagnostics, and element-wise
+// operations as TAFC PB201214 runs them. The pytest twin is
+// tests/test_builtins.py.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

@@ -1,6 +1,6 @@
 // The programs of tests/programs whose expected output came from TAFC
 // PB201214, with whether jbcc warns on them: builtins.test.ts runs them
-// (test_element_operations_follow_tafc) and tools/probe_coverage.ts counts
+// ('element operations follow TAFC') and tools/probe_coverage.ts counts
 // them as evidence. tests/test_builtins.py holds the Python twin.
 // builtins.test.ts says what the programs check.
 

@@ -1,4 +1,6 @@
-// A port of tests/test_control_flow.py.
+// Control flow: the example programs, STOP and ABORT, loops, FOR, jumps and
+// RETURN TO, CLEAR, COMMON, DIM and matrices, and the definite-assignment
+// checks along these paths. The pytest twin is tests/test_control_flow.py.
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';

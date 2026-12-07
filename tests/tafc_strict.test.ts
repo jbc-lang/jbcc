@@ -1,6 +1,5 @@
-// A port of tests/test_tafc_strict.py.
-//
-// --tafc-strict: jbcc refuses what TAFC PB201214's jcompile refuses.
+// --tafc-strict: jbcc refuses what TAFC PB201214's jcompile refuses. The
+// pytest twin is tests/test_tafc_strict.py.
 //
 // Each source in tests/programs/tafc-strict was compiled alone by TAFC
 // (`just tafc-compile`, observed reference runs; UT-TAFC-COMPILE-CHECK.md):

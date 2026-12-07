@@ -1,4 +1,6 @@
-// A port of tests/test_builtin_includes.py.
+// jbcc's built-in JBC.h: used when no JBC.h is on the include path, by the
+// browser build too, and left out with --no-builtin-includes. The pytest
+// twin is tests/test_builtin_includes.py.
 import { expect, test } from 'bun:test';
 import { copyFileSync } from 'node:fs';
 import path from 'node:path';

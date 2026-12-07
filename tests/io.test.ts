@@ -1,5 +1,5 @@
-// A port of tests/test_io.py: sequential, OS, record, list, printer and
-// tape I/O statements.
+// Sequential, OS, record, list, printer and tape I/O statements. The pytest
+// twin is tests/test_io.py.
 import { describe, expect, test } from 'bun:test';
 import { dlopen, FFIType } from 'bun:ffi';
 import {

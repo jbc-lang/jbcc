@@ -1,7 +1,7 @@
-// A port of tests/test_c_batch.py: several units' C in one cc run
-// (tools/cBatch.ts, check_corpus --c-batch).
+// Several units' C in one cc run (tools/c_batch.ts, check_corpus
+// --c-batch). The pytest twin is tests/test_c_batch.py.
 //
-// The C is a latin-1 Buffer here, as tools/cBatch.ts reads it.
+// The C is a latin-1 Buffer here, as tools/c_batch.ts reads it.
 import { describe, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';

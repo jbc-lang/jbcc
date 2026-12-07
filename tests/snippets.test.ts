@@ -1,5 +1,5 @@
-// A port of tests/test_snippets.py: every tests/snippets/*.b prints its
-// .stdout, with status 0 and nothing on stderr.
+// Every tests/snippets/*.b prints its .stdout, with status 0 and nothing on
+// stderr. The pytest twin is tests/test_snippets.py.
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
