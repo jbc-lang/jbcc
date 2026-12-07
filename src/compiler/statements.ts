@@ -5,7 +5,6 @@
 import type { Compiler } from './compiler.ts';
 import { Token } from '../core.ts';
 import {
-  ASSIGNMENTS,
   ASSIGNMENT_PREFIXES,
   CONCATENATION,
   LOOP_BOUNDARIES,
@@ -17,8 +16,8 @@ import {
 } from '../tables.ts';
 import { isLabel } from '../lexer.ts';
 import { cString } from '../text.ts';
-import { ForAssignments } from '../matrix.ts';
-import { declaration, matbuildStatement, matparseStatement, matrixAssignment, matrixSlot } from './matrices.ts';
+
+import { declaration, matbuildStatement, matparseStatement, matrixAssignment } from './matrices.ts';
 import {
   cFunctionCall,
   cFunctionDeclaration,
@@ -77,8 +76,8 @@ import {
   loopStatement,
   terminationStatement,
 } from './control-flow.ts';
-import { assignmentIndices, clearStatement, prefixStep, stepValue, variableSlot } from './assignment.ts';
-import { arithmetic, bracketArguments, cursorExpression, expression, ignoredExpression } from './expressions.ts';
+import { assignmentStatement, clearStatement, prefixStep, variableSlot } from './assignment.ts';
+import { cursorExpression, expression, ignoredExpression } from './expressions.ts';
 
 export function sequence(c: Compiler, stops: Set<string>, opening: Token | null = null): void {
   const enclosingStops = c.statementStops;
@@ -777,94 +776,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
   } else if (STEP_OPERATORS.has(c.word)) {
     prefixStep(c, true);
   } else if (c.current.kind === 'name') {
-    const start = c.current;
-    const assignments: ForAssignments | null = c.forAssignments.length ? c.forAssignments.at(-1)! : null;
-    const firstRead = assignments ? assignments.reads.length : 0;
-    c.advance();
-    const matrix = c.usesMatrix(start.word, c.word);
-    let var_ = matrix ? matrixSlot(c, start, false, true) : null;
-    const indices = assignmentIndices(c);
-    let substring: string | null = null;
-    let delimited = false;
-    if (c.word === '[') {
-      const location = c.location(c.current);
-      const bounds = bracketArguments(c, 1, 3);
-      delimited = bounds.length === 3;
-      if (bounds.length === 1) {
-        bounds.unshift('NULL');
-      }
-      substring = `${bounds.join(', ')}, ${location}`;
-    }
-    const operator = c.current;
-    if (STEP_OPERATORS.has(c.word)) {
-      if (indices || substring) {
-        c.error('increment and decrement require a variable or matrix element');
-      }
-      c.advance();
-      stepValue(c, start, operator, var_ || c.variable(start.word));
-      return;
-    }
-    if (!ASSIGNMENTS.has(c.word)) {
-      c.error(`unsupported statement '${start.word}'`, start);
-    }
-    c.advance();
-    let value = expression(c);
-    var_ = var_ || c.variable(start.word);
-    const base = `(${var_}.value ? ${var_}.value : "")`;
-    // TAFC PB201214 compiles Text[1] += 1 too: the substring is read,
-    // changed and written back.
-    const compound = operator.word !== '=';
-    let text = base;
-    let previous: string = base;
-    if (compound) {
-      if (!matrix && !c.assigned.has(start.word) && !c.maybeAssigned.has(start.word) && !c.hasUnstructuredJumps) {
-        c.unassignedRead(start, `unassigned variable '${start.word}'`);
-      }
-      previous = String(c.checkedRead(var_, start));
-    }
-    if (indices && (substring || compound)) {
-      text = c.temporary(`jbc_array(${previous}, ${indices}, NULL)`);
-    }
-    if (compound) {
-      let old = indices ? text : previous;
-      if (delimited) {
-        text = old;
-      } else {
-        if (substring) {
-          old = c.temporary(`jbc_substring(${old}, ${substring}, NULL)`);
-          if (operator.word !== ':=') {
-            // TAFC PB201214 takes text in the substring as 0
-            // without a warning: 'abc'[1] += 1 gives ab1.
-            old = c.temporary(`jbc_quiet_number(${old})`);
-          }
-        }
-        if (operator.word === ':=') {
-          value = c.temporary(`jbc_concat(${old}, ${value})`);
-        } else {
-          value = arithmetic(c, operator, old, value, operator.word[0]!);
-        }
-      }
-    }
-    if (delimited) {
-      const append = Number(operator.word === ':=');
-      value = c.temporary(`jbc_field_replace(${text}, ${substring}, ${value}, ${append})`);
-    } else if (substring) {
-      value = c.temporary(`jbc_substring(${text}, ${substring}, ${value})`);
-    }
-    if (indices) {
-      value = c.temporary(`jbc_array(${base}, ${indices}, ${value})`);
-    }
-    c.emit(`jbc_assign_value(&${var_}, ${value});`);
-    if (!matrix) {
-      c.assigned.add(start.word);
-      if (
-        assignments &&
-        !compound &&
-        !assignments.reads.slice(firstRead).some(([, token]) => token.word === start.word)
-      ) {
-        assignments.initializers.add(start.word);
-      }
-    }
+    assignmentStatement(c);
   } else {
     c.error('expected an assignment, CRT or IF');
   }
