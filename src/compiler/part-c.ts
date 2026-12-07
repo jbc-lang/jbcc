@@ -4,7 +4,6 @@
 import { Compiler, type Stops, factKey, isStop } from './compiler.ts';
 import { type Expr, NumericConstant, Token } from '../core.ts';
 import {
-  ASSIGNMENT_PREFIXES,
   COMPARISONS,
   CONCATENATION,
   FORMAT_BOUNDARIES,
@@ -91,7 +90,7 @@ declare module './compiler.ts' {
     fileFailed(opening: Token): string;
     fileFailureArguments(opening: Token): string;
     fileSetting(): string;
-    calljStatement(): void;
+
     transactionStatement(): void;
     executeStatement(stops: Stops): void;
     tapeUnit(): Expr | null;
@@ -900,22 +899,6 @@ Compiler.prototype.fileSetting = function (this: Compiler): string {
     this.assigned.add(target.word);
   }
   return setting;
-};
-
-Compiler.prototype.calljStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.advance();
-  const className = this.temporary(this.expression());
-  this.expect(',');
-  const method = this.temporary(this.expression());
-  this.expect(',');
-  const argument = this.temporary(this.expression());
-  this.expect('SETTING');
-  const target = this.identifier();
-  const result = '&' + this.variableSlot(target);
-  this.assigned.add(target.word);
-  const call = `jbc_callj(${className}, ${method}, ${argument}, ${result}, ${this.location(opening)})`;
-  this.fileErrorArm(opening, call, result);
 };
 
 Compiler.prototype.transactionStatement = function (this: Compiler): void {

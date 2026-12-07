@@ -13,14 +13,10 @@ import {
   TAFC_FILE_VARIABLE_STATEMENTS,
 } from '../tables.ts';
 import { ForAssignments } from '../matrix.ts';
-import { type CallKinds, compatibleCallKinds, directArguments } from '../render.ts';
 import { cString } from '../text.ts';
 import { addAll, difference, intersection, retainAll, union } from './sets.ts';
 import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
-
-// any: a component member is the tuple (access, kind, signature, owner)
-// read from the T24 export; signature is a tuple of booleans or None.
-type ComponentMember = any;
+import { componentConstant } from './calls.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
@@ -59,16 +55,6 @@ declare module './compiler.ts' {
     valueArgument(expression: Expr): string;
     scalarArgument(): [string, string | null];
     ioctlExpression(): string;
-    subroutineExistsCall(): string;
-    functionCall(): string | null;
-    emitDirectCall(target: Token, args: string[], kinds: CallKinds, options?: { isFunction?: boolean }): string | null;
-    componentCallMember(word: string): ComponentMember | null;
-    componentConstant(word: string): ComponentMember | null;
-    checkComponentAccess(target: Token, access: string, owner: string | null): void;
-    isUtfCall(word: string): boolean;
-    utfCall(options?: { statement?: boolean }): string;
-    utfArguments(): string[];
-    componentCall(target: Token, options?: { expression?: boolean }): string | null;
   }
 }
 
@@ -996,7 +982,7 @@ Compiler.prototype.scalarArgument = function (this: Compiler): [string, string |
   if (
     this.current.kind === 'name' &&
     [',', ')'].includes(this.following!.word) &&
-    this.componentConstant(this.word) === null
+    componentConstant(this, this.word) === null
   ) {
     const name = this.identifier().word;
     return ['&' + this.variable(name), name];
@@ -1025,251 +1011,4 @@ Compiler.prototype.ioctlExpression = function (this: Compiler): string {
     this.assignmentFacts.set(factKey(value, true), new Set([name]));
   }
   return value;
-};
-
-Compiler.prototype.subroutineExistsCall = function (this: Compiler): string {
-  const opening = this.current;
-  this.advance();
-  const fn = this.current;
-  this.expect('JBASESubroutineExist');
-  this.expect('(');
-  const name = this.expression();
-  this.expect(',');
-  const [info, target] = this.scalarArgument();
-  this.expect(')');
-  // record_api_call(opening, 2, form=function.word)
-  this.recordApiCall(opening, 2, 'expression', fn.word);
-  this.recordApiCall(fn, 2);
-  if (target !== null) {
-    this.assigned.add(target);
-  }
-  this.usesSubroutineExists = true;
-  return `jbc_subroutine_exists(${name}, ${info})`;
-};
-
-Compiler.prototype.functionCall = function (this: Compiler): string | null {
-  const target = this.identifier();
-  const [args, kinds] = this.callArguments();
-  if (!this.functions.has(target.word)) {
-    throw new Error(`no DEFFUN for '${target.word}'`);
-  }
-  const declared = this.functions.get(target.word)!;
-  if (
-    declared.length > 0 &&
-    (declared.some((kind) => kind) || kinds.some((kind) => kind === true)) &&
-    !compatibleCallKinds(kinds, declared)
-  ) {
-    this.error(`arguments disagree with DEFFUN for '${target.word}'`, target);
-  }
-  return this.emitDirectCall(target, args, kinds, { isFunction: true });
-};
-
-Compiler.prototype.emitDirectCall = function (
-  this: Compiler,
-  target: Token,
-  args: string[],
-  kinds: CallKinds,
-  { isFunction = false }: { isFunction?: boolean } = {},
-): string | null {
-  this.calls.push([target, kinds, isFunction]);
-  const symbol = this.callSymbol(target.word, kinds);
-  const direct = directArguments(symbol, args, kinds);
-  let result: string | null = null;
-  if (isFunction) {
-    result = this.temporary('NULL');
-    direct.unshift('&' + result);
-  }
-  this.emit(`${symbol}(${direct.join(', ')});`);
-  return result;
-};
-
-Compiler.prototype.componentCallMember = function (this: Compiler, word: string): ComponentMember | null {
-  if (this.componentMembers.size === 0) {
-    return null;
-  }
-  let member: ComponentMember | null = this.componentMembers.get(word.toLowerCase()) ?? null;
-  const parts = word.split('.');
-  if (member === null && parts.length >= 4) {
-    // A standard operation on a table the export does not declare,
-    // with a known component: see read_component_members. Generated
-    // names are mixed case (PptSodeodjoblist.Read); an upper-case
-    // routine name such as EB.CONVERSION.LOG.WRITE never matches.
-    const [table, operation] = parts.slice(-2) as [string, string];
-    const component = parts.slice(0, -2).join('.');
-    if (table !== table.toUpperCase() && operation !== operation.toUpperCase()) {
-      member = this.componentMembers.get(`${component.toLowerCase()}.*.${operation.toLowerCase()}`) ?? null;
-    }
-    if (member !== null) {
-      this.undeclaredTables.add(parts.slice(0, -1).join('.'));
-    }
-  }
-  if (member === null && parts.length >= 3) {
-    // A get/set/clear accessor of a property the export does not
-    // declare, on a catalogued component (one with table entries),
-    // as in R19 LC.Foundation.getFDrawings(): accept its arguments
-    // as given and report it.
-    const accessor = parts.at(-1)!;
-    const component = parts.slice(0, -1).join('.');
-    // re.match(r'(get|set|clear)(?=[A-Z])', accessor)
-    const prefix = /^(get|set|clear)(?=[A-Z])/.exec(accessor);
-    const owner = component.toLowerCase();
-    if (
-      prefix !== null &&
-      this.componentMembers.has(`${owner}.*.read`) &&
-      !this.componentMembers.has(`${owner}.!${accessor.toLowerCase()}`)
-    ) {
-      member = ['public', prefix[1] === 'get' ? 'function' : 'subroutine', null, owner];
-      this.undeclaredAccessors.add(word);
-    }
-  }
-  return member && member[1] !== 'constant' ? member : null;
-};
-
-Compiler.prototype.componentConstant = function (this: Compiler, word: string): ComponentMember | null {
-  const member = this.componentMembers.size > 0 ? (this.componentMembers.get(word.toLowerCase()) ?? null) : null;
-  return member !== null && member![1] === 'constant' ? member : null;
-};
-
-Compiler.prototype.checkComponentAccess = function (
-  this: Compiler,
-  target: Token,
-  access: string,
-  owner: string | null,
-): void {
-  if (
-    access === 'public' ||
-    owner === this.package ||
-    (access === 'module' && owner!.split('.')[0] === this.package!.split('.')[0])
-  ) {
-    return;
-  }
-  const message = `component member '${target.word}' has ${access} access`;
-  if (this.relaxAccess) {
-    // Corpus testing only (--t24-relax-access).
-    this.warnings.push(`${target.path}:${target.line}:${target.column}: warning: ` + `${message}; allowed for testing`);
-    return;
-  }
-  this.error(message, target);
-};
-
-/** UTF.method(...): a call into the T24 unit-test framework that
- * .tut files drive (TUT.md). */
-Compiler.prototype.isUtfCall = function (this: Compiler, word: string): boolean {
-  return word.startsWith('UTF.') && word.length > 4 && this.following!.word === '(' && !this.usesMatrix(word, '(');
-};
-
-/** Each argument is passed by reference when it is a variable, as
- * UTF.addParam(X) needs: the test reads X back after UTF.runTest(). */
-Compiler.prototype.utfCall = function (this: Compiler, { statement = false }: { statement?: boolean } = {}): string {
-  const target = this.identifier();
-  this.usesUtf = true;
-  const args = this.utfArguments();
-  const vector = args.length > 0 ? `(jbc_utf_argument[]){${args.join(', ')}}` : 'NULL';
-  const call = `jbc_utf(${cString(target.word.slice(4))}, ${args.length}, ${vector}, ` + `${this.location(target)})`;
-  return statement ? call : this.temporary(call);
-};
-
-/** UTF arguments: a scalar by reference, or a whole matrix, written
- * MAT X or, as the tests often do, just X when X is dimensioned. */
-Compiler.prototype.utfArguments = function (this: Compiler): string[] {
-  const args: string[] = [];
-  this.expect('(');
-  while (this.word !== ')') {
-    if (
-      this.word === 'MAT' ||
-      (this.current.kind === 'name' && this.matrices.has(this.word) && [',', ')'].includes(this.following!.word))
-    ) {
-      if (this.word === 'MAT') {
-        this.advance();
-      }
-      const matrix = checkedMatrix(this, matrixName(this));
-      args.push(`{NULL, ${matrix.argument()}, 0}`);
-    } else {
-      const [argument, name] = this.scalarArgument();
-      if (name !== null) {
-        this.assigned.add(name);
-      }
-      // An expression's temporary lives only for this statement,
-      // so the runtime copies it before keeping it.
-      const byValue = argument.startsWith('&(jbc_variable)') ? 1 : 0;
-      args.push(`{${argument}, {0}, ${byValue}}`);
-    }
-    if (this.word !== ',') {
-      break;
-    }
-    this.advance();
-  }
-  this.expect(')');
-  return args;
-};
-
-Compiler.prototype.componentCall = function (
-  this: Compiler,
-  target: Token,
-  { expression = false }: { expression?: boolean } = {},
-): string | null {
-  // A TypeError in Python if the member is None.
-  const [access, kind, signature0, owner] = this.componentCallMember(target.word)!;
-  let signature = signature0;
-  // The member's table: the word up to its last point.
-  const point = target.word.lastIndexOf('.');
-  const table = point < 0 ? target.word : target.word.slice(0, point);
-  if (this.undeclaredTables.has(table) && !this.warnedTables.has(table)) {
-    this.warnedTables.add(table);
-    this.warnings.push(
-      `${target.path}:${target.line}:${target.column}: warning: table ` +
-        `'${table}' is not declared by its component; ` +
-        'using the standard table operations',
-    );
-  }
-  this.checkComponentAccess(target, access, owner);
-  const isFunction = kind === 'function';
-  let stubResult = false;
-  if (expression && !isFunction) {
-    if (!this.stubVoidResults) {
-      this.error(`component method '${target.word}' has no return value`, target);
-    }
-    // Corpus testing only: R19 uses a few methods without a result
-    // as values, as in AF = EB.SystemTables.setAf(X). Call the method
-    // and use 0, and report it.
-    stubResult = true;
-    this.warnings.push(
-      `${target.path}:${target.line}:${target.column}: warning: ` +
-        `component method '${target.word}' has no return value; ` +
-        'using 0 for testing',
-    );
-  }
-  const [args, kinds] = this.callArguments();
-  if (signature === null || signature === undefined) {
-    // An undeclared accessor, or a member stubbed for corpus testing
-    // (--t24-stub-members): accept the arguments as given and report.
-    signature = kinds.map((kind) => kind === true);
-    const detail = this.undeclaredAccessors.has(target.word)
-      ? 'is not declared by its component; accepting its arguments'
-      : 'is stubbed for testing';
-    this.warnings.push(
-      `${target.path}:${target.line}:${target.column}: warning: ` + `component member '${target.word}' ${detail}`,
-    );
-  }
-  // R19 passes a placeholder scalar for a matrix parameter it does not
-  // use, as in ST.CompanyCreation.EbReadParameter(file, lock, DIM.REC,
-  // R.REC, ...) where the caller reads only the dynamic record. The
-  // scalar is passed as an empty matrix, like '', and keeps its value.
-  const placeholders: CallKinds = kinds.map((actual: boolean | null, i: number): boolean | null =>
-    actual === false && i < signature.length && signature[i] ? null : actual,
-  );
-  if (!compatibleCallKinds(placeholders, signature)) {
-    this.error(`arguments disagree with component declaration for '${target.word}'`, target);
-  }
-  for (let i = 0; i < Math.min(placeholders.length, signature.length); i++) {
-    const actual = placeholders[i];
-    const matrix = signature[i];
-    if (actual === null && matrix) {
-      args[i] = '((jbc_matrix){0})';
-    }
-  }
-  const result = this.emitDirectCall(target.replace({ word: target.word.toLowerCase() }), args, signature, {
-    isFunction: isFunction,
-  });
-  return stubResult ? '"0"' : result;
 };

@@ -24,8 +24,19 @@ import {
 import { directiveError } from '../lexer.ts';
 import { routineSignature, routineSymbol } from '../render.ts';
 import { cString, longString } from '../text.ts';
-import { type CommonBlock, type ForAssignments, type Matrix } from '../matrix.ts';
+import type { CommonBlock, ForAssignments, Matrix } from '../matrix.ts';
 import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
+import {
+  cFunctionCall,
+  checkComponentAccess,
+  componentCall,
+  componentCallMember,
+  componentConstant,
+  functionCall,
+  isUtfCall,
+  subroutineExistsCall,
+  utfCall,
+} from './calls.ts';
 
 /** api_call(token, arity, kind, form): the --api-scan hook. */
 export type ApiCall = (token: Token, arity: number, kind: string, form: string | null) => void;
@@ -678,15 +689,15 @@ export class Compiler {
       const slot = matrixSlot(this, target, true);
       return this.variableExpression(target, slot, locateSource);
     } else if (this.functions.has(word) && this.following!.word === '(') {
-      return this.postfix(this.functionCall()!, locateSource);
+      return this.postfix(functionCall(this)!, locateSource);
     } else if (this.tafcStrict && this.functions.has(word) && !this.names.has(word)) {
       this.tafcRejects(`the function '${word}' without parentheses`);
-    } else if (this.isUtfCall(word)) {
-      return this.postfix(this.utfCall(), locateSource);
-    } else if (this.following!.word === '(' && this.componentCallMember(word) !== null) {
-      return this.postfix(this.componentCall(this.identifier(), { expression: true })!, locateSource);
+    } else if (isUtfCall(this, word)) {
+      return this.postfix(utfCall(this), locateSource);
+    } else if (this.following!.word === '(' && componentCallMember(this, word) !== null) {
+      return this.postfix(componentCall(this, this.identifier(), { expression: true })!, locateSource);
     } else if (this.cFunctions.has(word) && this.following!.word === '(') {
-      return this.postfix(this.temporary(this.cFunctionCall()), locateSource);
+      return this.postfix(this.temporary(cFunctionCall(this)), locateSource);
     } else if (word === 'GETENV' && this.following!.word === '(') {
       const opening = this.current;
       this.advance();
@@ -727,7 +738,7 @@ export class Compiler {
     } else if (word === 'IOCTL' && this.following!.word === '(') {
       return this.postfix(this.ioctlExpression(), locateSource);
     } else if (word === 'CALLC' && this.following!.word === 'JBASESubroutineExist') {
-      return this.postfix(this.temporary(this.subroutineExistsCall()), locateSource);
+      return this.postfix(this.temporary(subroutineExistsCall(this)), locateSource);
     } else if (XML_TRANSFORMS.has(word) && this.following!.word === '(') {
       return this.postfix(this.xmlTransformExpression(), locateSource);
     } else if (word === 'REMOVE' && this.following!.word === '(') {
@@ -781,7 +792,7 @@ export class Compiler {
         this.current.kind !== 'name' ||
         !(followingWord === ')' || followingWord === '(' || followingWord === '<') ||
         (followingWord === '<' && !this.matrices.has(this.word)) ||
-        (followingWord === '(' && this.componentCallMember(this.word) !== null)
+        (followingWord === '(' && componentCallMember(this, this.word) !== null)
       ) {
         // An expression that is not a variable is assigned, as TAFC
         // PB201214 gives ASSIGNED(2) as 1 and UNASSIGNED(X + 1) as 0.
@@ -1135,9 +1146,9 @@ export class Compiler {
     } else if (this.current.kind === 'name' && STEP_OPERATORS.has(this.following!.word)) {
       const target = this.identifier();
       return this.variableExpression(target, this.variable(target.word), locateSource);
-    } else if (this.componentConstant(word) !== null) {
+    } else if (componentConstant(this, word) !== null) {
       const [access, , literal, owner] = this.componentMembers.get(word.toLowerCase())!;
-      this.checkComponentAccess(this.current, access, owner);
+      checkComponentAccess(this, this.current, access, owner);
       value = cString(literal);
     } else if (this.current.kind === 'name') {
       value = this.readVariable(this.current, { possibleFunction: this.following!.word === '(' });

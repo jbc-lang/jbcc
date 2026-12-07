@@ -19,15 +19,29 @@ import {
 import { isLabel } from '../lexer.ts';
 import { cString } from '../text.ts';
 import { ForAssignments, Matrix, matrixDeclarations } from '../matrix.ts';
-import { routineParameters, routineSignature, routineSymbol } from '../render.ts';
+import { routineParameters } from '../render.ts';
 import { declaration, matbuildStatement, matparseStatement, matrixAssignment, matrixSlot } from './matrices.ts';
+import {
+  cFunctionCall,
+  cFunctionDeclaration,
+  callStatement,
+  calljStatement,
+  componentCall,
+  componentCallMember,
+  functionCall,
+  isUtfCall,
+  parameter,
+  subroutineExistsCall,
+  subroutineName,
+  utfCall,
+} from './calls.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
     statement(stops: Set<string>): void;
     statementBoundaryIsTarget(): boolean;
     sequence(stops: Set<string>, opening?: Token | null): void;
-    parameter(): [Token, boolean];
+
     parseUnit(tokens: Token[]): void;
     resetSkippedSteps(target: string, activeFors: readonly number[]): string;
     renderUnit(
@@ -104,16 +118,16 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const kinds: boolean[] = [];
     this.expect('(');
     if ((this.word as string) !== ')') {
-      kinds.push(this.parameter()[1]);
+      kinds.push(parameter(this)[1]);
       while ((this.word as string) === ',') {
         this.advance();
-        kinds.push(this.parameter()[1]);
+        kinds.push(parameter(this)[1]);
       }
     }
     this.functions.set(function_.word, [...kinds]);
     this.expect(')');
   } else if (this.word === 'DEFC') {
-    this.cFunctionDeclaration();
+    cFunctionDeclaration(this);
   } else if (['DIM', 'DIMENSION', 'COM', 'COMMON'].includes(this.word)) {
     declaration(this);
   } else if (
@@ -180,7 +194,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.calljStatement();
+    calljStatement(this);
   } else if (
     ['TRANSTART', 'TRANSEND', 'TRANSABORT'].includes(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
@@ -346,7 +360,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   } else if (this.word === 'BEGIN') {
     this.caseStatement();
   } else if (this.word === 'CALL') {
-    this.callStatement();
+    callStatement(this);
   } else if (this.word === 'IF') {
     this.conditional();
   } else if (this.word === 'FOR') {
@@ -719,23 +733,23 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.expect('=');
     this.emit(`jbc_set_user_root(${this.expression()}, ${this.location(target)});`);
   } else if (this.word === 'CALLC' && this.following!.word === 'JBASESubroutineExist') {
-    this.emit(`(void)${this.subroutineExistsCall()};`);
+    this.emit(`(void)${subroutineExistsCall(this)};`);
   } else if (
     this.functions.has(this.word) &&
     this.following!.word === '(' &&
     !this.usesMatrix(this.word, this.following!.word)
   ) {
-    this.functionCall();
-  } else if (this.isUtfCall(this.word)) {
-    this.emit(`(void)${this.utfCall({ statement: true })};`);
+    functionCall(this);
+  } else if (isUtfCall(this, this.word)) {
+    this.emit(`(void)${utfCall(this, { statement: true })};`);
   } else if (
     this.following!.word === '(' &&
-    this.componentCallMember(this.word) !== null &&
+    componentCallMember(this, this.word) !== null &&
     !this.usesMatrix(this.word, '(')
   ) {
-    this.componentCall(this.identifier());
+    componentCall(this, this.identifier());
   } else if (this.cFunctions.has(this.word) && this.following!.word === '(') {
-    this.emit(`(void)${this.cFunctionCall()};`);
+    this.emit(`(void)${cFunctionCall(this)};`);
   } else if (STEP_OPERATORS.has(this.word)) {
     this.prefixStep(true);
   } else if (this.current.kind === 'name') {
@@ -884,14 +898,6 @@ Compiler.prototype.sequence = function (this: Compiler, stops: Set<string>, open
   this.statementStops = enclosingStops;
 };
 
-Compiler.prototype.parameter = function (this: Compiler): [Token, boolean] {
-  const isMatrix = this.word === 'MAT';
-  if (isMatrix) {
-    this.advance();
-  }
-  return [this.identifier(), isMatrix];
-};
-
 Compiler.prototype.parseUnit = function (this: Compiler, tokens: Token[]): void {
   this.hasExpressionWrites = tokens.some(
     (t, i) =>
@@ -900,7 +906,7 @@ Compiler.prototype.parseUnit = function (this: Compiler, tokens: Token[]): void 
       (this.componentMembers.size > 0 &&
         t.kind === 'name' &&
         tokens[i + 1]!.word === '(' &&
-        this.componentCallMember(t.word) !== null) ||
+        componentCallMember(this, t.word) !== null) ||
       (t.word === 'CALLC' && tokens[i + 1]!.word === 'JBASESubroutineExist'),
   );
   this.hasUnstructuredJumps = tokens.some(
@@ -924,7 +930,7 @@ Compiler.prototype.parseUnit = function (this: Compiler, tokens: Token[]): void 
     const header = this.word;
     this.isFunction = header === 'FUNCTION';
     this.advance();
-    this.routine = this.isFunction ? this.identifier() : this.subroutineName();
+    this.routine = this.isFunction ? this.identifier() : subroutineName(this);
     if (this.routine.word.startsWith('"')) {
       this.tafcRejects(`a double-quoted ${header} name`, this.routine);
     }
@@ -934,7 +940,7 @@ Compiler.prototype.parseUnit = function (this: Compiler, tokens: Token[]): void 
         this.tafcRejects(`empty parentheses after ${header} name`);
       }
       while ((this.word as string) !== ')') {
-        const [param, isMatrix] = this.parameter();
+        const [param, isMatrix] = parameter(this);
         if (this.formals.has(param.word)) {
           this.error('duplicate parameter', param);
         }
