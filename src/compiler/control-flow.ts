@@ -7,11 +7,12 @@ import { type Expr, Token, printStderr } from '../core.ts';
 import { LOOP_BOUNDARIES, OUTPUT_END, RESERVED_WORDS } from '../tables.ts';
 import { addAll, difference, intersection, retainAll, union } from './sets.ts';
 import { ForAssignments } from '../matrix.ts';
+import { arithmetic, expression, recordedExpression, replayedExpression } from './expressions.ts';
 
 export function conditional(c: Compiler): void {
   const opening = c.current;
   c.advance();
-  const condition = c.expression();
+  const condition = expression(c);
   conditionalArms(c, opening, `jbc_truth(${condition})`, condition);
 }
 
@@ -127,7 +128,7 @@ export function caseStatement(c: Compiler): void {
     c.advance();
     c.assigned = new Set<string>(before);
     c.maybeAssigned = new Set<string>(beforeMaybe);
-    const condition = c.expression();
+    const condition = expression(c);
     if (
       (c.word as string) !== ';' &&
       (c.word as string) !== '\n' &&
@@ -184,7 +185,7 @@ export function loopStatement(c: Compiler): void {
 export function guard(c: Compiler): Set<string> {
   const until = c.word === 'UNTIL';
   c.advance();
-  const condition = c.expression();
+  const condition = expression(c);
   c.emit(`if (${until ? '' : '!'}jbc_truth(${condition})) break;`);
   const exitAssigned = union(c.assigned, c.assignmentFacts.get(factKey(condition, until)) ?? []);
   addAll(c.assigned, c.assignmentFacts.get(factKey(condition, !until)) ?? []);
@@ -215,7 +216,7 @@ export function forStatement(c: Compiler): void {
   }
   c.advance();
   c.expect('=');
-  const initial = c.expression();
+  const initial = expression(c);
   const symbol = c.variable(counter.word);
   // Under prime, TAFC PB201214 assigns each value only once it passes
   // the bounds check: a loop that does not run leaves the variable
@@ -232,7 +233,7 @@ export function forStatement(c: Compiler): void {
   c.expect('TO');
   beginLoop(c);
   c.forAssignments.push(new ForAssignments(new Set(), []));
-  const limit = c.expression();
+  const limit = expression(c);
   c.forStack.push(c.loops);
   let step = '"1"';
   let stepTokens: Token[] | null = null;
@@ -242,7 +243,7 @@ export function forStatement(c: Compiler): void {
     step = `step_${c.loops}`;
     c.savedSteps.set(c.loops, step);
     let expression: Expr;
-    [expression, stepTokens] = c.recordedExpression();
+    [expression, stepTokens] = recordedExpression(c);
     c.emit(`${step} = ${expression};`);
   }
   const location = c.location(opening);
@@ -284,10 +285,10 @@ export function forStatement(c: Compiler): void {
   if (stepTokens !== null) {
     // NEXT adds the STEP as it is now: TAFC PB201214 reads it again,
     // as it reads the TO limit on each pass (tests/tafc/for-step.b).
-    c.emit(`${step} = ${c.replayedExpression(stepTokens)};`);
+    c.emit(`${step} = ${replayedExpression(c, stepTokens)};`);
   }
   const value = c.checkedRead(symbol, counter);
-  const increment = c.arithmetic(opening, value, step, '+');
+  const increment = arithmetic(c, opening, value, step, '+');
   c.emit(`${candidate} = ${increment}; ` + `if (!jbc_emulation_prime) jbc_assign_value(&${symbol}, ${candidate});`);
   c.forStack.pop();
   endLoop(c);
@@ -356,7 +357,7 @@ export function exitStatement(c: Compiler): void {
   c.advance();
   if (c.word === '(') {
     c.advance();
-    const status = c.expression();
+    const status = expression(c);
     c.expect(')');
     c.emit(`jbc_exit(${status}, ${c.location(token)});`);
   } else if (c.loopStack.length > 0) {
@@ -379,10 +380,10 @@ export function terminationStatement(c: Compiler, stops: ReadonlySet<string> | r
     c.emit(`jbc_stop(${aborting}, NULL, 0);`);
     return;
   }
-  const args = [c.temporary(c.expression())];
+  const args = [c.temporary(expression(c))];
   while (c.word === ',') {
     c.advance();
-    args.push(c.temporary(c.expression()));
+    args.push(c.temporary(expression(c)));
   }
   c.emit(`jbc_stop(${aborting}, (const char *[]){${args.join(', ')}}, ${args.length});`);
 }
@@ -436,7 +437,7 @@ export function emitJump(c: Compiler, target: Token, jump: boolean): void {
 export function indexedJump(c: Compiler): void {
   const opening = c.current;
   c.advance();
-  const index = c.expression();
+  const index = expression(c);
   if (!['GO', 'GOTO', 'GOSUB'].includes(c.word)) {
     c.error('expected GOTO or GOSUB');
   }

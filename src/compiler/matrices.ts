@@ -8,6 +8,7 @@ import { SYSTEM_CONSTANTS } from '../tables.ts';
 import { cString } from '../text.ts';
 import { CommonBlock, Matrix, isCommonBlockName } from '../matrix.ts';
 import { variableSlot } from './assignment.ts';
+import { expression } from './expressions.ts';
 
 /** A dimension bound: a constant, or the C name of a computed bound. */
 export type Bound = number | string;
@@ -34,7 +35,7 @@ export function dimensionBounds(c: Compiler): Bound[] {
       bounds.push(Number(token.word));
       c.advance();
     } else {
-      const value = c.expression();
+      const value = expression(c);
       const bound = `bound_${c.temporaries}`;
       c.temporaries += 1;
       c.emit(`int ${bound} = jbc_dimension(${value}, ${c.location(token)});`);
@@ -298,10 +299,10 @@ export function matrixRange(c: Compiler): [Expr, Expr] {
   let end: Expr = 'NULL';
   if (c.word === ',') {
     c.advance();
-    start = c.expression();
+    start = expression(c);
     if (c.word === ',') {
       c.advance();
-      end = c.expression();
+      end = expression(c);
     }
   }
   return [start, end];
@@ -311,7 +312,7 @@ export function matrixDelimiter(c: Compiler): Expr {
   let delimiter: Expr = SYSTEM_CONSTANTS.get('FM')!;
   if (c.word === 'USING' || c.word === ',') {
     c.advance();
-    delimiter = c.expression();
+    delimiter = expression(c);
   }
   return delimiter;
 }
@@ -343,7 +344,7 @@ export function matparseStatement(c: Compiler): void {
   const matrix = checkedMatrix(c, matrixName(c));
   const [start, end] = matrixRange(c);
   c.expect('FROM');
-  const source = c.expression();
+  const source = expression(c);
   const delimiter = matrixDelimiter(c);
   let setting = 'NULL';
   if (c.word === 'SETTING') {
@@ -373,7 +374,7 @@ export function matrixAssignment(c: Compiler): void {
       `jbc_matrix_copy(${dest.argument()}, ${src.argument()}, ` + `${cString(source.word)}, ${c.location(source)});`,
     );
   } else {
-    c.emit(`jbc_matrix_assign(${dest.base}, ${dest.rank}, ${dest.limits}, ` + `${c.expression()});`);
+    c.emit(`jbc_matrix_assign(${dest.base}, ${dest.rank}, ${dest.limits}, ` + `${expression(c)});`);
   }
 }
 
@@ -383,10 +384,10 @@ export function matrixSlot(c: Compiler, token: Token, reading: boolean = false, 
   const matrix = checkedMatrix(c, token);
   const rank = matrix.rank;
   c.expect('(');
-  const subscripts: Expr[] = [c.expression()];
+  const subscripts: Expr[] = [expression(c)];
   while (c.word === ',') {
     c.advance();
-    subscripts.push(c.expression());
+    subscripts.push(expression(c));
   }
   c.expect(')');
   if (matrix.shape == null) {

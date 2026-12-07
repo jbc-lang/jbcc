@@ -16,17 +16,18 @@ import { retainAll } from './sets.ts';
 import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
 import { clause, conditionalArms } from './control-flow.ts';
 import { variableSlot } from './assignment.ts';
+import { expression, ignoredExpression } from './expressions.ts';
 
 export function openStatement(c: Compiler): void {
   const opening = c.current;
   c.usesHashedFiles = true;
   c.advance();
   let section: Expr = '""';
-  let name = c.expression();
+  let name = expression(c);
   if (c.word === ',') {
     c.advance();
     section = c.temporary(name);
-    name = c.expression();
+    name = expression(c);
   }
   let slot = 'jbc_default_file';
   let scope = 'NULL';
@@ -95,7 +96,7 @@ export function statusStatement(c: Compiler): void {
   const target = c.identifier();
   const slot = variableSlot(c, target);
   c.expect('FROM');
-  const handle = c.expression();
+  const handle = expression(c);
   const setting = fileSetting(c);
   c.assigned.add(target.word);
   c.usesSession = true; // field 30 is the user
@@ -115,7 +116,7 @@ export function handleName(c: Compiler, start: Token | null = null): void {
 
 export function fileHandleExpression(c: Compiler): Expr {
   const start = c.current;
-  const handle = c.expression();
+  const handle = expression(c);
   handleName(c, start);
   return handle;
 }
@@ -135,7 +136,7 @@ export function optionalFileHandle(c: Compiler): Expr {
 
 export function fileKey(c: Compiler, opening: Token | null = null): [Expr, Expr] {
   const start = c.current;
-  const key = c.expression();
+  const key = expression(c);
   if (c.word === ',') {
     if (
       opening !== null &&
@@ -147,7 +148,7 @@ export function fileKey(c: Compiler, opening: Token | null = null): [Expr, Expr]
     }
     handleName(c, start);
     c.advance();
-    return [key, c.expression()];
+    return [key, expression(c)];
   }
   handleName(c);
   return ['jbc_default_file.value', key];
@@ -155,16 +156,16 @@ export function fileKey(c: Compiler, opening: Token | null = null): [Expr, Expr]
 
 export function fieldFileKey(c: Compiler): [Expr, Expr, Expr] {
   const start = c.current;
-  let key: Expr = c.expression();
+  let key: Expr = expression(c);
   const previous = c.previous;
   c.expect(',');
-  let field: Expr = c.expression();
+  let field: Expr = expression(c);
   let handle: Expr = 'jbc_default_file.value';
   handleName(c);
   if (c.word === ',') {
     c.advance();
     c.fileHandleName = start.equals(previous) && start.kind === 'name' ? cString(start.word) : cString('(UNKNOWN)');
-    [handle, key, field] = [key, field, c.expression()];
+    [handle, key, field] = [key, field, expression(c)];
   }
   return [handle, key, field];
 }
@@ -358,7 +359,7 @@ export function writeStatement(c: Compiler): void {
   const opening = c.current;
   c.advance();
   const op = opening.word;
-  const value = c.expression();
+  const value = expression(c);
   if (c.word !== 'ON' && c.word !== 'TO') {
     c.error(`expected ON or TO after ${op} value`);
   }
@@ -507,7 +508,7 @@ export function transactionStatement(c: Compiler): void {
       c.advance();
     }
     if (!OUTPUT_END.has(c.word) && c.word !== '' && c.word !== 'THEN') {
-      note = c.expression();
+      note = expression(c);
     }
   }
   const message = cString(`${name} requires a transaction backend`);
@@ -536,12 +537,12 @@ export function sequentialStatement(c: Compiler): void {
     if (append) {
       c.advance();
     }
-    let path: Expr = c.expression();
+    let path: Expr = expression(c);
     let name: Expr = 'NULL';
     if (c.word === ',') {
       c.advance();
       path = c.temporary(path);
-      name = c.expression();
+      name = expression(c);
     }
     let mode = 'SEQ_READ_WRITE';
     if (c.word === 'READONLY' || (osopen && c.word === 'WRITEONLY')) {
@@ -557,11 +558,11 @@ export function sequentialStatement(c: Compiler): void {
     const target = c.identifier();
     const slot = variableSlot(c, target);
     c.expect('FROM');
-    const handle = c.expression();
+    const handle = expression(c);
     c.assigned.add(target.word);
     if (op === 'READBLK') {
       c.expect(',');
-      const size = c.expression();
+      const size = expression(c);
       call = `jbc_readblk(${handle}, ${size}, &${slot}, ${c.location(opening)})`;
     } else {
       call = `jbc_readseq(${handle}, &${slot})`;
@@ -569,35 +570,35 @@ export function sequentialStatement(c: Compiler): void {
   } else if (op === 'OSBREAD') {
     const [target, slot] = recordReadDestination(c);
     c.expect('FROM');
-    const handle = c.temporary(c.expression(1, [], false, ['AT', 'LENGTH']));
+    const handle = c.temporary(expression(c, 1, [], false, ['AT', 'LENGTH']));
     let offset = 'NULL';
     if (c.word !== 'AT') {
       c.tafcRejects('OSBREAD without AT');
     }
     if (c.word === 'AT') {
       c.advance();
-      offset = c.temporary(c.expression(1, [], false, ['LENGTH']));
+      offset = c.temporary(expression(c, 1, [], false, ['LENGTH']));
     }
     c.expect('LENGTH');
-    const length = c.expression();
+    const length = expression(c);
     if (target !== null && target !== undefined) {
       c.assigned.add(target);
     }
     call = `jbc_osbread(${handle}, ${offset}, ${length}, &${slot})`;
   } else if (op === 'OSBWRITE') {
-    const value = c.temporary(c.expression());
+    const value = c.temporary(expression(c));
     if (c.word !== 'ON' && c.word !== 'TO') {
       c.error('expected ON or TO after OSBWRITE value');
     }
     c.advance();
-    const handle = c.temporary(c.expression(1, [], false, ['AT', 'NODELAY']));
+    const handle = c.temporary(expression(c, 1, [], false, ['AT', 'NODELAY']));
     let offset: Expr = 'NULL';
     if ((c.word as string) !== 'AT') {
       c.tafcRejects('OSBWRITE without AT');
     }
     if ((c.word as string) === 'AT') {
       c.advance();
-      offset = c.expression(1, [], false, ['NODELAY']);
+      offset = expression(c, 1, [], false, ['NODELAY']);
     }
     const nodelay = (c.word as string) === 'NODELAY';
     if (nodelay) {
@@ -605,7 +606,7 @@ export function sequentialStatement(c: Compiler): void {
     }
     call = `jbc_osbwrite(${handle}, ${offset}, ${value}, ${Number(nodelay)})`;
   } else if (op === 'OSWRITE') {
-    const value = c.temporary(c.expression());
+    const value = c.temporary(expression(c));
     const append = c.word === 'APPEND';
     if (append) {
       c.advance();
@@ -614,65 +615,65 @@ export function sequentialStatement(c: Compiler): void {
       c.error('expected ON or TO after OSWRITE value');
     }
     c.advance();
-    const path = c.expression();
+    const path = expression(c);
     call = `jbc_oswrite(${path}, ${value}, ${Number(append)})`;
   } else if (op === 'OSDELETE') {
-    const path = c.expression();
+    const path = expression(c);
     call = `jbc_osdelete(${path})`;
   } else if (op === 'DELETESEQ') {
-    let path: Expr = c.expression();
+    let path: Expr = expression(c);
     let name: Expr = 'NULL';
     if (c.word === ',') {
       c.advance();
       path = c.temporary(path);
-      name = c.expression();
+      name = expression(c);
     }
     call = `jbc_deleteseq(${path}, ${name})`;
   } else if (op === 'TTYGET') {
     const target = c.identifier();
     const slot = variableSlot(c, target);
     c.expect('FROM');
-    const handle = c.expression();
+    const handle = expression(c);
     c.assigned.add(target.word);
     call = `jbc_ttyget(${handle}, &${slot})`;
   } else if (op === 'TTYSET') {
-    const value = c.temporary(c.expression());
+    const value = c.temporary(expression(c));
     c.expect('ON');
-    const handle = c.expression();
+    const handle = expression(c);
     call = `jbc_ttyset(${handle}, ${value})`;
   } else if (op === 'OSREAD') {
     const [target, slot] = recordReadDestination(c);
     c.expect('FROM');
-    const path = c.expression();
+    const path = expression(c);
     if (target !== null && target !== undefined) {
       c.assigned.add(target);
     }
     call = `jbc_osread(${path}, &${slot})`;
   } else if (op === 'TIMEOUT') {
-    const handle = c.temporary(c.expression());
+    const handle = c.temporary(expression(c));
     c.expect(',');
-    const seconds = c.expression();
+    const seconds = expression(c);
     c.emit(`jbc_timeout(${handle}, ${seconds}, ${c.location(opening)});`);
     return;
   } else if (op === 'SEEK') {
-    const handle = c.expression();
+    const handle = expression(c);
     let offset: Expr = '"0"';
     let origin: Expr = '"0"';
     if (c.word === ',') {
       c.advance();
-      offset = c.expression();
+      offset = expression(c);
       if (c.word === ',') {
         c.advance();
-        origin = c.expression();
+        origin = expression(c);
       }
     }
     call = `jbc_seek(${handle}, ${offset}, ${origin}, ${c.location(opening)})`;
   } else if (op === 'CREATE') {
-    call = `jbc_createseq(${c.expression()}, ${c.location(opening)})`;
+    call = `jbc_createseq(${expression(c)}, ${c.location(opening)})`;
   } else if (op === 'FLUSH') {
-    call = `jbc_flushseq(${c.expression()}, ${c.location(opening)})`;
+    call = `jbc_flushseq(${expression(c)}, ${c.location(opening)})`;
   } else if (op === 'NOBUF') {
-    call = `jbc_nobuf(${c.expression()})`;
+    call = `jbc_nobuf(${expression(c)})`;
   } else if (op === 'WEOFSEQ') {
     const target = c.identifier();
     let handle: Expr;
@@ -706,7 +707,7 @@ export function sequentialStatement(c: Compiler): void {
     }
     return;
   } else {
-    const value = c.expression();
+    const value = expression(c);
     const append = op !== 'WRITEBLK' && c.word === 'APPEND';
     if (append) {
       c.advance();
@@ -715,7 +716,7 @@ export function sequentialStatement(c: Compiler): void {
       c.error(`expected ON or TO after ${op} value`);
     }
     c.advance();
-    const handle = c.expression();
+    const handle = expression(c);
     if (op === 'WRITEBLK') {
       call = `jbc_writeblk(${handle}, ${value}, ${c.location(opening)})`;
     } else {
@@ -754,7 +755,7 @@ export function tapeUnit(c: Compiler): Expr | null {
   }
   c.advance();
   c.expect('(');
-  const unit = c.expression();
+  const unit = expression(c);
   c.expect(')');
   return unit;
 }
@@ -765,10 +766,10 @@ export function tapeChannel(c: Compiler, unit: Expr | null, keywords: readonly s
   }
   c.advance();
   if (unit === null || unit === undefined) {
-    return c.expression();
+    return expression(c);
   }
   // The reference generator uses UNIT in preference to a trailing channel.
-  c.ignoredExpression();
+  ignoredExpression(c);
   return unit;
 }
 
@@ -784,7 +785,7 @@ export function tapeStatement(c: Compiler): void {
     c.assigned.add(target.word);
     call = `jbc_readt(&${slot}, ${channel}, ${c.location(opening)})`;
   } else if (opening.word === 'WRITET') {
-    const record = c.temporary(c.expression());
+    const record = c.temporary(expression(c));
     // jbccom's tape channel is ON or FROM (on_from); the guide's TO
     // is TAFJ syntax.
     const channel = tapeChannel(c, unit, c.tafjSyntax ? ['ON', 'TO', 'FROM'] : ['ON', 'FROM']);

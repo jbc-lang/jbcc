@@ -17,6 +17,7 @@ import {
 import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
 import { fileErrorArm } from './files.ts';
 import { variableSlot } from './assignment.ts';
+import { expression, scalarArgument, valueArgument } from './expressions.ts';
 
 export function parameter(c: Compiler): [Token, boolean] {
   const isMatrix = c.word === 'MAT';
@@ -68,7 +69,7 @@ export function callArguments(c: Compiler, statement: boolean = false): [string[
         args.push(EMPTY_SCALAR_ARGUMENT);
       } else {
         kinds.push(false);
-        const [argument, name] = c.scalarArgument();
+        const [argument, name] = scalarArgument(c);
         args.push(argument);
         if (name != null) {
           c.assigned.add(name);
@@ -127,11 +128,11 @@ export function callStatement(c: Compiler): void {
 export function calljStatement(c: Compiler): void {
   const opening = c.current;
   c.advance();
-  const className = c.temporary(c.expression());
+  const className = c.temporary(expression(c));
   c.expect(',');
-  const method = c.temporary(c.expression());
+  const method = c.temporary(expression(c));
   c.expect(',');
-  const argument = c.temporary(c.expression());
+  const argument = c.temporary(expression(c));
   c.expect('SETTING');
   const target = c.identifier();
   const result = '&' + variableSlot(c, target);
@@ -182,9 +183,9 @@ export function subroutineExistsCall(c: Compiler): string {
   const fn = c.current;
   c.expect('JBASESubroutineExist');
   c.expect('(');
-  const name = c.expression();
+  const name = expression(c);
   c.expect(',');
-  const [info, target] = c.scalarArgument();
+  const [info, target] = scalarArgument(c);
   c.expect(')');
   // record_api_call(opening, 2, form=function.word)
   c.recordApiCall(opening, 2, 'expression', fn.word);
@@ -364,7 +365,7 @@ export function utfArguments(c: Compiler): string[] {
       const matrix = checkedMatrix(c, matrixName(c));
       args.push(`{NULL, ${matrix.argument()}, 0}`);
     } else {
-      const [argument, name] = c.scalarArgument();
+      const [argument, name] = scalarArgument(c);
       if (name !== null) {
         c.assigned.add(name);
       }
@@ -431,15 +432,15 @@ export function cFunctionCall(c: Compiler): Expr {
       let argument: Expr;
       if (types[index] === 'VAR') {
         let name: string | null;
-        [argument, name] = c.scalarArgument();
+        [argument, name] = scalarArgument(c);
         if (name != null) {
           c.assigned.add(name);
         }
         stubArgs.push(`{${argument}, {0}, 0}`);
       } else {
-        argument = c.expression();
+        argument = expression(c);
         if (c.stubCFunctions) {
-          stubArgs.push(`{${c.valueArgument(argument)}, {0}, 1}`);
+          stubArgs.push(`{${valueArgument(c, argument)}, {0}, 1}`);
         }
       }
       c.emit(`(void)(${argument});`);
@@ -473,7 +474,7 @@ export function runtimeCFunctionCall(c: Compiler, target: Token, count: number):
     if (args.length > 0) {
       c.expect(',');
     }
-    args.push(c.expression());
+    args.push(expression(c));
   }
   c.expect(')');
   if (args.length !== count) {

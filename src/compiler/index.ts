@@ -3,9 +3,6 @@
 // from here, never from ./compiler.ts directly.
 
 import './compiler.ts';
-import './part-c.ts';
-import './part-d.ts';
-import './part-e.ts';
 import './part-f.ts';
 
 export { Compiler } from './compiler.ts';

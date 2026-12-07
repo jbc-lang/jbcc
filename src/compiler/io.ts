@@ -7,6 +7,7 @@ import { CONCATENATION, OUTPUT_END } from '../tables.ts';
 import { addAll } from './sets.ts';
 import { conditionalArms } from './control-flow.ts';
 import { variableSlot } from './assignment.ts';
+import { arithmetic, expression, primary, valueArgument } from './expressions.ts';
 
 export function printStatement(c: Compiler): void {
   const opening = c.current;
@@ -18,11 +19,11 @@ export function printStatement(c: Compiler): void {
     c.hostOnly(opening, 'PRINT ON');
     c.usesReport = true;
     c.advance();
-    let unit: Expr = c.primary();
+    let unit: Expr = primary(c);
     while ((c.word as string) === '+' || (c.word as string) === '-') {
       const op = c.current;
       c.advance();
-      unit = c.arithmetic(op, unit, c.primary(), op.word);
+      unit = arithmetic(c, op, unit, primary(c), op.word);
     }
     destination = `jbc_report_channel(${unit}, ${location})`;
   }
@@ -38,7 +39,7 @@ export function printStatement(c: Compiler): void {
   while (c.word && !OUTPUT_END.has(c.word)) {
     if (c.word !== ':' && c.word !== ',') {
       // expression(minimum=1, colon_stops=OUTPUT_END)
-      const value = c.expression(1, OUTPUT_END);
+      const value = expression(c, 1, OUTPUT_END);
       c.emit(`jbc_output(${destination}, ${value}, ${location});`);
     }
     if (CONCATENATION.has(c.word)) {
@@ -65,7 +66,7 @@ export function printerStatement(c: Compiler): void {
   let unit: Expr = 'NULL';
   if (c.word === 'ON') {
     c.advance();
-    unit = c.primary();
+    unit = primary(c);
   }
   c.usesReport = true;
   c.emit(`jbc_printer(JBC_PRINTER_${mode}, ${unit}, ${c.location(opening)});`);
@@ -79,16 +80,16 @@ export function reportStatement(c: Compiler): void {
   let unit: Expr = 'NULL';
   if (c.word === 'ON') {
     c.advance();
-    unit = c.temporary(c.primary());
+    unit = c.temporary(primary(c));
   }
   const location = c.location(opening);
   if (opening.word === 'PAGE') {
-    const number = !c.word || OUTPUT_END.has(c.word) ? 'NULL' : c.expression();
+    const number = !c.word || OUTPUT_END.has(c.word) ? 'NULL' : expression(c);
     c.emit(`jbc_page(${unit}, ${number}, ${location});`);
   } else if (opening.word === 'FOOTING') {
-    c.emit(`jbc_footing(${unit}, ${c.expression()}, ${location});`);
+    c.emit(`jbc_footing(${unit}, ${expression(c)}, ${location});`);
   } else {
-    const heading = c.expression();
+    const heading = expression(c);
     c.emit(`jbc_heading(${unit}, ${heading}, ${opening.word === 'HEADINGN' ? 1 : 0}, ${location});`);
   }
 }
@@ -99,7 +100,7 @@ export function executeStatement(c: Compiler, stops: Stops): void {
   c.advance();
   c.usesExecute = c.usesHashedFiles = true;
   const clauses = ['CAPTURING', 'RETURNING', 'SETTING', 'RTNLIST', 'PASSLIST', 'PASSDATA', 'RTNDATA'];
-  const command = c.expression(1, [], false, clauses);
+  const command = expression(c, 1, [], false, clauses);
   const outputs = new Map<string, Expr>();
   const assigned: string[] = [];
   while (clauses.includes(c.word)) {
@@ -109,14 +110,14 @@ export function executeStatement(c: Compiler, stops: Stops): void {
     }
     c.advance();
     if (clause === 'PASSDATA') {
-      outputs.set(clause, c.expression(1, [], false, clauses));
+      outputs.set(clause, expression(c, 1, [], false, clauses));
       continue;
     }
     if (clause === 'PASSLIST') {
       // Without an expression, the default select list, which
       // the child shares anyway.
       if (c.word && !OUTPUT_END.has(c.word) && !isStop(stops, c.word) && !clauses.includes(c.word)) {
-        outputs.set(clause, c.expression(1, [], false, clauses));
+        outputs.set(clause, expression(c, 1, [], false, clauses));
       }
       continue;
     }
@@ -126,7 +127,7 @@ export function executeStatement(c: Compiler, stops: Stops): void {
         continue;
       }
       if (c.current.kind === 'number' || c.current.kind === 'string') {
-        outputs.set(clause, c.valueArgument(c.primary()));
+        outputs.set(clause, valueArgument(c, primary(c)));
         continue;
       }
     }
@@ -152,7 +153,7 @@ export function getArgumentStatement(c: Compiler): void {
   let position = 'NULL';
   if (c.word === ',') {
     c.advance();
-    position = c.temporary(c.expression());
+    position = c.temporary(expression(c));
   }
   c.expect(')');
   const target = c.identifier();

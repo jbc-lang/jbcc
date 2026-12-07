@@ -6,6 +6,7 @@ import type { Compiler } from './compiler.ts';
 import { type Expr, Token } from '../core.ts';
 import { addAll } from './sets.ts';
 import { matrixSlot } from './matrices.ts';
+import { arithmetic, indexExpressions } from './expressions.ts';
 
 export function variableSlot(c: Compiler, token: Token): string {
   if (c.matrices.has(token.word)) {
@@ -49,7 +50,7 @@ export function assignmentIndices(c: Compiler): string | null {
 }
 
 export function arrayIndices(c: Compiler): string {
-  const indices = c.indexExpressions();
+  const indices = indexExpressions(c);
   return `(const char *[]){${indices.join(', ')}}, ${indices.length}`;
 }
 
@@ -70,7 +71,7 @@ export function stepValue(c: Compiler, target: Token, operator: Token, slot: str
     c.unassignedRead(target, `unassigned variable '${target.word}'`);
   }
   const old = c.checkedRead(slot, target);
-  const value = c.arithmetic(operator, old, '"1"', operator.word[0]!);
+  const value = arithmetic(c, operator, old, '"1"', operator.word[0]!);
   c.emit(`jbc_assign_value(&${slot}, ${value});`);
   if (scalar) {
     c.assigned.add(target.word);

@@ -81,6 +81,7 @@ import {
   terminationStatement,
 } from './control-flow.ts';
 import { assignmentIndices, clearStatement, prefixStep, stepValue, variableSlot } from './assignment.ts';
+import { arithmetic, bracketArguments, cursorExpression, expression, ignoredExpression } from './expressions.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
@@ -155,7 +156,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       }
       this.advance();
     } else {
-      this.emit(`jbc_set_precision(${this.expression()}, ${this.location(token)});`);
+      this.emit(`jbc_set_precision(${expression(this)}, ${this.location(token)});`);
     }
   } else if (this.word === 'DEFFUN') {
     this.advance();
@@ -213,7 +214,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
         this.advance();
         value = '""';
       } else {
-        value = this.expression();
+        value = expression(this);
       }
       this.emit(`frame->result = ${value};`);
     }
@@ -324,7 +325,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
     this.advance();
-    const source = this.temporary(this.expression());
+    const source = this.temporary(expression(this));
     const dest = selectList(this, 'TO', { quotedNumber: true });
     const setting = fileSetting(this);
     this.emit(`jbc_formlist(${source}, ${dest}, ${setting});`);
@@ -422,11 +423,11 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     const opening = this.current;
     this.advance();
-    const value = this.temporary(this.expression());
+    const value = this.temporary(expression(this));
     this.expect('TO');
     this.expect('SYSTEM');
     this.expect('(');
-    const key = this.expression();
+    const key = expression(this);
     this.expect(')');
     this.emit(`jbc_assign_system(${value}, ${key}, ${this.location(opening)});`);
   } else if (
@@ -456,7 +457,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     this.advance();
     while (true) {
-      this.emit(`jbc_data(${this.expression()});`);
+      this.emit(`jbc_data(${expression(this)});`);
       if ((this.word as string) !== ',') {
         break;
       }
@@ -488,7 +489,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       }
       state = 'NULL';
     } else {
-      state = this.expression();
+      state = expression(this);
     }
     this.emit(`jbc_hush(${state}, ${this.location(opening)});`);
   } else if (
@@ -504,7 +505,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       state = Number((this.word as string) === 'ON');
       this.advance();
     } else {
-      state = `jbc_truth(${this.expression()})`;
+      state = `jbc_truth(${expression(this)})`;
     }
     this.emit(`jbc_echo(${state});`);
   } else if (
@@ -515,28 +516,28 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const opening = this.current;
     this.advance();
     this.usesSleep = true;
-    const duration = !this.word || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
+    const duration = !this.word || OUTPUT_END.has(this.word) ? '"1"' : expression(this);
     this.emit(`jbc_sleep(${duration}, ${this.location(opening)});`);
   } else if (this.statementWord('RQM')) {
     // RQM is SLEEP under another name (guide, RQM).
     const opening = this.current;
     this.advance();
     this.usesSleep = true;
-    const duration = !this.word || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
+    const duration = !this.word || OUTPUT_END.has(this.word) ? '"1"' : expression(this);
     this.emit(`jbc_sleep(${duration}, ${this.location(opening)});`);
   } else if (this.statementWord('OUT')) {
     const opening = this.current;
     this.advance();
-    this.emit(`jbc_out(${this.expression()}, ${this.location(opening)});`);
+    this.emit(`jbc_out(${expression(this)}, ${this.location(opening)});`);
   } else if (this.statementWord('INPUTNULL')) {
     this.advance();
-    this.emit(`jbc_inputnull(${this.expression()});`);
+    this.emit(`jbc_inputnull(${expression(this)});`);
   } else if (this.statementWord('LOCK')) {
     // One process holds every execution lock it asks for, as TAFC
     // PB201214 lets a program take the same lock twice.
     const opening = this.current;
     this.advance();
-    const lock = this.expression();
+    const lock = expression(this);
     this.emit(`(void)(${lock});`);
     if (['THEN', 'ELSE'].includes(this.word)) {
       conditionalArms(this, opening, '1');
@@ -544,7 +545,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   } else if (this.statementWord('UNLOCK')) {
     this.advance();
     if (this.word && !OUTPUT_END.has(this.word)) {
-      this.emit(`(void)(${this.expression()});`);
+      this.emit(`(void)(${expression(this)});`);
     }
   } else if (this.statementWord('PROCREAD')) {
     // No jCL program starts a jbcc program, so PROCREAD takes ELSE.
@@ -556,17 +557,17 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     }
   } else if (this.statementWord('PROCWRITE')) {
     this.advance();
-    this.emit(`(void)(${this.expression()});`);
+    this.emit(`(void)(${expression(this)});`);
   } else if (this.statementWord('PAUSE')) {
     const opening = this.current;
     this.hostOnly(opening);
     this.advance();
     this.usesSleep = true;
-    const timeout = !this.word || OUTPUT_END.has(this.word) ? 'NULL' : this.expression();
+    const timeout = !this.word || OUTPUT_END.has(this.word) ? 'NULL' : expression(this);
     this.emit(`jbc_pause(${timeout}, ${this.location(opening)});`);
   } else if (this.statementWord('WAKE')) {
     this.advance();
-    this.emit(`jbc_wake(${this.expression()});`);
+    this.emit(`jbc_wake(${expression(this)});`);
   } else if (this.statementWord('IN')) {
     const opening = this.current;
     this.hostOnly(opening, 'IN');
@@ -578,7 +579,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const timed = this.word === 'FOR';
     if (timed) {
       this.advance();
-      timeout = String(this.expression());
+      timeout = String(expression(this));
     }
     const call = `jbc_in(&${slot}, ${timeout}, ${this.location(opening)})`;
     if (!this.matrices.has(target.word)) {
@@ -612,7 +613,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       command = cString(this.word);
       this.advance();
     } else {
-      command = this.expression();
+      command = expression(this);
     }
     this.emit(`jbc_chain(${command}, ${this.location(opening)});`);
   } else if (this.statementWord('COLLECTDATA')) {
@@ -627,11 +628,11 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   } else if (this.statementWord('RTNDATA')) {
     // For the RTNDATA clause of the EXECUTE that ran this program.
     this.advance();
-    this.emit(`jbc_rtndata(${this.expression()});`);
+    this.emit(`jbc_rtndata(${expression(this)});`);
   } else if (this.statementWord('PRINTERR')) {
     const opening = this.current;
     this.advance();
-    this.emit(`jbc_printerr(${this.expression()}, ${this.location(opening)});`);
+    this.emit(`jbc_printerr(${expression(this)}, ${this.location(opening)});`);
   } else if (this.statementWord('GROUPSTORE')) {
     groupstoreStatement(this);
   } else if (
@@ -642,7 +643,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const opening = this.current;
     this.advance();
     this.usesSleep = true;
-    const duration = !this.word || OUTPUT_END.has(this.word) ? '"1"' : this.expression();
+    const duration = !this.word || OUTPUT_END.has(this.word) ? '"1"' : expression(this);
     this.emit(`jbc_msleep(${duration}, ${this.location(opening)});`);
   } else if (
     this.word === 'RANDOMIZE' &&
@@ -653,7 +654,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     if ((this.word as string) === '(') {
       this.advance();
       if ((this.word as string) !== ')') {
-        this.ignoredExpression();
+        ignoredExpression(this);
       }
       this.expect(')');
     }
@@ -684,13 +685,13 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.advance();
     this.terminal = true;
     if (opening.word === 'PROMPT') {
-      this.emit(`jbc_input_prompt = ${this.expression()};`);
+      this.emit(`jbc_input_prompt = ${expression(this)};`);
     } else {
       let cursor = 'NULL';
       if (this.word === '@' && this.following!.word === '(') {
         const position = this.current;
         this.advance();
-        cursor = String(this.cursorExpression(position));
+        cursor = String(cursorExpression(this, position));
         if ((this.word as string) === ':') {
           this.advance();
         }
@@ -701,13 +702,13 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       const omittedBefore = this.omittedConcatenations;
       if (this.word === ',') {
         this.advance();
-        limit = String(this.expression(1, new Set([...OUTPUT_END, 'FOR', '_'])));
+        limit = String(expression(this, 1, new Set([...OUTPUT_END, 'FOR', '_'])));
         if (this.word === ',') {
           // The fill characters of the input field, as in
           // INPUT @(17,2):X,50,'_..':_ (TAFC PB201214 compiles
           // it); jbcc reads the line without drawing them.
           this.advance();
-          const fill = this.expression(1, new Set([...OUTPUT_END, 'FOR', '_']));
+          const fill = expression(this, 1, new Set([...OUTPUT_END, 'FOR', '_']));
           this.emit(`(void)${fill};`);
         }
       }
@@ -733,7 +734,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       if (this.word === 'FOR') {
         this.hostOnly(opening, 'timed INPUT');
         this.advance();
-        timeout = String(this.expression());
+        timeout = String(expression(this));
       }
       const call =
         `jbc_input(&${slot}, ${cursor}, ${limit}, ${Number(suppress)}, ${Number(discardExcess)}, ` +
@@ -770,14 +771,14 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const slot = recordSlot || SESSION_VARIABLES.get(this.word)!;
     this.advance();
     this.expect('=');
-    this.emit(`jbc_assign_value(&${slot}, ${this.expression()});`);
+    this.emit(`jbc_assign_value(&${slot}, ${expression(this)});`);
   } else if (this.word === '@' && this.following!.word === 'USER.ROOT') {
     const target = this.current;
     this.usesSession = true;
     this.advance();
     this.advance();
     this.expect('=');
-    this.emit(`jbc_set_user_root(${this.expression()}, ${this.location(target)});`);
+    this.emit(`jbc_set_user_root(${expression(this)}, ${this.location(target)});`);
   } else if (this.word === 'CALLC' && this.following!.word === 'JBASESubroutineExist') {
     this.emit(`(void)${subroutineExistsCall(this)};`);
   } else if (
@@ -810,7 +811,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     let delimited = false;
     if (this.word === '[') {
       const location = this.location(this.current);
-      const bounds = this.bracketArguments(1, 3);
+      const bounds = bracketArguments(this, 1, 3);
       delimited = bounds.length === 3;
       if (bounds.length === 1) {
         bounds.unshift('NULL');
@@ -830,7 +831,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       this.error(`unsupported statement '${start.word}'`, start);
     }
     this.advance();
-    let value = this.expression();
+    let value = expression(this);
     var_ = var_ || this.variable(start.word);
     const base = `(${var_}.value ? ${var_}.value : "")`;
     // TAFC PB201214 compiles Text[1] += 1 too: the substring is read,
@@ -868,7 +869,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
         if (operator.word === ':=') {
           value = this.temporary(`jbc_concat(${old}, ${value})`);
         } else {
-          value = this.arithmetic(operator, old, value, operator.word[0]!);
+          value = arithmetic(this, operator, old, value, operator.word[0]!);
         }
       }
     }

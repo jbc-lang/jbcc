@@ -7,6 +7,7 @@ import { OUTPUT_END } from '../tables.ts';
 import { fileErrorArm, fileSetting } from './files.ts';
 import { conditionalArms } from './control-flow.ts';
 import { variableSlot } from './assignment.ts';
+import { expression } from './expressions.ts';
 
 export function selectStatement(c: Compiler): void {
   const opening = c.current;
@@ -20,7 +21,7 @@ export function selectStatement(c: Compiler): void {
       if (!c.tafjSyntax && c.current.kind !== 'name') {
         c.error(`${opening.word} takes a variable, not '${c.word}'`);
       }
-      source = c.expression();
+      source = expression(c);
     }
   }
   const dest = selectList(c, 'TO');
@@ -139,23 +140,23 @@ export function savedListStatement(c: Compiler): void {
   c.advance();
   c.usesSavedLists = true;
   if (opening.word === 'DELETELIST') {
-    c.emit(`jbc_deletelist(${c.expression()}, ${c.location(opening)});`);
+    c.emit(`jbc_deletelist(${expression(c)}, ${c.location(opening)});`);
     return;
   }
   if (opening.word === 'GETLIST') {
-    const name = c.temporary(c.expression());
+    const name = c.temporary(expression(c));
     const dest = selectList(c, 'TO');
     const setting = fileSetting(c);
     conditionalArms(c, opening, `jbc_readlist(${name}, ${dest}, ${setting})`);
     return;
   }
   if (opening.word === 'WRITELIST') {
-    const value = c.temporary(c.expression());
+    const value = c.temporary(expression(c));
     if (c.word !== 'ON' && c.word !== 'TO') {
       c.error('expected ON or TO after WRITELIST value');
     }
     c.advance();
-    const name = c.expression();
+    const name = expression(c);
     const setting = fileSetting(c);
     fileErrorArm(c, opening, `jbc_writelist(${value}, ${name}, ${setting})`, setting);
     return;
@@ -168,7 +169,7 @@ export function savedListStatement(c: Compiler): void {
     if ((c.word as string) === '0' && ['THEN', 'ELSE', 'SETTING'].includes(c.following!.word)) {
       c.advance();
     } else {
-      name = c.expression();
+      name = expression(c);
     }
   }
   const setting = fileSetting(c);

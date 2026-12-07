@@ -9,10 +9,11 @@ import { addAll } from './sets.ts';
 import { matrixSlot } from './matrices.ts';
 import { conditionalArms } from './control-flow.ts';
 import { arrayIndices, variableSlot } from './assignment.ts';
+import { expression, expressionTail, indexExpressions, postfix, valueArgument } from './expressions.ts';
 
 export function insStatement(c: Compiler): void {
   c.advance();
-  const value = c.expression();
+  const value = expression(c);
   c.expect('BEFORE');
   const target = c.identifier();
   const slot = variableSlot(c, target);
@@ -44,19 +45,19 @@ export function arrayUpdateFunction(c: Compiler): string {
   const target = c.current;
   c.advance();
   c.expect('(');
-  const source = c.expression();
+  const source = expression(c);
   c.expect(',');
-  const indices: Expr[] = [c.expression()];
+  const indices: Expr[] = [expression(c)];
   while (c.word === ',' && indices.length < 3) {
     c.advance();
-    indices.push(c.expression());
+    indices.push(expression(c));
   }
   if (c.word === ',' && indices.length === 3) {
     c.advance();
   } else {
     c.expect(';');
   }
-  const value = c.expression();
+  const value = expression(c);
   c.expect(')');
   c.recordApiCall(target, indices.length + 2);
   const positions = indices.join(', ');
@@ -92,13 +93,13 @@ export function removeExpression(c: Compiler): string {
     if (c.word === ',') {
       source = '&' + slot;
     } else {
-      const value = c.expressionTail(c.postfix(c.checkedRead(slot, token)));
-      source = c.valueArgument(value);
+      const value = expressionTail(c, postfix(c, c.checkedRead(slot, token)));
+      source = valueArgument(c, value);
     }
   } else if (token.kind === 'name' && c.following!.word === ',') {
     source = '&' + removeSourceSlot(c, c.identifier());
   } else {
-    source = c.valueArgument(c.expression());
+    source = valueArgument(c, expression(c));
   }
   c.expect(',');
   const status = c.identifier();
@@ -126,13 +127,13 @@ export function removeSourceSlot(c: Compiler, source: Token): string {
 export function findStatement(c: Compiler): void {
   const opening = c.current;
   c.advance();
-  const needle = c.expression();
+  const needle = expression(c);
   c.expect('IN');
-  const source = c.expression();
+  const source = expression(c);
   let occurrence: Expr = '"1"';
   if (c.word === ',') {
     c.advance();
-    occurrence = c.expression();
+    occurrence = expression(c);
   }
   c.expect('SETTING');
   const slots: string[] = [];
@@ -165,12 +166,12 @@ export function locateStatement(c: Compiler): void {
     locateFunction(c, opening);
     return;
   }
-  const needle = c.expression();
+  const needle = expression(c);
   c.expect('IN');
-  const source = c.expression(1, [], true);
+  const source = expression(c, 1, [], true);
   let coordinates: Expr[] = [];
   if (c.current.kind === 'array_open') {
-    coordinates = c.indexExpressions();
+    coordinates = indexExpressions(c);
   }
   let start: Expr | null = null;
   if (c.word === ',') {
@@ -178,12 +179,12 @@ export function locateStatement(c: Compiler): void {
       c.error('LOCATE with both a subvalue start and a separate start is unsupported');
     }
     c.advance();
-    start = c.expression();
+    start = expression(c);
   }
   let order: Expr = '""';
   if (c.word === 'BY') {
     c.advance();
-    order = c.expression();
+    order = expression(c);
   }
   c.expect('SETTING');
   const target = c.identifier();
@@ -216,13 +217,13 @@ export function locateFunction(c: Compiler, opening: Token): void {
   // LOCATE(needle, array{, field{, value}}; position{; order}). The
   // coordinates mean the same as in LOCATE needle IN array<...>.
   c.advance();
-  const needle = c.expression();
+  const needle = expression(c);
   c.expect(',');
-  const source = c.expression();
+  const source = expression(c);
   const coordinates: Expr[] = [];
   while (c.word === ',') {
     c.advance();
-    coordinates.push(c.expression());
+    coordinates.push(expression(c));
   }
   if (coordinates.length > 3) {
     c.error('LOCATE takes at most three coordinates');
@@ -232,7 +233,7 @@ export function locateFunction(c: Compiler, opening: Token): void {
   let order: Expr = '""';
   if (c.word === ';') {
     c.advance();
-    order = c.expression();
+    order = expression(c);
   }
   c.expect(')');
   locateCall(c, opening, needle, source, coordinates, null, order, target);
@@ -274,18 +275,18 @@ export function groupstoreStatement(c: Compiler): void {
   // GROUPSTORE from IN to USING start, replace{, delimiter} (guide).
   const opening = c.current;
   c.advance();
-  const value = c.expression();
+  const value = expression(c);
   c.expect('IN');
   const target = c.identifier();
   const slot = variableSlot(c, target);
   c.expect('USING');
-  const start = c.expression();
+  const start = expression(c);
   c.expect(',');
-  const replace = c.expression();
+  const replace = expression(c);
   let delimiter: Expr = '"\\376"';
   if (c.word === ',') {
     c.advance();
-    delimiter = c.expression();
+    delimiter = expression(c);
   }
   c.emit(
     `jbc_assign_value(&${slot}, jbc_groupstore(jbc_read(&${slot}, ` +
@@ -300,13 +301,13 @@ export function groupstoreStatement(c: Compiler): void {
 export function changeOrConvertStatement(c: Compiler): void {
   const change = c.word !== 'CONVERT';
   c.advance();
-  const search = c.expression();
+  const search = expression(c);
   if (change && c.word === 'WITH') {
     c.advance();
   } else {
     c.expect('TO');
   }
-  const replacements = c.expression();
+  const replacements = expression(c);
   c.expect('IN');
   const target = c.identifier();
   const slot = variableSlot(c, target);
