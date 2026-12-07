@@ -8,9 +8,8 @@ import {
   ASSIGNMENT_PREFIXES,
   BARE_ROUTINE_NAME,
   LOGICAL,
-  NAME_PATTERN,
+  NAME,
   PROGRAM_NAME,
-  PyMatch,
   PyPattern,
   QUOTED_ROUTINE_NAME,
   SOURCE_CONTINUATION,
@@ -30,6 +29,27 @@ function pyLen(s: string): number {
 function codePointIndex(s: string, i: number): number {
   return pyLen(s.slice(0, i));
 }
+
+/** The match of a sticky pattern at offset in text, or null. */
+export function matchAt(pattern: RegExp, text: string, offset: number): RegExpExecArray | null {
+  pattern.lastIndex = offset;
+  return pattern.exec(text);
+}
+
+/** The kind of a TOKEN match: the name of its group that matched. */
+function tokenKind(match: RegExpExecArray): string {
+  for (const [kind, text] of Object.entries(match.groups!)) {
+    if (text !== undefined) return kind;
+  }
+  throw new Error('TOKEN matched no group');
+}
+
+/** The end of a match in its text. */
+function matchEnd(match: RegExpExecArray): number {
+  return match.index + match[0].length;
+}
+
+const WHOLE_NAME = new RegExp(`^${NAME.source}$`);
 
 // class Token(NamedTuple) (compiler.py:939-944) is in src/core.ts.
 
@@ -124,36 +144,32 @@ export function routineNameAt(
   path: string,
   call: boolean,
 ): [Token | null, number] {
-  const bare = BARE_ROUTINE_NAME.match(line, offset);
+  const bare = matchAt(BARE_ROUTINE_NAME, line, offset);
   if (!bare) {
     return [null, offset];
   }
-  let name = bare.group(1)!;
-  // Python's column is bare.start(1) + 1 counted in code points.
-  const token = new Token(name, 'routine_name', n, codePointIndex(line, bare.start(1)) + 1, path);
+  let name = bare[1]!;
+  // The column counts code points.
+  const token = new Token(name, 'routine_name', n, codePointIndex(line, bare.indices![1]![0]) + 1, path);
   if (call && name[0] === '@') {
     return [null, offset];
   }
   if (call && "\"'\\".includes(name[0]!)) {
-    const quoted = QUOTED_ROUTINE_NAME.match(line, offset);
+    const quoted = matchAt(QUOTED_ROUTINE_NAME, line, offset);
     if (!quoted) {
       directiveError(token, 'unterminated quoted routine name');
     }
-    name = quoted.group(1)!.slice(1, -1);
+    name = quoted[1]!.slice(1, -1);
     if (!name) {
       directiveError(token, 'expected a subroutine name');
     }
-    return [token.replace({ word: name }), quoted.end()];
+    return [token.replace({ word: name }), matchEnd(quoted)];
   }
-  let plain: PyMatch | null;
-  if (
-    name === '!' ||
-    (!call && (plain = TOKEN.fullmatch(name)) && plain.lastgroup === 'name')
-  ) {
+  if (name === '!' || (!call && WHOLE_NAME.test(name))) {
     // Ordinary headers retain EQUATE expansion.
     return [null, offset];
   }
-  return [token, bare.end()];
+  return [token, matchEnd(bare)];
 }
 
 // compiler.py:1047
@@ -174,12 +190,12 @@ export function lexLine(
   let offset = 0;
   const nul = line.indexOf('\0');
   while (offset < line.length) {
-    // TOKEN matches every character but a newline; Python fails on the
-    // None match the same way.
-    const match = TOKEN.match(line, offset)!;
-    offset = match.end();
-    let word = match.group(0)!;
-    if (match.lastgroup === 'space') {
+    // TOKEN matches every character but a newline, and lines have none.
+    const match = matchAt(TOKEN, line, offset)!;
+    offset = matchEnd(match);
+    let word = match[0];
+    let kind = tokenKind(match);
+    if (kind === 'space') {
       continue;
     }
     // TAFC PB201214 takes // outside a string as a comment to the end of
@@ -216,13 +232,12 @@ export function lexLine(
     ) {
       break;
     }
-    let kind = match.lastgroup!;
-    if (word === '.' && words.length === 0 && DOTS_LINE.fullmatch(line, match.start())) {
+    if (word === '.' && words.length === 0 && matchAt(DOTS_LINE, line, match.index)) {
       // A line of dots is a label named by its dots, as a lone period
       // is: TAFC PB201214 rejects ..... twice in a program
       // (tests/tafc/source-lines.b).
       words.push(
-        new Token(trimSpace(line), 'line_label', n, codePointIndex(line, match.start()) + 1, path),
+        new Token(trimSpace(line), 'line_label', n, codePointIndex(line, match.index) + 1, path),
       );
       break;
     }
@@ -230,7 +245,7 @@ export function lexLine(
       word === '.' &&
       words.length > 0 &&
       words.length === statementStart &&
-      DOTS_LINE.fullmatch(line, match.start())
+      matchAt(DOTS_LINE, line, match.index)
     ) {
       // Dots in place of a statement are skipped, not a continuation:
       // TAFC PB201214 runs CRT 'a' ; ... and the next line apart.
@@ -239,7 +254,7 @@ export function lexLine(
     if (
       sourceLine &&
       (word === '\\' || word === '.') &&
-      SOURCE_CONTINUATION.fullmatch(line, match.start())
+      matchAt(SOURCE_CONTINUATION, line, match.index)
     ) {
       continued = true;
       break;
@@ -260,7 +275,7 @@ export function lexLine(
     if (
       word === '!' &&
       offset < line.length &&
-      TOKEN.match(line, offset)!.lastgroup === 'name'
+      tokenKind(matchAt(TOKEN, line, offset)!) === 'name'
     ) {
       kind = 'bang_prefix';
     }
@@ -276,17 +291,16 @@ export function lexLine(
     }
     // TESTCASE name heads a T24 unit test (*.tut), a program that drives
     // the UTF framework (TUT.md); it names the program as PROGRAM does.
-    let name: PyMatch | Token | null;
     if (
       (word === 'PROGRAM' &&
         (words.length === statementStart ||
           ['THEN', 'ELSE'].includes(words[words.length - 1]!.word))) ||
       (word === 'TESTCASE' && words.length === 0)
     ) {
-      name = PROGRAM_NAME.match(line, offset);
-      if (name) {
+      const program = matchAt(PROGRAM_NAME, line, offset);
+      if (program) {
         kind = 'program_header';
-        offset = name.end();
+        offset = matchEnd(program);
       }
     }
     if (word === '(') {
@@ -299,7 +313,7 @@ export function lexLine(
     const call = word === 'CALL';
     const isRoutineHeader =
       (word === 'SUB' || word === 'SUBROUTINE') && words.length === firstOnLine;
-    name = null;
+    let name: Token | null = null;
     if (!parentheses && (call || isRoutineHeader)) {
       const startsStatement =
         words.length === firstOnLine ||
@@ -316,7 +330,7 @@ export function lexLine(
       // Python's offset is a code point position.
       sourceNulError(path, n, codePointIndex(line, nul));
     }
-    words.push(new Token(word, kind, n, codePointIndex(line, match.start()) + 1, path));
+    words.push(new Token(word, kind, n, codePointIndex(line, match.index) + 1, path));
     if (name) {
       words.push(name);
     }
@@ -359,7 +373,7 @@ export const INCLUDE = new PyPattern(
 export const DIRECTIVE = new PyPattern(String.raw`^[#$][ \t]*(IFDEF|IFNDEF|ELSE|ENDIF|END|DEFINE)\b`, 'i');
 // compiler.py:1202
 // DIRECTIVE_SYMBOL = re.compile(rf"[ \t]+({NAME_PATTERN})")
-export const DIRECTIVE_SYMBOL = new PyPattern(String.raw`[ \t]+(${NAME_PATTERN})`);
+export const DIRECTIVE_SYMBOL = new PyPattern(String.raw`[ \t]+(${NAME.source})`);
 // compiler.py:1203
 // PACKAGE_DIRECTIVE = re.compile(
 //     r"^[ \t]*\$(PACKAGE|USING)\b", re.IGNORECASE | re.ASCII
@@ -379,9 +393,7 @@ export const UNKNOWN_DOLLAR_DIRECTIVE = new PyPattern(
 );
 // A run of dots alone, the guide's mark for code left out.
 // compiler.py:1214
-// DOTS_LINE = re.compile(r"[ \t]*\.+[ \t]*$")
-// Python's `$` may match before a final newline: (?=\n?$).
-export const DOTS_LINE = new PyPattern(String.raw`[ \t]*\.+[ \t]*(?=\n?$)`);
+export const DOTS_LINE = /[ \t]*\.+[ \t]*$/y;
 // compiler.py:1215
 // PACKAGE_ARGUMENT = re.compile(
 //     r"[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)"

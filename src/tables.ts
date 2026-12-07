@@ -101,43 +101,43 @@ export const SOURCE_ENCODINGS: ReadonlyMap<string, string> = new Map<string, str
   ['bytes', 'latin-1'],
 ]);
 
+// The lexer's patterns are sticky: lexLine and routineNameAt run them at
+// an offset in a source line with matchAt (src/lexer.ts). Lines hold no
+// \n, and Python's `.` is written [^\n], which also takes \r, U+2028 and
+// U+2029, as Python's does.
+
 // compiler.py:19
-// BARE_ROUTINE_NAME = re.compile(r"[ \t]*([^ \t(;]+)")
-export const BARE_ROUTINE_NAME = new PyPattern(String.raw`[ \t]*([^ \t(;]+)`);
+export const BARE_ROUTINE_NAME = /[ \t]*([^ \t(;]+)/dy;
 
 // compiler.py:20
-// QUOTED_ROUTINE_NAME = re.compile(r"""[ \t]*("[^"]*"|'[^']*'|\\[^\\]*\\)""")
-export const QUOTED_ROUTINE_NAME = new PyPattern(String.raw`[ \t]*("[^"]*"|'[^']*'|\\[^\\]*\\)`);
+export const QUOTED_ROUTINE_NAME = /[ \t]*("[^"]*"|'[^']*'|\\[^\\]*\\)/y;
 
 // compiler.py:23
-// NAME_PATTERN = r"[A-Za-z][A-Za-z0-9._$%]*"
-export const NAME_PATTERN = String.raw`[A-Za-z][A-Za-z0-9._$%]*`;
+export const NAME = /[A-Za-z][A-Za-z0-9._$%]*/;
 
 // compiler.py:24
-// TOKEN = re.compile(
-//     rf"""(?P<space>[ \t]+)|(?P<name>{NAME_PATTERN})|(?P<number>[0-9]+(?:\.[0-9]*)?|\.[0-9]+)|(?P<string>"[^"]*"|'[^']*'|\\[^\\]*\\)|(?P<compound_assign>[:+*/-][ \t]*=)|(?P<symbol>=<|=>|#[<>]|(?<=[ \t])><|\*\*|\+\+|--|.)"""
-// )
-// Python's final `.` is [^\n]; the u flag makes it take one code point, as
-// Python does, not half of a surrogate pair.
-export const TOKEN = new PyPattern(
-  String.raw`(?<space>[ \t]+)|(?<name>${NAME_PATTERN})|(?<number>[0-9]+(?:\.[0-9]*)?|\.[0-9]+)|(?<string>"[^"]*"|'[^']*'|\\[^\\]*\\)|(?<compound_assign>[:+*/-][ \t]*=)|(?<symbol>=<|=>|#[<>]|(?<=[ \t])><|\*\*|\+\+|--|[^\n])`,
-  'u',
+// One token, its kind the name of the group that matched (tokenKind in
+// src/lexer.ts). The final [^\n] takes any other character; the u flag
+// makes it take a whole astral character, as Python does, not half of a
+// surrogate pair.
+export const TOKEN = new RegExp(
+  String.raw`(?<space>[ \t]+)|(?<name>${NAME.source})|(?<number>[0-9]+(?:\.[0-9]*)?|\.[0-9]+)` +
+    String.raw`|(?<string>"[^"]*"|'[^']*'|\\[^\\]*\\)|(?<compound_assign>[:+*/-][ \t]*=)` +
+    String.raw`|(?<symbol>=<|=>|#[<>]|(?<=[ \t])><|\*\*|\+\+|--|[^\n])`,
+  'uy',
 );
 
 // compiler.py:27
-// SOURCE_CONTINUATION = re.compile(r"(?:\\|\.\.\.)[ \t]*(?:;.*)?$")
-// Python's `$` may match before a final newline: (?=\n?$).
-export const SOURCE_CONTINUATION = new PyPattern(String.raw`(?:\\|\.\.\.)[ \t]*(?:;[^\n]*)?(?=\n?$)`);
+// A continuation mark that ends the line, with or without a comment.
+export const SOURCE_CONTINUATION = /(?:\\|\.\.\.)[ \t]*(?:;[^\n]*)?$/y;
 
 // PROGRAM names follow the reference call-name delimiters. Reserve assignment
 // operators and postfix indexing for uses of PROGRAM as a variable.
 // compiler.py:30
-// PROGRAM_NAME = re.compile(
-//     r"""[ \t]+(?![=(<\[]|[:+*/-][ \t]*=|\+\+|--)("[^"]*"|'[^']*'|\\[^\\]*\\|[^\s(;'"\\]+)"""
-// )
-// Python's Unicode \s is JBC_SPACE.
-export const PROGRAM_NAME = new PyPattern(
+// A name ends at jBC white space (JBC_SPACE, Python's Unicode \s).
+export const PROGRAM_NAME = new RegExp(
   String.raw`[ \t]+(?![=(<\[]|[:+*/-][ \t]*=|\+\+|--)("[^"]*"|'[^']*'|\\[^\\]*\\|[^${JBC_SPACE}(;'"\\]+)`,
+  'y',
 );
 
 // compiler.py:33
