@@ -55,6 +55,7 @@ import {
   writeStatement,
 } from './files.ts';
 import { clearselectStatement, readnextCall, savedListStatement, selectList, selectStatement } from './select-lists.ts';
+import { executeStatement, getArgumentStatement, printStatement, printerStatement, reportStatement } from './io.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
@@ -441,7 +442,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.executeStatement(stops);
+    executeStatement(this, stops);
   } else if (
     this.word === 'HUSH' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
@@ -648,7 +649,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.tokens.length > 1 &&
     this.tokens[1]!.word === 'ARG.'
   ) {
-    this.getArgumentStatement();
+    getArgumentStatement(this);
   } else if (
     ['INPUT', 'PROMPT'].includes(this.word) &&
     !this.matrices.has(this.word) &&
@@ -724,16 +725,16 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.reportStatement();
+    reportStatement(this);
   } else if (this.word === 'PRINTER' && ['ON', 'OFF', 'CLOSE', 'RESET'].includes(this.following!.word)) {
-    this.printerStatement();
+    printerStatement(this);
   } else if (
     ['CRT', 'PRINT'].includes(this.word) ||
     (this.word === 'DISPLAY' &&
       !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
       !(this.matrices.has(this.word) && this.following!.word === '('))
   ) {
-    this.printStatement();
+    printStatement(this);
   } else if (
     this.word === '@' &&
     (RECORD_VARIABLES.has(this.following!.word) || SESSION_VARIABLES.has(this.following!.word))

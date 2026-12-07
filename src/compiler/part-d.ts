@@ -3,7 +3,7 @@
 
 import { Compiler, factKey, isStop } from './compiler.ts';
 import { type Expr, type Token, printStderr } from '../core.ts';
-import { CONCATENATION, OUTPUT_END, RESERVED_WORDS } from '../tables.ts';
+import { OUTPUT_END, RESERVED_WORDS } from '../tables.ts';
 import { ForAssignments } from '../matrix.ts';
 import { addAll, difference, intersection, retainAll, union } from './sets.ts';
 import { matrixSlot } from './matrices.ts';
@@ -12,9 +12,7 @@ import { componentConstant } from './calls.ts';
 declare module './compiler.ts' {
   interface Compiler {
     caseStatement(): void;
-    reportStatement(): void;
-    printerStatement(): void;
-    printStatement(): void;
+
     beginLoop(): void;
     endLoopBody(): void;
     continueStatement(): void;
@@ -98,91 +96,6 @@ Compiler.prototype.caseStatement = function (this: Compiler): void {
   for (const outcome of outcomes.slice(1)) assigned = intersection(assigned, outcome);
   this.assigned = assigned;
   this.maybeAssigned = intersection(difference(possible, this.assigned), this.names);
-};
-
-Compiler.prototype.reportStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.hostOnly(opening);
-  this.advance();
-  this.usesReport = true;
-  let unit: Expr = 'NULL';
-  if (this.word === 'ON') {
-    this.advance();
-    unit = this.temporary(this.primary());
-  }
-  const location = this.location(opening);
-  if (opening.word === 'PAGE') {
-    const number = !this.word || OUTPUT_END.has(this.word) ? 'NULL' : this.expression();
-    this.emit(`jbc_page(${unit}, ${number}, ${location});`);
-  } else if (opening.word === 'FOOTING') {
-    this.emit(`jbc_footing(${unit}, ${this.expression()}, ${location});`);
-  } else {
-    const heading = this.expression();
-    this.emit(`jbc_heading(${unit}, ${heading}, ${opening.word === 'HEADINGN' ? 1 : 0}, ${location});`);
-  }
-};
-
-Compiler.prototype.printerStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.hostOnly(opening);
-  this.advance();
-  const mode = this.word;
-  this.advance();
-  let unit: Expr = 'NULL';
-  if (this.word === 'ON') {
-    this.advance();
-    unit = this.primary();
-  }
-  this.usesReport = true;
-  this.emit(`jbc_printer(JBC_PRINTER_${mode}, ${unit}, ${this.location(opening)});`);
-};
-
-Compiler.prototype.printStatement = function (this: Compiler): void {
-  const opening = this.current;
-  const location = this.location(opening);
-  const omittedBefore = this.omittedConcatenations;
-  this.advance();
-  let destination = opening.word === 'PRINT' ? 'jbc_print_channel' : 'JBC_SCREEN';
-  if (opening.word === 'PRINT' && this.word === 'ON') {
-    this.hostOnly(opening, 'PRINT ON');
-    this.usesReport = true;
-    this.advance();
-    let unit: Expr = this.primary();
-    while ((this.word as string) === '+' || (this.word as string) === '-') {
-      const op = this.current;
-      this.advance();
-      unit = this.arithmetic(op, unit, this.primary(), op.word);
-    }
-    destination = `jbc_report_channel(${unit}, ${location})`;
-  }
-  if (opening.word === 'PRINT') {
-    const channel = `channel_${this.temporaries}`;
-    this.temporaries += 1;
-    this.emit(`int ${channel} = ${destination};`);
-    if (this.word === ':') {
-      this.emit(`(void)${channel};`);
-    }
-    destination = channel;
-  }
-  while (this.word && !OUTPUT_END.has(this.word)) {
-    if (this.word !== ':' && this.word !== ',') {
-      // expression(minimum=1, colon_stops=OUTPUT_END)
-      const value = this.expression(1, OUTPUT_END);
-      this.emit(`jbc_output(${destination}, ${value}, ${location});`);
-    }
-    if (CONCATENATION.has(this.word)) {
-      this.advance();
-      return;
-    }
-    if (this.word !== ',') {
-      break;
-    }
-    this.emit(`jbc_output(${destination}, "\\t", ${location});`);
-    this.advance();
-  }
-  if (this.omittedConcatenations === omittedBefore) {
-    this.emit(`jbc_output(${destination}, "\\n", ${location});`);
-  }
 };
 
 Compiler.prototype.beginLoop = function (this: Compiler): void {

@@ -10,7 +10,6 @@ import {
   FORMAT_PRECEDENCE,
   LOGICAL,
   LOOP_BOUNDARIES,
-  OUTPUT_END,
   PRECEDENCE,
   RESERVED_WORDS,
   REUSE_OPERATORS,
@@ -78,8 +77,6 @@ declare module './compiler.ts' {
       order: Expr,
       target: Token,
     ): void;
-
-    executeStatement(stops: Stops): void;
 
     ignoredExpression(): void;
   }
@@ -740,57 +737,6 @@ Compiler.prototype.locateCall = function (
     `${start !== null && start.length > 0 ? start : '"' + '1' + '"'}, ${order}, &${slot}, ` +
     `${this.location(opening)})`;
   this.conditionalArms(opening, call);
-};
-
-Compiler.prototype.executeStatement = function (this: Compiler, stops: Stops): void {
-  const opening = this.current;
-  this.hostOnly(opening);
-  this.advance();
-  this.usesExecute = this.usesHashedFiles = true;
-  const clauses = ['CAPTURING', 'RETURNING', 'SETTING', 'RTNLIST', 'PASSLIST', 'PASSDATA', 'RTNDATA'];
-  const command = this.expression(1, [], false, clauses);
-  const outputs = new Map<string, Expr>();
-  const assigned: string[] = [];
-  while (clauses.includes(this.word)) {
-    const clause = this.word === 'SETTING' ? 'RETURNING' : this.word;
-    if (outputs.has(clause)) {
-      this.error(`duplicate ${clause} clause`);
-    }
-    this.advance();
-    if (clause === 'PASSDATA') {
-      outputs.set(clause, this.expression(1, [], false, clauses));
-      continue;
-    }
-    if (clause === 'PASSLIST') {
-      // Without an expression, the default select list, which
-      // the child shares anyway.
-      if (this.word && !OUTPUT_END.has(this.word) && !isStop(stops, this.word) && !clauses.includes(this.word)) {
-        outputs.set(clause, this.expression(1, [], false, clauses));
-      }
-      continue;
-    }
-    if (clause === 'RTNLIST') {
-      if (!this.word || OUTPUT_END.has(this.word) || isStop(stops, this.word) || clauses.includes(this.word)) {
-        outputs.set(clause, '&jbc_select_lists[0]');
-        continue;
-      }
-      if (this.current.kind === 'number' || this.current.kind === 'string') {
-        outputs.set(clause, this.valueArgument(this.primary()));
-        continue;
-      }
-    }
-    const target = this.identifier();
-    outputs.set(clause, '&' + this.variableSlot(target));
-    assigned.push(target.word);
-  }
-  addAll(this.assigned, assigned);
-  this.emit(
-    `jbc_execute(${command}, ${outputs.get('CAPTURING') ?? 'NULL'}, ` +
-      `${outputs.get('RETURNING') ?? 'NULL'}, ${outputs.get('RTNLIST') ?? 'NULL'}, ` +
-      `${outputs.get('PASSLIST') ?? 'NULL'}, ` +
-      `${outputs.get('PASSDATA') ?? 'NULL'}, ${outputs.get('RTNDATA') ?? 'NULL'}, ` +
-      `${this.location(opening)});`,
-  );
 };
 
 Compiler.prototype.ignoredExpression = function (this: Compiler): void {

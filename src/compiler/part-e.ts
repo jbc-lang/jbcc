@@ -1,6 +1,6 @@
 // compiler.py lines 5196-5883: Compiler methods call_symbol ... step_value.
 
-import { Compiler, factKey } from './compiler.ts';
+import { Compiler } from './compiler.ts';
 import { type Expr, Token } from '../core.ts';
 import { cString } from '../text.ts';
 
@@ -15,7 +15,7 @@ declare module './compiler.ts' {
     indexedJump(): void;
 
     prefixStep(statement?: boolean): Expr;
-    getArgumentStatement(): void;
+
     stepValue(target: Token, operator: Token, slot: string, postfix?: boolean): Expr;
   }
 }
@@ -132,44 +132,6 @@ Compiler.prototype.prefixStep = function (this: Compiler, statement = false) {
     this.error('increment and decrement require a variable or matrix element');
   }
   return this.stepValue(target, operator, slot);
-};
-
-Compiler.prototype.getArgumentStatement = function (this: Compiler) {
-  const opening = this.current;
-  this.advance();
-  this.expect('(');
-  this.expect('ARG.');
-  let position = 'NULL';
-  if (this.word === ',') {
-    this.advance();
-    position = this.temporary(this.expression());
-  }
-  this.expect(')');
-  const target = this.identifier();
-  const slot = this.variableSlot(target);
-  this.needsArguments = true;
-  const value = this.temporary(`jbc_get_argument(${position}, ${this.location(opening)})`);
-  const scalar = !this.matrices.has(target.word);
-  if (this.word === 'THEN' || this.word === 'ELSE') {
-    this.emit(`if (${value}) jbc_assign_value(&${slot}, ${value});`);
-    if (scalar) {
-      this.assignmentFacts.set(factKey(value, true), new Set([target.word]));
-    }
-
-    const assignEmpty = (): void => {
-      this.emit(`jbc_assign_value(&${slot}, "");`);
-      if (scalar) {
-        this.assigned.add(target.word);
-      }
-    };
-
-    this.conditionalArms(opening, value, value, assignEmpty);
-  } else {
-    this.emit(`jbc_assign_value(&${slot}, ${value} ? ${value} : "");`);
-    if (scalar) {
-      this.assigned.add(target.word);
-    }
-  }
 };
 
 Compiler.prototype.stepValue = function (
