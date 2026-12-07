@@ -13,7 +13,7 @@ import type { ComponentMember } from '../src/compiler/index.ts';
 import { compileProgram, type CompileUnitOptions } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 import * as runtime_object from '../tools/runtime_object.ts';
-import { property_bindings, read_component_members, read_component_methods } from '../tools/t24_components.ts';
+import { propertyBindings, readComponentMembers, readComponentMethods } from '../tools/t24_components.ts';
 import { CLI, ROOT, check, compiler, expected_bytes, expected_text, jbcc, run, tmp_path, type Run } from './support.ts';
 
 setHost(nodeHost);
@@ -1171,7 +1171,7 @@ test.concurrent('test_run_tuts_synthesizes_property_accessors', async () => {
   const component =
     'public property readwrite Today : string {\n    jBC: I_SAMPLE ->TODAY\n}\n' +
     'public property readonly Rows : string {\njBC: I_SAMPLE ->ROWS()\n}\n';
-  const bindings = Object.fromEntries(property_bindings(component));
+  const bindings = Object.fromEntries(propertyBindings(component));
   expect(bindings).toEqual({
     getToday: ['get', 'I_SAMPLE', 'TODAY', 0],
     setToday: ['set', 'I_SAMPLE', 'TODAY', 0],
@@ -1179,11 +1179,11 @@ test.concurrent('test_run_tuts_synthesizes_property_accessors', async () => {
     getRows: ['get', 'I_SAMPLE', 'ROWS', 1],
     getDynArrayFromRows: ['getDynArrayFrom', 'I_SAMPLE', 'ROWS', 1],
   });
-  expect(run_tuts.accessor_source('x.settoday', bindings.setToday!)).toBe(
+  expect(run_tuts.accessorSource('x.settoday', bindings.setToday!)).toBe(
     'SUBROUTINE x.settoday(VALUE)\n$INSERT I_COMMON\n$INSERT I_EQUATE\n$INSERT I_SAMPLE\n' +
       'TODAY = VALUE\nRETURN\nEND\n',
   );
-  expect(run_tuts.accessor_source('x.getrows', bindings.getRows!)).toBe(
+  expect(run_tuts.accessorSource('x.getrows', bindings.getRows!)).toBe(
     'FUNCTION x.getrows(I1)\n$INSERT I_COMMON\n$INSERT I_EQUATE\n$INSERT I_SAMPLE\n' + 'RETURN ROWS(I1)\nEND\n',
   );
 });
@@ -1199,9 +1199,9 @@ test.concurrent('test_run_tuts_finds_the_target', async () => {
   // tools/run_tuts.ts takes the target from a literal, or from a
   // variable assigned one literal, with CRLF line ends.
   const run_tuts = await import('../tools/run_tuts.ts');
-  expect(run_tuts.test_target('UTF.setTarget("A.B")\r\n')).toBe('A.B');
-  expect(run_tuts.test_target('N = "X.Y"\r\n  UTF.setTarget(N)\r\n')).toBe('X.Y');
-  expect(run_tuts.test_target('N = "X"\nN = "Y"\nUTF.setTarget(N)\n')).toBeNull();
+  expect(run_tuts.testTarget('UTF.setTarget("A.B")\r\n')).toBe('A.B');
+  expect(run_tuts.testTarget('N = "X.Y"\r\n  UTF.setTarget(N)\r\n')).toBe('X.Y');
+  expect(run_tuts.testTarget('N = "X"\nN = "Y"\nUTF.setTarget(N)\n')).toBeNull();
 });
 
 test.concurrent('test_long_string_literals_split_for_c99', async () => {
@@ -1246,7 +1246,7 @@ test.concurrent('test_component_readers_take_domains_module_methods_and_text_con
       " ('sample-r19', 'Shop/Shop.Orders.component', 'component', 'Shop.Orders')," +
       " ('sample-r19', 'Shop/OrderDomain.domain', 'domain', NULL);",
   );
-  const members = read_component_members(catalog, root);
+  const members = readComponentMembers(catalog, root);
   expect(members.get('shop.orders.allids')).toEqual(['public', 'constant', 'ALL.IDS', 'shop.orders']);
   expect(members.get('shop.orders.line.total')).toEqual(['module', 'constant', '3', 'shop.orders']);
   expect(members.get('shop.orders.line.count')).toEqual(['module', 'constant', '4', 'shop.orders']);
@@ -1255,7 +1255,7 @@ test.concurrent('test_component_readers_take_domains_module_methods_and_text_con
     '2',
     '3',
   ]);
-  expect(Object.fromEntries(read_component_methods(catalog, root))).toEqual({
+  expect(Object.fromEntries(readComponentMethods(catalog, root))).toEqual({
     'Shop.Orders.place': 'ORDER.PLACE',
     'Shop.Orders.check': 'OrdersService.check',
   });
@@ -1269,11 +1269,11 @@ test.concurrent('test_run_tuts_wraps_component_methods_around_their_routines', a
   const work = c.work;
   writeFileSync(
     path.join(work, 'Shop.Orders.place.b'),
-    run_tuts.method_wrapper('Shop.Orders.place', 'ORDER.PLACE', [false, true], false),
+    run_tuts.methodWrapper('Shop.Orders.place', 'ORDER.PLACE', [false, true], false),
   );
   writeFileSync(
     path.join(work, 'Shop.Orders.total.b'),
-    run_tuts.method_wrapper('Shop.Orders.total', 'ORDER.TOTAL', [false, false], true),
+    run_tuts.methodWrapper('Shop.Orders.total', 'ORDER.TOTAL', [false, false], true),
   );
   writeFileSync(
     path.join(work, 'ORDER.PLACE.b'),
@@ -1309,7 +1309,7 @@ test.concurrent('test_runtime_object_makes_program_hooks_public', () => {
   // With the runtime precompiled, a hook it declares and the program
   // defines, such as jbc_utf_call_target, loses its static.
   const program = Buffer.from('static int jbc_utf_call_target(int n)\n{\n}\nstatic int other(void);\n');
-  expect(latin1(runtime_object.thin_program(program, new Set(['jbc_utf_call_target'])))).toBe(
+  expect(latin1(runtime_object.thinProgram(program, new Set(['jbc_utf_call_target'])))).toBe(
     '#include "jbcc-runtime.h"\nint jbc_utf_call_target(int n)\n{\n}\nstatic int other(void);\n',
   );
 });
@@ -1329,7 +1329,7 @@ test.concurrent('test_runtime_header_declares_every_public_function', () => {
   expect(missing, `declare in src/jbcc/jbc.h: ${missing}`).toEqual([]);
 });
 
-test.concurrent.skipIf(!runtime_object.clang_available())('test_runtime_object_keeps_report_output', async () => {
+test.concurrent.skipIf(!runtime_object.clangAvailable())('test_runtime_object_keeps_report_output', async () => {
   // A program with HEADING, built against the runtime compiled once for
   // its feature macros, pages its output as when it is built whole: the
   // header takes jbc_output and jbc_print_channel as JBC_REPORT defines
@@ -1343,14 +1343,14 @@ test.concurrent.skipIf(!runtime_object.clang_available())('test_runtime_object_k
   const objects = new runtime_object.RuntimeObjects(path.join(tmp, 'runtime'), flags);
   const [features, program] = objects.split(readFileSync(generated))!;
   expect(features.includes('JBC_REPORT')).toBe(true);
-  const [directory, hooks] = objects.for_features(features);
+  const [directory, hooks] = objects.forFeatures(features);
   const thin = path.join(tmp, 'program.c');
-  writeFileSync(thin, runtime_object.thin_program(program, hooks));
+  writeFileSync(thin, runtime_object.thinProgram(program, hooks));
   const binary = path.join(tmp, 'program');
   await check([
     'cc',
     ...flags,
-    ...runtime_object.include_flags(directory),
+    ...runtime_object.includeFlags(directory),
     thin,
     path.join(directory, runtime_object.OBJECT),
     '-lm',

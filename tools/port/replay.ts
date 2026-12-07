@@ -375,9 +375,9 @@ function unitSummary(unit: Compiler): Json {
     is_function: unit.isFunction,
     signature: unit.routine ? unit.signature() : null,
     warnings: [...unit.warnings],
-    calls: unit.calls.map(([target, kinds, is_function]) => {
+    calls: unit.calls.map(([target, kinds, isFunction]) => {
       const symbol = unit.callSymbol(target.word, kinds);
-      return { symbol, prototype: routineSignature(symbol, kinds, is_function), is_function };
+      return { symbol, prototype: routineSignature(symbol, kinds, isFunction), is_function: isFunction };
     }),
     features: runtimeFeatures([unit]),
     indirect_calls: renderIndirectCalls([unit]),

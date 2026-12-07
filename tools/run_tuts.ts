@@ -61,10 +61,10 @@ import { nodeHost } from '../src/node-host.ts';
 import * as check_corpus from './check_corpus.ts';
 import * as runtime_object from './runtime_object.ts';
 import {
-  read_component_members,
-  read_component_methods,
-  read_component_properties,
-  read_component_tables,
+  readComponentMembers,
+  readComponentMethods,
+  readComponentProperties,
+  readComponentTables,
   type OwnedMember,
 } from './t24_components.ts';
 
@@ -108,7 +108,7 @@ function escape(text: string): string {
 
 /** The routine a test names in UTF.setTarget: a literal, or a variable
  * assigned a literal exactly once. */
-export function test_target(source: string): string | null {
+export function testTarget(source: string): string | null {
   const literal = TARGET_LITERAL.exec(source);
   if (literal) {
     return trimSpace(literal[2]!);
@@ -136,10 +136,10 @@ export function test_target(source: string): string | null {
  * routine, or an R19 component method such as AA.Account.AccountMaintain,
  * which the component's definition maps to the routine that implements
  * it (AA.ACCOUNT.MAINTAIN); a stub may name either. */
-export function read_targets(
+export function readTargets(
   catalogue: string,
   extract: string,
-  extract_root: string,
+  extractRoot: string,
 ): [Map<string, string>, Map<string, string>, Map<string, string>] {
   const db = new Database(catalogue, { readonly: true });
   let rows: [string, string][];
@@ -166,7 +166,7 @@ export function read_targets(
   }
   // The catalog leaves out `module method`; the definitions have them.
   const known = new Set(methods.map(([component, method]) => `${component}\0${method}`));
-  for (const [qualified, routine] of read_component_methods(catalogue, extract_root)) {
+  for (const [qualified, routine] of readComponentMethods(catalogue, extractRoot)) {
     const dot = qualified.lastIndexOf('.');
     const [component, method] = [qualified.slice(0, dot), qualified.slice(dot + 1)];
     if (!known.has(`${component}\0${method}`)) {
@@ -195,16 +195,16 @@ type Binding = readonly [string, string, string, number];
 let properties = new Map<string, Binding>();
 let tables = new Map<string, string>();
 let methods = new Map<string, string>();
-let targets_by_name = new Map<string, string>();
-const unit_cache = new Map<string, Compiler | Diagnostic>();
+let targetsByName = new Map<string, string>();
+const unitCache = new Map<string, Compiler | Diagnostic>();
 const CACHE_SIZE = 3000;
 let synthesized: string | null = null;
-let disk_cache: [string, string] | null = null; // (directory, version) of the translated units on disk
-let insert_files = new Map<string, string>(); // FILE.CONTROL by filecontrol, from the I_F inserts
-let runtime_objects: runtime_object.RuntimeObjects | null = null;
-let unit_objects: string | null = null; // the directory of the routines' objects (routine_objects)
+let diskCache: [string, string] | null = null; // (directory, version) of the translated units on disk
+let insertFiles = new Map<string, string>(); // FILE.CONTROL by filecontrol, from the I_F inserts
+let runtimeObjects: runtime_object.RuntimeObjects | null = null;
+let unitObjects: string | null = null; // the directory of the routines' objects (routine_objects)
 // The include index, until translate first needs it (lazy_shared).
-let include_index_loader: (() => check_corpus.IncludeIndex) | null = null;
+let includeIndexLoader: (() => check_corpus.IncludeIndex) | null = null;
 const C_FLAGS = ['-std=c99', '-w'];
 // A test's body is one C function, with a slot for each temporary, and
 // each GOSUB enters it again: large tests need more than the default 8 MB
@@ -213,40 +213,40 @@ const STACK = process.platform === 'darwin' ? ['-Wl,-stack_size,0x20000000'] : [
 
 /** The command that runs program with a 512 MB stack where the limit
  * allows it (a failure to raise it is ignored). */
-function larger_stack(program: string): string[] {
+function largerStack(program: string): string[] {
   return ['/bin/sh', '-c', 'ulimit -s 524288 2>/dev/null; exec "$0"', program];
 }
 
-export function initialize_worker(
-  include_index: check_corpus.IncludeIndex | (() => check_corpus.IncludeIndex),
-  members: Parameters<typeof check_corpus.initialize_worker>[1],
+export function initializeWorker(
+  includeIndex: check_corpus.IncludeIndex | (() => check_corpus.IncludeIndex),
+  members: Parameters<typeof check_corpus.initializeWorker>[1],
   accessors: Map<string, Binding>,
-  table_files: Map<string, string>,
-  method_routines: Map<string, string>,
-  routine_paths: Map<string, string>,
-  unit_cache_setting: [string, string] | null,
-  runtime_directory: string | null,
-  files_by_name: Map<string, string>,
-  objects_directory: string | null = null,
+  tableFiles: Map<string, string>,
+  methodRoutines: Map<string, string>,
+  routinePaths: Map<string, string>,
+  unitCacheSetting: [string, string] | null,
+  runtimeDirectory: string | null,
+  filesByName: Map<string, string>,
+  objectsDirectory: string | null = null,
 ): void {
-  unit_objects = objects_directory;
-  insert_files = files_by_name;
-  if (typeof include_index === 'function') {
-    include_index_loader = include_index;
-    check_corpus.initialize_worker(null, members);
+  unitObjects = objectsDirectory;
+  insertFiles = filesByName;
+  if (typeof includeIndex === 'function') {
+    includeIndexLoader = includeIndex;
+    check_corpus.initializeWorker(null, members);
   } else {
-    check_corpus.initialize_worker(include_index, members);
+    check_corpus.initializeWorker(includeIndex, members);
   }
-  [properties, tables, methods] = [accessors, table_files, method_routines];
-  targets_by_name = routine_paths;
-  disk_cache = unit_cache_setting;
-  if (runtime_directory) {
-    runtime_objects = new runtime_object.RuntimeObjects(runtime_directory, C_FLAGS);
+  [properties, tables, methods] = [accessors, tableFiles, methodRoutines];
+  targetsByName = routinePaths;
+  diskCache = unitCacheSetting;
+  if (runtimeDirectory) {
+    runtimeObjects = new runtime_object.RuntimeObjects(runtimeDirectory, C_FLAGS);
   }
-  if (disk_cache) {
+  if (diskCache) {
     // Shared by the workers and kept between runs, so that a
     // synthesized unit keeps its path, its index and its cached C.
-    synthesized = nodePath.join(disk_cache[0], 'synthesized');
+    synthesized = nodePath.join(diskCache[0], 'synthesized');
     mkdirSync(synthesized, { recursive: true });
   } else {
     synthesized = mkdtempSync(nodePath.join(os.tmpdir(), 'tut-units-'));
@@ -254,7 +254,7 @@ export function initialize_worker(
 }
 
 /** Every .ts file under directory, sorted. */
-function typescript_files(directory: string): string[] {
+function typescriptFiles(directory: string): string[] {
   return readdirSync(directory)
     .filter((name) => name.endsWith('.ts'))
     .sort()
@@ -264,8 +264,8 @@ function typescript_files(directory: string): string[] {
 // What a translated unit depends on besides its own source: jbcc and these
 // tools. The cache key adds the settings and the source's bytes.
 const CACHE_SOURCES = [
-  ...typescript_files(nodePath.join(ROOT, 'src')),
-  ...typescript_files(nodePath.join(ROOT, 'src/compiler')),
+  ...typescriptFiles(nodePath.join(ROOT, 'src')),
+  ...typescriptFiles(nodePath.join(ROOT, 'src/compiler')),
   nodePath.join(import.meta.dir, 'check_corpus.ts'),
   nodePath.join(import.meta.dir, 't24_components.ts'),
 ];
@@ -274,12 +274,12 @@ const CACHE_SOURCES = [
  * tools translation uses, and this file's translate, unit_index and the
  * cache's format (encode_state, decode_state), so that other edits to
  * this file keep the cache. */
-export function cache_version(settings: unknown): string {
+export function cacheVersion(settings: unknown): string {
   const digest = new Blake2b(16).update(Buffer.from(JSON.stringify(settings)));
   for (const path of CACHE_SOURCES) {
     digest.update(readFileSync(path));
   }
-  for (const fn of [translate, unit_index, encode_state, decode_state]) {
+  for (const fn of [translate, unitIndex, encodeState, decodeState]) {
     digest.update(Buffer.from(fn.toString()));
   }
   return digest.hexdigest();
@@ -287,15 +287,15 @@ export function cache_version(settings: unknown): string {
 
 /** A unit's index from its path, so that a cached unit's C names stay
  * distinct from every other unit's it links with (compile_unit). */
-export function unit_index(path: string): number {
+export function unitIndex(path: string): number {
   const digest = new Blake2b(6).update(Buffer.from(path, 'utf8')).digest();
   let value = 0;
   for (const byte of digest) value = value * 256 + byte;
   return value;
 }
 
-function disk_entry(path: string): string {
-  const [directory, version] = disk_cache!;
+function diskEntry(path: string): string {
+  const [directory, version] = diskCache!;
   const digest = new Blake2b(20).update(Buffer.from(version + path + '\0', 'utf8'));
   digest.update(readFileSync(path));
   const key = digest.hexdigest();
@@ -303,11 +303,11 @@ function disk_entry(path: string): string {
 }
 
 /** The unit, or the Diagnostic, cached at entry; null when there is none. */
-function load_unit(entry: string): Compiler | Diagnostic | null {
+function loadUnit(entry: string): Compiler | Diagnostic | null {
   let kind: string;
   let state: unknown;
   try {
-    [kind, state] = decode_state(JSON.parse(inflateSync(readFileSync(entry)).toString('utf8'))) as [string, unknown];
+    [kind, state] = decodeState(JSON.parse(inflateSync(readFileSync(entry)).toString('utf8'))) as [string, unknown];
   } catch {
     return null;
   }
@@ -316,51 +316,51 @@ function load_unit(entry: string): Compiler | Diagnostic | null {
   }
   const unit = Object.create(Compiler.prototype) as Compiler;
   Object.assign(unit, state as object);
-  unit.componentMembers = check_corpus.worker_component_members as Compiler['componentMembers'];
+  unit.componentMembers = check_corpus.workerComponentMembers as Compiler['componentMembers'];
   unit.nextWarning = (_message: string) => {};
   return unit;
 }
 
-function store_unit(entry: string, kind: string, state: unknown): void {
+function storeUnit(entry: string, kind: string, state: unknown): void {
   mkdirSync(nodePath.dirname(entry), { recursive: true });
   const temporary = `${entry}.${process.pid}.tmp`;
-  writeFileSync(temporary, deflateSync(Buffer.from(JSON.stringify(encode_state([kind, state])), 'utf8'), { level: 1 }));
+  writeFileSync(temporary, deflateSync(Buffer.from(JSON.stringify(encodeState([kind, state])), 'utf8'), { level: 1 }));
   renameSync(temporary, entry);
 }
 
 /** A compiled unit, from the worker's cache or the cache on disk when
  * one has it. A Diagnostic is cached as well, and raised again. */
-function compile_cached(path: string, root: string, directories: string[], { cache = true } = {}): Compiler {
+function compileCached(path: string, root: string, directories: string[], { cache = true } = {}): Compiler {
   let unit: Compiler | Diagnostic | null;
-  if (cache && unit_cache.has(path)) {
-    unit = unit_cache.get(path)!;
-    unit_cache.delete(path);
-    unit_cache.set(path, unit);
+  if (cache && unitCache.has(path)) {
+    unit = unitCache.get(path)!;
+    unitCache.delete(path);
+    unitCache.set(path, unit);
   } else {
-    const entry = disk_cache ? disk_entry(path) : null;
-    unit = entry ? load_unit(entry) : null;
+    const entry = diskCache ? diskEntry(path) : null;
+    unit = entry ? loadUnit(entry) : null;
     if (unit === null) {
-      if (include_index_loader) {
-        check_corpus.initialize_worker(include_index_loader(), check_corpus.worker_component_members);
-        include_index_loader = null;
+      if (includeIndexLoader) {
+        check_corpus.initializeWorker(includeIndexLoader(), check_corpus.workerComponentMembers);
+        includeIndexLoader = null;
       }
       unit = translate(path, root, directories);
       if (entry) {
         if (unit instanceof Diagnostic) {
-          store_unit(entry, 'diagnostic', unit.message);
+          storeUnit(entry, 'diagnostic', unit.message);
         } else {
           // The members and the warning callback are the worker's, not the unit's.
           const { componentMembers, nextWarning, ...state } = unit;
           void componentMembers;
           void nextWarning;
-          store_unit(entry, 'unit', state);
+          storeUnit(entry, 'unit', state);
         }
       }
     }
     if (cache) {
-      unit_cache.set(path, unit);
-      if (unit_cache.size > CACHE_SIZE) {
-        unit_cache.delete(unit_cache.keys().next().value!);
+      unitCache.set(path, unit);
+      if (unitCache.size > CACHE_SIZE) {
+        unitCache.delete(unitCache.keys().next().value!);
       }
     }
   }
@@ -372,14 +372,14 @@ function compile_cached(path: string, root: string, directories: string[], { cac
 
 /** The unit for path, or the Diagnostic that rejects it. */
 function translate(path: string, root: string, directories: string[]): Compiler | Diagnostic {
-  const resolver = check_corpus.worker_include_index;
+  const resolver = check_corpus.workerIncludeIndex;
   const lookups: check_corpus.Lookup[] = [];
   try {
-    return compileUnit(path, directories, unit_index(path), {
+    return compileUnit(path, directories, unitIndex(path), {
       sourceEncoding: 'bytes',
       deferUnassignedReads: true,
-      sourceFilter: (source_path: string, source: string) =>
-        check_corpus.fix_t24_source(joinPath(source_path), source, { root: joinPath(root), fixes: [] }),
+      sourceFilter: (sourcePath: string, source: string) =>
+        check_corpus.fixT24Source(joinPath(sourcePath), source, { root: joinPath(root), fixes: [] }),
       includeResolver: resolver
         ? (source: string, name: string, directories: readonly string[], opening: Token) =>
             resolver.resolve(
@@ -391,7 +391,7 @@ function translate(path: string, root: string, directories: string[]): Compiler 
             )
         : null,
       builtinIncludes: false,
-      componentMembers: check_corpus.worker_component_members,
+      componentMembers: check_corpus.workerComponentMembers,
       stubVoidResults: true,
       relaxAccess: true,
       nextWarning: (_message: string) => {},
@@ -407,7 +407,7 @@ function translate(path: string, root: string, directories: string[]): Compiler 
 
 /** jBC for a component property accessor, such as
  * EB.SystemTables.setRNew(field, value) over R.NEW in I_COMMON. */
-export function accessor_source(name: string, binding: Binding): string {
+export function accessorSource(name: string, binding: Binding): string {
   const [operation, insert, variable, rank] = binding;
   const indices = Array.from({ length: rank }, (_, i) => `I${i + 1}`);
   const element = rank ? `${variable}(${indices.join(', ')})` : variable;
@@ -435,7 +435,7 @@ export function accessor_source(name: string, binding: Binding): string {
   return `${header}\n${inserts}${body}${tail}\nEND\n`;
 }
 
-function synthesized_path(name: string, source: string): string {
+function synthesizedPath(name: string, source: string): string {
   const path = nodePath.join(synthesized!, Buffer.from(name, 'utf8').toString('hex') + '.b');
   // The directory outlives runs: a source the tools now generate
   // differently replaces the old one.
@@ -467,14 +467,14 @@ const STUB_NAME = /UTF\.add(?:EasyQA)?Stub\([ \t\n\r\f\v]*(["'])([^"']+)\1/gi;
 const ANY_STUB = /UTF\.add(?:EasyQA)?Stub\(/gi;
 
 /** An integer from the environment variable name, or fallback. */
-function env_int(name: string, fallback: string): number {
+function envInt(name: string, fallback: string): number {
   const text = (process.env[name] ?? fallback).trim();
   if (!/^[-+]?[0-9]+$/.test(text)) throw new Error(`${name} must be an integer, not '${text}'`);
   return Number(text);
 }
 
-const REAL_DEPTH = env_int('JBCC_TUT_REAL_DEPTH', '3');
-const REAL_LIMIT = env_int('JBCC_TUT_REAL_LIMIT', '300');
+const REAL_DEPTH = envInt('JBCC_TUT_REAL_DEPTH', '3');
+const REAL_LIMIT = envInt('JBCC_TUT_REAL_LIMIT', '300');
 
 /** The routines the target, or the test itself, calls that the test
  * does not stub (as the test's CHARX(30)), linked
@@ -482,7 +482,7 @@ const REAL_LIMIT = env_int('JBCC_TUT_REAL_LIMIT', '300');
  * test calls ignoreMissingStubs (inferred: tests that stub only some of
  * their target's calls pass in R19). Only routines called by their own
  * name, and only one level: their calls go to the stubs. */
-function real_routines(
+function realRoutines(
   test: string,
   callers: Compiler[],
   root: string,
@@ -504,7 +504,7 @@ function real_routines(
   }
   let units: Compiler[] = [];
   for (let i = 0; i < REAL_DEPTH; i++) {
-    const added = real_callees(callers, stubbed, root, directories, exclude);
+    const added = realCallees(callers, stubbed, root, directories, exclude);
     units = [...units, ...added];
     callers = added;
     if (!added.length || units.length > REAL_LIMIT) {
@@ -513,11 +513,11 @@ function real_routines(
   }
   // Past the depth or the limit, a routine that calls nothing, such as
   // AA.Framework.OptionSelected's OPTION.SELECTED, still runs itself.
-  units = [...units, ...real_callees(callers, stubbed, root, directories, exclude, true)];
+  units = [...units, ...realCallees(callers, stubbed, root, directories, exclude, true)];
   return units;
 }
 
-function real_callees(
+function realCallees(
   callers: Compiler[],
   stubbed: Set<string>,
   root: string,
@@ -527,10 +527,10 @@ function real_callees(
 ): Compiler[] {
   const units: Compiler[] = [];
   for (const caller of callers) {
-    for (const [call, kinds, is_function] of caller.calls) {
+    for (const [call, kinds, isFunction] of caller.calls) {
       const name = call.word;
       // A component method runs the routine its definition names.
-      const routine = targets_by_name.has(name) ? name : (methods.get(name.toLowerCase()) ?? '');
+      const routine = targetsByName.has(name) ? name : (methods.get(name.toLowerCase()) ?? '');
       if (
         exclude.has(name) ||
         stubbed.has(name.toLowerCase()) ||
@@ -539,13 +539,13 @@ function real_callees(
         // TF.List's routines are placeholders: the runtime implements it.
         routine.toUpperCase().startsWith('TF.LIST.') ||
         exclude.has(routine) ||
-        !targets_by_name.has(routine)
+        !targetsByName.has(routine)
       ) {
         continue;
       }
       let unit: Compiler;
       try {
-        unit = compile_cached(joinPath(root, targets_by_name.get(routine)!), root, directories);
+        unit = compileCached(joinPath(root, targetsByName.get(routine)!), root, directories);
       } catch {
         continue;
       }
@@ -553,7 +553,7 @@ function real_callees(
       if (
         unit.routine === null ||
         unit.routine.word !== routine ||
-        unit.isFunction !== is_function ||
+        unit.isFunction !== isFunction ||
         !compatibleCallKinds(kinds, formals) ||
         // TF.LIST.INSERT.ELEMENT only calls TF.List.insert, the method
         // that names it: the runtime implements such a method itself.
@@ -564,9 +564,9 @@ function real_callees(
       }
       let wrapper: Compiler | null = null;
       if (routine !== name) {
-        const source = method_wrapper(name, routine, formals, is_function);
+        const source = methodWrapper(name, routine, formals, isFunction);
         try {
-          wrapper = compile_cached(synthesized_path(name, source), root, directories);
+          wrapper = compileCached(synthesizedPath(name, source), root, directories);
         } catch {
           continue; // stays a stub
         }
@@ -584,14 +584,9 @@ function real_callees(
 
 /** jBC for a component method that runs its routine, as
  * AA.Framework.GetSystemDate runs AA.GET.SYSTEM.DATE. */
-export function method_wrapper(
-  name: string,
-  routine: string,
-  formals: readonly boolean[],
-  is_function: boolean,
-): string {
+export function methodWrapper(name: string, routine: string, formals: readonly boolean[], isFunction: boolean): string {
   const parameters = formals.map((matrix, i) => (matrix ? 'MAT ' : '') + `P${i + 1}`).join(', ');
-  if (is_function) {
+  if (isFunction) {
     return (
       `FUNCTION ${name}(${parameters})\nDEFFUN ${routine}(${parameters})\n` + `RETURN ${routine}(${parameters})\nEND\n`
     );
@@ -603,19 +598,19 @@ export function method_wrapper(
  * use, as synthesized units, and how many routines the test does not
  * stub run as themselves; every other routine they call is a stub that
  * the UTF runtime answers (TUT.md). */
-function link_units(
+function linkUnits(
   test: string,
   target: string,
   root: string,
   directories: string[],
   real = true,
 ): [Compiler[], number] {
-  const units = [compile_cached(test, root, directories, { cache: false }), compile_cached(target, root, directories)];
-  let real_count = 0;
+  const units = [compileCached(test, root, directories, { cache: false }), compileCached(target, root, directories)];
+  let realCount = 0;
   if (real && units[1]!.routine !== null) {
-    const added = real_routines(test, units.slice(0, 2), root, directories, new Set([units[1]!.routine.word]));
+    const added = realRoutines(test, units.slice(0, 2), root, directories, new Set([units[1]!.routine.word]));
     units.push(...added);
-    real_count = added.length;
+    realCount = added.length;
   }
   const accessors = new Set<string>();
   for (const unit of units) for (const [call] of unit.calls) accessors.add(call.word);
@@ -634,11 +629,11 @@ function link_units(
   }
   for (const name of [...accessors].sort(compareCodePoints)) {
     if (properties.has(name)) {
-      const path = synthesized_path(name, accessor_source(name, properties.get(name)!));
-      units.push(compile_cached(path, root, directories));
+      const path = synthesizedPath(name, accessorSource(name, properties.get(name)!));
+      units.push(compileCached(path, root, directories));
     }
   }
-  return [units, real_count];
+  return [units, realCount];
 }
 
 /** The lines of a message or a program's output: they end at \n, \r\n,
@@ -650,11 +645,11 @@ function splitlines(text: string): string[] {
   return lines;
 }
 
-function first_line(text: string): string {
+function firstLine(text: string): string {
   return splitlines(text).find((line) => trimSpace(line) !== '') ?? '';
 }
 
-function last_line(text: string): string {
+function lastLine(text: string): string {
   return (
     splitlines(text)
       .reverse()
@@ -675,13 +670,13 @@ const COLLECT_UNITS = 50;
 /** The C program and libraries for a test with its target. */
 function build(
   path: string,
-  target_path: string,
+  targetPath: string,
   root: string,
   directories: string[],
   aliases: Map<string, string>,
   real: boolean,
 ): Built {
-  const [units, real_count] = link_units(path, target_path, root, directories, real);
+  const [units, realCount] = linkUnits(path, targetPath, root, directories, real);
   const collect = units.length >= COLLECT_UNITS;
   if (collect) Bun.gc(true);
   const called = new Set<string>();
@@ -704,18 +699,18 @@ function build(
     const parts = name.toLowerCase().split('.');
     if (parts.length >= 4 && TABLE_OPERATIONS.has(parts[parts.length - 1]!)) {
       const table = parts.slice(0, -1).join('.');
-      if (!tables.has(table) && insert_files.has(parts[parts.length - 2]!)) {
-        if (!bound.has(table)) bound.set(table, insert_files.get(parts[parts.length - 2]!)!);
+      if (!tables.has(table) && insertFiles.has(parts[parts.length - 2]!)) {
+        if (!bound.has(table)) bound.set(table, insertFiles.get(parts[parts.length - 2]!)!);
       }
     }
   }
-  const utf_routines = new Map<string, string>();
-  for (const name of called) if (methods.has(name)) utf_routines.set(name, methods.get(name)!);
+  const utfRoutines = new Map<string, string>();
+  for (const name of called) if (methods.has(name)) utfRoutines.set(name, methods.get(name)!);
   const parts = linkParts(units, [], [], [], {
     utfAliases: aliases,
     stubMissing: true,
     utfTables: bound,
-    utfRoutines: utf_routines,
+    utfRoutines: utfRoutines,
   });
   if (collect) Bun.gc(true);
   const source = () =>
@@ -726,13 +721,13 @@ function build(
       ...parts.rendered.map(([, text]) => text),
       ...parts.stubs,
     ].join('\n');
-  return [source, parts.libraries, real_count > 0, parts];
+  return [source, parts.libraries, realCount > 0, parts];
 }
 
 /** The C after the runtime in the whole text: [...prototypes,
  * ...rendered, ...stubs] joined by newlines (link_parts always gives
  * prototypes). */
-function program_text(parts: LinkedParts): string {
+function programText(parts: LinkedParts): string {
   return [...parts.prototypes, ...parts.rendered.map(([, text]) => text), ...parts.stubs].join('\n');
 }
 
@@ -740,27 +735,27 @@ function program_text(parts: LinkedParts): string {
  * program's own part, with the runtime precompiled once, when it can be.
  * Given the program's parts, its routines are objects compiled once and
  * kept in unit_objects (routine_objects). */
-function program_inputs(source: () => string, work: string, linked: LinkedParts): string[] {
+function programInputs(source: () => string, work: string, linked: LinkedParts): string[] {
   // runtime_objects.split(Buffer.from(source(), 'utf8')), from the parts.
-  const parts = runtime_objects
-    ? runtime_objects.split_joined(
+  const parts = runtimeObjects
+    ? runtimeObjects.splitJoined(
         linked.features,
         linked.runtime,
-        () => program_text(linked),
+        () => programText(linked),
         (text) => Buffer.from(text, 'utf8'),
       )
     : null;
-  const built = parts ? runtime_objects!.for_features(parts[0]) : null;
-  const c_file = nodePath.join(work, 'test.c');
+  const built = parts ? runtimeObjects!.forFeatures(parts[0]) : null;
+  const cFile = nodePath.join(work, 'test.c');
   if (built === null) {
-    writeFileSync(c_file, Buffer.from(source(), 'utf8'));
-    return [c_file];
+    writeFileSync(cFile, Buffer.from(source(), 'utf8'));
+    return [cFile];
   }
-  const [directory, runtime_hooks] = built;
-  const objects = unit_objects ? routine_objects(linked, directory) : null;
+  const [directory, runtimeHooks] = built;
+  const objects = unitObjects ? routineObjects(linked, directory) : null;
   if (objects === null) {
-    writeFileSync(c_file, runtime_object.thin_program(parts![1](), runtime_hooks));
-    return [...runtime_object.include_flags(directory), c_file, nodePath.join(directory, runtime_object.OBJECT)];
+    writeFileSync(cFile, runtime_object.thinProgram(parts![1](), runtimeHooks));
+    return [...runtime_object.includeFlags(directory), cFile, nodePath.join(directory, runtime_object.OBJECT)];
   }
   const separate = new Set(objects.map(([unit]) => unit));
   const program = [
@@ -768,11 +763,11 @@ function program_inputs(source: () => string, work: string, linked: LinkedParts)
     ...linked.rendered.filter(([unit]) => !separate.has(unit)).map(([, text]) => text),
     ...linked.stubs,
   ].join('\n');
-  const hooks = new Set([...runtime_hooks, ...SEPARATE_HOOKS]);
-  writeFileSync(c_file, runtime_object.thin_program(Buffer.from(program, 'utf8'), hooks));
+  const hooks = new Set([...runtimeHooks, ...SEPARATE_HOOKS]);
+  writeFileSync(cFile, runtime_object.thinProgram(Buffer.from(program, 'utf8'), hooks));
   return [
-    ...runtime_object.include_flags(directory),
-    c_file,
+    ...runtime_object.includeFlags(directory),
+    cFile,
     ...objects.map(([, o]) => o),
     nodePath.join(directory, runtime_object.OBJECT),
   ];
@@ -784,7 +779,7 @@ function program_inputs(source: () => string, work: string, linked: LinkedParts)
  * so that every program with the same routine, as the tests of one
  * module link, reuses it within a run and across runs. The routines a
  * program lacks compile in one cc run, with the header precompiled. */
-function routine_objects(linked: LinkedParts, directory: string): [Compiler, string][] | null {
+function routineObjects(linked: LinkedParts, directory: string): [Compiler, string][] | null {
   const header = readFileSync(nodePath.join(directory, runtime_object.HEADER));
   const objects: [Compiler, string][] = [];
   const missing = new Map<string, [Buffer, string]>();
@@ -801,11 +796,11 @@ function routine_objects(linked: LinkedParts, directory: string): [Compiler, str
     // object usually exists, and then its source is never built.
     const digest = new Blake2b(20).update(header).update(Buffer.from('\0'));
     const hex = digest
-      .update_text(declarations + '\n')
-      .update_text(text)
+      .updateText(declarations + '\n')
+      .updateText(text)
       .update(Buffer.from(JSON.stringify(C_FLAGS)))
       .hexdigest();
-    const target = nodePath.join(unit_objects!, hex.slice(0, 2), `${hex}.o`);
+    const target = nodePath.join(unitObjects!, hex.slice(0, 2), `${hex}.o`);
     if (!existsSync(target)) {
       missing.set(hex, [Buffer.from(declarations + '\n' + text, 'utf8'), target]);
     }
@@ -817,12 +812,12 @@ function routine_objects(linked: LinkedParts, directory: string): [Compiler, str
     const prefix = [
       '-I',
       runtime_object.SOURCE_DIRECTORY,
-      ...(runtime_object.usable_pch(directory)
+      ...(runtime_object.usablePch(directory)
         ? ['-include-pch', pch]
         : ['-include', nodePath.join(directory, runtime_object.HEADER)]),
     ];
-    mkdirSync(unit_objects!, { recursive: true });
-    const work = mkdtempSync(nodePath.join(unit_objects!, 'build-'));
+    mkdirSync(unitObjects!, { recursive: true });
+    const work = mkdtempSync(nodePath.join(unitObjects!, 'build-'));
     try {
       for (const [digest, [source]] of missing) {
         writeFileSync(nodePath.join(work, `${digest}.c`), source);
@@ -848,7 +843,7 @@ function routine_objects(linked: LinkedParts, directory: string): [Compiler, str
 type Completed = { returncode: number; stderr: string };
 
 /** Run command: its status and stderr, as text with \n line ends. */
-function run_text(command: string[]): Completed {
+function runText(command: string[]): Completed {
   const ran = Bun.spawnSync(command, { stdout: 'pipe', stderr: 'pipe' });
   const stderr = new TextDecoder('utf-8').decode(ran.stderr).replace(/\r\n?/g, '\n');
   return { returncode: returncode(ran), stderr };
@@ -864,14 +859,14 @@ function returncode(ran: { exitCode: number | null; signalCode?: string | null }
 /** cc's run building the program, with the runtime and routines
  * precompiled when they can be; a program that fails that way is built
  * whole, so that the precompiled parts never decide a test's result. */
-function build_program(built: Built, work: string, program: string): Completed {
+function buildProgram(built: Built, work: string, program: string): Completed {
   const [source, libraries, , linked] = built;
-  const inputs = program_inputs(source, work, linked);
-  let made = run_text(['cc', ...C_FLAGS, ...inputs, ...libraries, ...STACK, '-o', program]);
+  const inputs = programInputs(source, work, linked);
+  let made = runText(['cc', ...C_FLAGS, ...inputs, ...libraries, ...STACK, '-o', program]);
   if (made.returncode && inputs.length > 1) {
     const whole = nodePath.join(work, 'whole.c');
     writeFileSync(whole, source(), 'utf8');
-    made = run_text(['cc', ...C_FLAGS, whole, ...libraries, ...STACK, '-o', program]);
+    made = runText(['cc', ...C_FLAGS, whole, ...libraries, ...STACK, '-o', program]);
   }
   return made;
 }
@@ -889,7 +884,7 @@ function quietly<T>(fn: () => T): T {
 }
 
 /** The name of a test's log: its file name with .log for its extension. */
-function log_name(relative: string): string {
+function logName(relative: string): string {
   return nodePath.parse(relative).name + '.log';
 }
 
@@ -903,14 +898,14 @@ type RunOptions = {
 };
 
 /** (relative path, state, target, detail) for one test. */
-function run_test(relative: string, { root, directories, targets, aliases, timeout, keep }: RunOptions): Result {
+function runTest(relative: string, { root, directories, targets, aliases, timeout, keep }: RunOptions): Result {
   const path = joinPath(root, relative);
-  const target = test_target(latin1(readFileSync(path)));
+  const target = testTarget(latin1(readFileSync(path)));
   if (target === null) {
     return [relative, 'no target', null, ''];
   }
-  let target_path = targets.get(target);
-  if (target_path === undefined) {
+  let targetPath = targets.get(target);
+  if (targetPath === undefined) {
     // A component method the exported definitions leave out: the test
     // is named after its routine, as AA.ACCOUNT.VALIDATE.BUNDLE.HIERARCHY_1
     // tests AA.Account.ValidateBundleHierarchy.
@@ -918,10 +913,10 @@ function run_test(relative: string, { root, directories, targets, aliases, timeo
     if (target.split('.').length - 1 < 2 || target.toUpperCase() === target || !targets.has(routine)) {
       return [relative, 'target missing', target, ''];
     }
-    target_path = targets.get(routine)!;
+    targetPath = targets.get(routine)!;
     aliases = new Map([...aliases, [target, routine]]);
   }
-  target_path = joinPath(root, target_path);
+  targetPath = joinPath(root, targetPath);
   const prefix = root + nodePath.sep;
 
   let built: Built;
@@ -930,7 +925,7 @@ function run_test(relative: string, { root, directories, targets, aliases, timeo
     built = quietly(() => {
       let attempt: Built | null;
       try {
-        attempt = build(path, target_path, root, directories, aliases, true);
+        attempt = build(path, targetPath, root, directories, aliases, true);
       } catch (error) {
         if (!(error instanceof Diagnostic)) throw error;
         // A routine the test does not stub may not link with the
@@ -938,13 +933,13 @@ function run_test(relative: string, { root, directories, targets, aliases, timeo
         attempt = null;
       }
       if (attempt === null) {
-        attempt = build(path, target_path, root, directories, aliases, false);
+        attempt = build(path, targetPath, root, directories, aliases, false);
       }
       return attempt;
     });
   } catch (error) {
     if (!(error instanceof Diagnostic)) throw error;
-    const detail = first_line(error.message.replaceAll(prefix, ''));
+    const detail = firstLine(error.message.replaceAll(prefix, ''));
     if (UNLINKED.test(detail) || detail.includes('disagree') || detail.includes('argument')) {
       return [relative, 'unlinked', target, detail];
     }
@@ -954,22 +949,22 @@ function run_test(relative: string, { root, directories, targets, aliases, timeo
   const work = mkdtempSync(nodePath.join(os.tmpdir(), 'tut-'));
   try {
     const program = nodePath.join(work, 'test');
-    let made = build_program(built, work, program);
+    let made = buildProgram(built, work, program);
     if (made.returncode && built[2]) {
       // The routines the test does not stub may not build with the
       // others: stub them instead.
       try {
-        built = quietly(() => build(path, target_path, root, directories, aliases, false));
+        built = quietly(() => build(path, targetPath, root, directories, aliases, false));
       } catch (error) {
         if (!(error instanceof Diagnostic)) throw error;
-        return [relative, 'rejected', target, first_line(error.message.replaceAll(prefix, ''))];
+        return [relative, 'rejected', target, firstLine(error.message.replaceAll(prefix, ''))];
       }
-      made = build_program(built, work, program);
+      made = buildProgram(built, work, program);
     }
     if (made.returncode) {
-      return [relative, 'not built', target, first_line(made.stderr)];
+      return [relative, 'not built', target, firstLine(made.stderr)];
     }
-    const completed = Bun.spawnSync(STACK.length ? [program] : larger_stack(program), {
+    const completed = Bun.spawnSync(STACK.length ? [program] : largerStack(program), {
       cwd: work,
       stdin: 'ignore',
       stdout: 'pipe',
@@ -984,13 +979,13 @@ function run_test(relative: string, { root, directories, targets, aliases, timeo
     if (completed.exitedDueToTimeout) {
       const output = Buffer.concat([stdout, stderr]);
       if (keep) {
-        writeFileSync(nodePath.join(keep, log_name(relative)), output);
+        writeFileSync(nodePath.join(keep, logName(relative)), output);
       }
-      return [relative, 'timeout', target, last_line(stderr.toString('latin1')).slice(0, 200)];
+      return [relative, 'timeout', target, lastLine(stderr.toString('latin1')).slice(0, 200)];
     }
     ran = { returncode: returncode(completed), stdout, stderr };
     if (keep) {
-      writeFileSync(nodePath.join(keep, log_name(relative)), Buffer.concat([ran.stdout, ran.stderr]));
+      writeFileSync(nodePath.join(keep, logName(relative)), Buffer.concat([ran.stdout, ran.stderr]));
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -1011,7 +1006,7 @@ function run_test(relative: string, { root, directories, targets, aliases, timeo
   if (verdict) {
     return [relative, verdict[1]!, target, verdict[2]!];
   }
-  return [relative, 'error', target, last_line(stderr)];
+  return [relative, 'error', target, lastLine(stderr)];
 }
 
 /** The tests in batches of one module directory (AA/AA_Framework), so
@@ -1033,7 +1028,7 @@ export function batches(tests: readonly string[], size = 48): string[][] {
   return chunks.sort((a, b) => b.length - a.length);
 }
 
-function run_batch(run: (relative: string) => Result, batch: string[]): Result[] {
+function runBatch(run: (relative: string) => Result, batch: string[]): Result[] {
   return batch.map((relative) => run(relative));
 }
 
@@ -1098,7 +1093,7 @@ type Options = {
   noUnitObjects: boolean;
 };
 
-function parse_args(argv: string[]): Options {
+function parseArgs(argv: string[]): Options {
   const { values, positionals } = parseCommandLine(COMMAND, argv);
   const [corpus, ...tests] = positionals as [string, ...string[]];
   if (values['t24-catalog'] === undefined) usageError(COMMAND, '--t24-catalog is required');
@@ -1128,7 +1123,7 @@ function resolve(path: string): string {
 }
 
 /** Every file under directory whose name starts with I_F. */
-function rglob_insert_files(directory: string): string[] {
+function rglobInsertFiles(directory: string): string[] {
   const found: string[] = [];
   const walk = (dir: string) => {
     let entries;
@@ -1149,21 +1144,30 @@ function rglob_insert_files(directory: string): string[] {
 
 /** Everything main reads from the catalog and the corpus, which the
  * workers get from main's setup file (write_setup). */
-function read_setup(options: Options, root: string, with_kinds: boolean) {
+function readSetup(options: Options, root: string, withKinds: boolean) {
   try {
     const catalogue = joinPath(options.t24Catalog);
-    const kinds = with_kinds ? check_corpus.read_file_kinds(catalogue, nodePath.basename(root)) : null;
-    const include_index = new check_corpus.IncludeIndex(
+    const kinds = withKinds ? check_corpus.readFileKinds(catalogue, nodePath.basename(root)) : null;
+    const includeIndex = new check_corpus.IncludeIndex(
       catalogue,
       joinPath(root),
       options.t24DomainInserts !== null ? joinPath(options.t24DomainInserts) : null,
     );
-    const members = read_component_members(options.t24Catalog, root);
-    check_corpus.stub_component_members(members);
-    const [targets, aliases, method_routines] = read_targets(options.t24Catalog, nodePath.basename(root), root);
-    const accessors = read_component_properties(options.t24Catalog, root);
-    const table_files = read_component_tables(options.t24Catalog, root);
-    return { kinds, include_index, members, targets, aliases, method_routines, accessors, table_files };
+    const members = readComponentMembers(options.t24Catalog, root);
+    check_corpus.stubComponentMembers(members);
+    const [targets, aliases, methodRoutines] = readTargets(options.t24Catalog, nodePath.basename(root), root);
+    const accessors = readComponentProperties(options.t24Catalog, root);
+    const tableFiles = readComponentTables(options.t24Catalog, root);
+    return {
+      kinds,
+      include_index: includeIndex,
+      members,
+      targets,
+      aliases,
+      method_routines: methodRoutines,
+      accessors,
+      table_files: tableFiles,
+    };
   } catch (error) {
     if (error instanceof Error && !(error instanceof TypeError) && !(error instanceof ReferenceError)) {
       usageError(COMMAND, error.message);
@@ -1172,7 +1176,7 @@ function read_setup(options: Options, root: string, with_kinds: boolean) {
   }
 }
 
-function unit_cache_setting_of(options: Options, root: string): [string, string] | null {
+function unitCacheSettingOf(options: Options, root: string): [string, string] | null {
   if (options.noUnitCache) return null;
   const settings = [
     root,
@@ -1181,13 +1185,13 @@ function unit_cache_setting_of(options: Options, root: string): [string, string]
     resolve(options.t24Catalog),
     String(statSync(options.t24Catalog, { bigint: true }).mtimeNs),
   ];
-  return [resolve(options.unitCache), cache_version(settings)];
+  return [resolve(options.unitCache), cacheVersion(settings)];
 }
 
-function files_by_name_of(root: string): Map<string, string> {
+function filesByNameOf(root: string): Map<string, string> {
   // T24 files by their names without dots, from the I_F.<file> inserts.
-  const files_by_name = new Map<string, string>();
-  for (const path of rglob_insert_files(root)) {
+  const filesByName = new Map<string, string>();
+  for (const path of rglobInsertFiles(root)) {
     let file = false;
     try {
       file = statSync(path).isFile();
@@ -1196,25 +1200,25 @@ function files_by_name_of(root: string): Map<string, string> {
     }
     if (file) {
       const name = nodePath.basename(path).slice(4);
-      files_by_name.set(name.replaceAll('.', '').toLowerCase(), name);
+      filesByName.set(name.replaceAll('.', '').toLowerCase(), name);
     }
   }
-  return files_by_name;
+  return filesByName;
 }
 
-function directories_of(options: Options): [string | null, string | null] {
-  let runtime_directory: string | null = null;
-  let objects_directory: string | null = null;
+function directoriesOf(options: Options): [string | null, string | null] {
+  let runtimeDirectory: string | null = null;
+  let objectsDirectory: string | null = null;
   if (!options.noRuntimeObject) {
-    runtime_directory = nodePath.join(CACHE, 'tut-runtime');
+    runtimeDirectory = nodePath.join(CACHE, 'tut-runtime');
     if (!options.noUnitObjects) {
-      objects_directory = nodePath.join(CACHE, 'tut-objects');
+      objectsDirectory = nodePath.join(CACHE, 'tut-objects');
     }
   }
-  return [runtime_directory, objects_directory];
+  return [runtimeDirectory, objectsDirectory];
 }
 
-function run_options(
+function runOptions(
   options: Options,
   root: string,
   targets: Map<string, string>,
@@ -1236,44 +1240,40 @@ type SetupState = {
   shared: string; // the file of the include index and component members (check_corpus.SharedState)
   targets: [string, string][];
   aliases: [string, string][];
-  method_routines: [string, string][];
+  methodRoutines: [string, string][];
   accessors: [string, Binding][];
-  table_files: [string, string][];
-  files_by_name: [string, string][];
+  tableFiles: [string, string][];
+  filesByName: [string, string][];
 };
 
 /** Write the workers' setup to files in directory (check_corpus.write_shared),
  * and return the path of the first. */
-function write_setup(
-  directory: string,
-  setup: ReturnType<typeof read_setup>,
-  files_by_name: Map<string, string>,
-): string {
+function writeSetup(directory: string, setup: ReturnType<typeof readSetup>, filesByName: Map<string, string>): string {
   const state: SetupState = {
-    shared: check_corpus.write_shared(
+    shared: check_corpus.writeShared(
       directory,
       'shared.json',
-      check_corpus.shared_state(setup.include_index, setup.members),
+      check_corpus.sharedState(setup.include_index, setup.members),
     ),
     targets: [...setup.targets],
     aliases: [...setup.aliases],
-    method_routines: [...setup.method_routines],
+    methodRoutines: [...setup.method_routines],
     accessors: [...setup.accessors],
-    table_files: [...setup.table_files],
-    files_by_name: [...files_by_name],
+    tableFiles: [...setup.table_files],
+    filesByName: [...filesByName],
   };
-  return check_corpus.write_shared(directory, 'setup.json', state);
+  return check_corpus.writeShared(directory, 'setup.json', state);
 }
 
 /** The include index and component members of the main process's file,
  * read when first needed: translating a unit, or looking in the members.
  * A worker whose units all come from the disk cache never reads them. */
-function lazy_shared(path: string): [() => check_corpus.IncludeIndex, Map<string, OwnedMember>] {
+function lazyShared(path: string): [() => check_corpus.IncludeIndex, Map<string, OwnedMember>] {
   let index: check_corpus.IncludeIndex | null = null;
   const members = new check_corpus.LazyMap<string, OwnedMember>((target) => {
-    const state = check_corpus.read_shared<check_corpus.SharedState>(path);
-    index = check_corpus.IncludeIndex.from_state(state.include_index!);
-    check_corpus.members_from_state(state.component_members!, target);
+    const state = check_corpus.readShared<check_corpus.SharedState>(path);
+    index = check_corpus.IncludeIndex.fromState(state.includeIndex!);
+    check_corpus.membersFromState(state.componentMembers!, target);
   });
   return [() => (members.size, index!), members];
 }
@@ -1281,33 +1281,33 @@ function lazy_shared(path: string): [() => check_corpus.IncludeIndex, Map<string
 /** A worker of the pool: initialize_worker with the main process's
  * setup, then run each batch that arrives on stdin (one JSON line) and
  * answer with its results. */
-async function worker(argv: string[], setup_path: string): Promise<void> {
+async function worker(argv: string[], setupPath: string): Promise<void> {
   setHost(nodeHost);
-  const options = parse_args(argv);
+  const options = parseArgs(argv);
   const root = resolve(options.corpus);
-  const state = check_corpus.read_shared<SetupState>(setup_path);
+  const state = check_corpus.readShared<SetupState>(setupPath);
   const setup = {
     targets: new Map(state.targets),
     aliases: new Map(state.aliases),
   };
-  const [runtime_directory, objects_directory] = directories_of(options);
-  const [include_index, members] = lazy_shared(state.shared);
-  initialize_worker(
-    include_index,
+  const [runtimeDirectory, objectsDirectory] = directoriesOf(options);
+  const [includeIndex, members] = lazyShared(state.shared);
+  initializeWorker(
+    includeIndex,
     members,
     new Map(state.accessors),
-    new Map(state.table_files),
-    new Map(state.method_routines),
+    new Map(state.tableFiles),
+    new Map(state.methodRoutines),
     setup.targets,
-    unit_cache_setting_of(options, root),
-    runtime_directory,
-    new Map(state.files_by_name),
-    objects_directory,
+    unitCacheSettingOf(options, root),
+    runtimeDirectory,
+    new Map(state.filesByName),
+    objectsDirectory,
   );
-  const run = (relative: string) => run_test(relative, run_options(options, root, setup.targets, setup.aliases));
+  const run = (relative: string) => runTest(relative, runOptions(options, root, setup.targets, setup.aliases));
   for await (const line of lines(Bun.stdin.stream())) {
     if (!line) continue;
-    const results = run_batch(run, JSON.parse(line) as string[]);
+    const results = runBatch(run, JSON.parse(line) as string[]);
     process.stdout.write(JSON.stringify(results) + '\n');
   }
 }
@@ -1330,7 +1330,7 @@ async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string
 
 /** run_batch over the batches in worker processes: each takes the next
  * batch when it has answered the last. */
-async function pool_map(argv: string[], workers: number, work: string[][], setup_path: string): Promise<Result[][]> {
+async function poolMap(argv: string[], workers: number, work: string[][], setupPath: string): Promise<Result[][]> {
   if (!(workers > 0)) throw new Error('max_workers must be greater than 0');
   const results: Result[][] = new Array(work.length);
   let next = 0;
@@ -1341,7 +1341,7 @@ async function pool_map(argv: string[], workers: number, work: string[][], setup
         stdin: 'pipe',
         stdout: 'pipe',
         stderr: 'inherit',
-        env: { ...process.env, [WORKER]: setup_path },
+        env: { ...process.env, [WORKER]: setupPath },
       });
       const replies = lines(child.stdout)[Symbol.asyncIterator]();
       while (next < work.length) {
@@ -1366,14 +1366,14 @@ async function main(argv: string[]): Promise<void> {
   setHost(nodeHost);
   let options: Options;
   try {
-    options = parse_args(argv);
+    options = parseArgs(argv);
   } catch (error) {
     if (error instanceof CommandLineExit) process.exit(error.exitCode);
     throw error;
   }
 
   const root = resolve(options.corpus);
-  let setup: ReturnType<typeof read_setup> | null = read_setup(options, root, true);
+  let setup: ReturnType<typeof readSetup> | null = readSetup(options, root, true);
   let tests = [...options.tests];
   if (options.list) {
     tests = [
@@ -1396,23 +1396,23 @@ async function main(argv: string[]): Promise<void> {
     mkdirSync(options.keepLogs, { recursive: true });
   }
   // The unit cache's key, which the workers compute again.
-  unit_cache_setting_of(options, root);
+  unitCacheSettingOf(options, root);
 
   const started = performance.now();
   const counts = new Map<string, number>();
   let results = new Map<string, Map<string, string>>();
-  const directory = check_corpus.shared_directory();
-  let batch_results: Result[][];
+  const directory = check_corpus.sharedDirectory();
+  let batchResults: Result[][];
   try {
-    const setup_path = write_setup(directory, setup, files_by_name_of(root));
+    const setupPath = writeSetup(directory, setup, filesByNameOf(root));
     // The workers read it from those files: this process needs it no more.
     setup = null;
     Bun.gc(true);
-    batch_results = await pool_map(argv, options.j, batches(tests), setup_path);
+    batchResults = await poolMap(argv, options.j, batches(tests), setupPath);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-  for (const batch of batch_results) {
+  for (const batch of batchResults) {
     for (const [relative, state, target, detail] of batch) {
       counts.set(state, (counts.get(state) ?? 0) + 1);
       const entry = new Map([['state', state]]);
@@ -1467,7 +1467,7 @@ const CLASSES = new Map<Function, string>([
 ]);
 const CLASS_NAMES = new Map([...CLASSES].map(([cls, name]) => [name, cls]));
 
-function encode_state(value: unknown): unknown {
+function encodeState(value: unknown): unknown {
   const visits = new Map<object, number>();
   const count = (item: unknown) => {
     if (item === null || typeof item !== 'object') return;
@@ -1532,7 +1532,7 @@ function encode_state(value: unknown): unknown {
   return encode(value);
 }
 
-function decode_state(data: unknown): unknown {
+function decodeState(data: unknown): unknown {
   const objects = new Map<number, unknown>();
   const decode = (item: unknown): unknown => {
     if (item === null || typeof item !== 'object') return item;
@@ -1618,9 +1618,9 @@ export class Blake2b {
   private filled = 0;
   private total = 0; // bytes compressed so far (below 2^53)
 
-  constructor(readonly digest_size: number) {
+  constructor(readonly digestSize: number) {
     this.h.set(BLAKE2B_IV32);
-    this.h[0] = this.h[0]! ^ 0x01010000 ^ digest_size;
+    this.h[0] = this.h[0]! ^ 0x01010000 ^ digestSize;
   }
 
   update(data: Uint8Array): this {
@@ -1638,7 +1638,7 @@ export class Blake2b {
   /** update(Buffer.from(text, 'utf8')), without that buffer: text is
    * encoded a piece at a time, never splitting a surrogate pair, as
    * TextEncoder and Buffer.from encode alike. */
-  update_text(text: string): this {
+  updateText(text: string): this {
     const piece = 16384;
     for (let start = 0; start < text.length;) {
       let end = Math.min(start + piece, text.length);
@@ -1655,8 +1655,8 @@ export class Blake2b {
     this.total += this.filled;
     this.block.fill(0, this.filled);
     this.compress(true);
-    const out = new Uint8Array(this.digest_size);
-    for (let i = 0; i < this.digest_size; i++) out[i] = this.h[i >> 2]! >>> (8 * (i & 3));
+    const out = new Uint8Array(this.digestSize);
+    for (let i = 0; i < this.digestSize; i++) out[i] = this.h[i >> 2]! >>> (8 * (i & 3));
     return out;
   }
 
@@ -1671,7 +1671,7 @@ export class Blake2b {
     v[a] = lo;
   }
 
-  private add_word(a: number, lo: number, hi: number): void {
+  private addWord(a: number, lo: number, hi: number): void {
     const v = this.v;
     const sum = v[a]! + lo;
     v[a + 1] = v[a + 1]! + hi + (sum >= 0x100000000 ? 1 : 0);
@@ -1682,7 +1682,7 @@ export class Blake2b {
     const v = this.v;
     const m = this.m;
     this.add(a, b);
-    this.add_word(a, m[ix]!, m[ix + 1]!);
+    this.addWord(a, m[ix]!, m[ix + 1]!);
     let x0 = v[d]! ^ v[a]!;
     let x1 = v[d + 1]! ^ v[a + 1]!;
     v[d] = x1;
@@ -1693,7 +1693,7 @@ export class Blake2b {
     v[b] = (x0 >>> 24) ^ (x1 << 8);
     v[b + 1] = (x1 >>> 24) ^ (x0 << 8);
     this.add(a, b);
-    this.add_word(a, m[iy]!, m[iy + 1]!);
+    this.addWord(a, m[iy]!, m[iy + 1]!);
     x0 = v[d]! ^ v[a]!;
     x1 = v[d + 1]! ^ v[a + 1]!;
     v[d] = (x0 >>> 16) ^ (x1 << 16);

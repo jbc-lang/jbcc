@@ -14,7 +14,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { RuntimeObjects, include_flags, thin_program } from '../tools/runtime_object.ts';
+import { RuntimeObjects, includeFlags, thinProgram } from '../tools/runtime_object.ts';
 
 export const ROOT = path.resolve(import.meta.dir, '..');
 /** The jbcc command line, as an argv prefix. */
@@ -182,10 +182,10 @@ export class PrecompiledRuntime {
   compiler_inputs(standalone: string): string[] {
     const parts = this.objects.split(readFileSync(standalone));
     if (parts === null) return [standalone];
-    const [directory, hooks] = this.objects.for_features(parts[0]);
+    const [directory, hooks] = this.objects.forFeatures(parts[0]);
     const thin = path.join(path.dirname(standalone), 'program.c');
-    writeFileSync(thin, thin_program(parts[1], hooks));
-    return [...include_flags(directory), thin, path.join(directory, 'jbcc-runtime.o')];
+    writeFileSync(thin, thinProgram(parts[1], hooks));
+    return [...includeFlags(directory), thin, path.join(directory, 'jbcc-runtime.o')];
   }
 }
 

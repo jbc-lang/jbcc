@@ -86,12 +86,12 @@ export type Declared = [names: string[], typed: string[], macros: string[]];
 /** [names, typed, macros] of a unit's C after the runtime: the
  * file-scope names it declares, those of them the header declares too,
  * and the macros it defines. null when the unit can't be batched. */
-export function declared(program: Uint8Array, header_names: ReadonlySet<string>): Declared | null {
+export function declared(program: Uint8Array, headerNames: ReadonlySet<string>): Declared | null {
   const names = new Map<string, string>(); // name -> 'tag', 'type' or 'object', in order
   const macros: string[] = [];
   let depth = 0;
   let parentheses = 0;
-  let body_next = false;
+  let bodyNext = false;
   let prototype = false;
 
   const add = (name: string, kind: string): boolean => {
@@ -121,21 +121,21 @@ export function declared(program: Uint8Array, header_names: ReadonlySet<string>)
       // inside a body: not the layout this reads.
       return null;
     }
-    const after_depth = depth + count(line, '{') - count(line, '}');
-    const after_parentheses = parentheses + count(line, '(') - count(line, ')');
-    if (after_depth < 0 || after_parentheses < 0) return null;
+    const afterDepth = depth + count(line, '{') - count(line, '}');
+    const afterParentheses = parentheses + count(line, '(') - count(line, ')');
+    if (afterDepth < 0 || afterParentheses < 0) return null;
     if (top && first === '{') {
-      if (!body_next) return null;
-      body_next = false;
+      if (!bodyNext) return null;
+      bodyNext = false;
     } else if (top) {
-      if (body_next || /\benum\b/.test(line)) return null;
+      if (bodyNext || /\benum\b/.test(line)) return null;
       const typedef = line.startsWith('typedef');
-      if (after_parentheses) {
+      if (afterParentheses) {
         // A prototype or a definition's head over several lines.
         const found = findall(IDENTIFIER, line.split('(')[0]!);
         if (typedef || !found.length || !add(found[found.length - 1]!, 'object')) return null;
         prototype = true;
-      } else if (after_depth) {
+      } else if (afterDepth) {
         // A block opens: a struct, an initializer or a body.
         const head = without(GROUPS, without(PARENTHESES, line).split('{')[0]!);
         const found = findall(IDENTIFIER, head.split('=')[0]!);
@@ -151,7 +151,7 @@ export function declared(program: Uint8Array, header_names: ReadonlySet<string>)
         const found = findall(IDENTIFIER, flat.split('=')[0]!);
         if (!found.length || flat.includes(',')) return null;
         if (!flat.endsWith(';')) {
-          body_next = true; // a definition's head
+          bodyNext = true; // a definition's head
         } else if (count(flat, ';') !== 1) {
           return null;
         }
@@ -159,10 +159,10 @@ export function declared(program: Uint8Array, header_names: ReadonlySet<string>)
         const kind = typedef ? 'type' : tagged ? 'tag' : 'object';
         if (!add(found[found.length - 1]!, kind)) return null;
       }
-    } else if (!after_depth && !after_parentheses) {
+    } else if (!afterDepth && !afterParentheses) {
       if (prototype) {
         if (depth || !PROTOTYPE_END.test(line)) return null;
-        body_next = !line.replace(TRAILING_SPACE, '').endsWith(';');
+        bodyNext = !line.replace(TRAILING_SPACE, '').endsWith(';');
         prototype = false;
       } else {
         // A block closes; a typedef's or a variable's name may follow.
@@ -173,18 +173,18 @@ export function declared(program: Uint8Array, header_names: ReadonlySet<string>)
         if (end[1] && !add(end[1], 'object')) return null;
       }
     }
-    depth = after_depth;
-    parentheses = after_parentheses;
+    depth = afterDepth;
+    parentheses = afterParentheses;
   }
-  if (depth || parentheses || body_next || prototype) return null;
+  if (depth || parentheses || bodyNext || prototype) return null;
   const typed: string[] = [];
   for (const [name, kind] of names) {
-    if (header_names.has(name)) {
+    if (headerNames.has(name)) {
       if (kind !== 'object') return null;
       typed.push(name);
     }
   }
-  if (macros.some((macro) => header_names.has(macro) || names.has(macro))) return null;
+  if (macros.some((macro) => headerNames.has(macro) || names.has(macro))) return null;
   return [[...names.keys()], typed, macros];
 }
 

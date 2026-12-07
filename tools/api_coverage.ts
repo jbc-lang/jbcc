@@ -430,7 +430,7 @@ function unquote(text: string): string {
   return text.replace(/^`+|`+$/g, '');
 }
 
-export function read_catalogues(directory: string): Catalogue {
+export function readCatalogues(directory: string): Catalogue {
   const entries = new Map<string, Entry>();
   const fingerprints = new Map<string, string>();
   for (const [kind, filename] of CATALOGUES) {
@@ -445,16 +445,16 @@ export function read_catalogues(directory: string): Catalogue {
         .map((cell) => cell.trim());
       let name: string;
       let declaration: string;
-      let guide_call: string | null;
+      let guideCall: string | null;
       if (cells.length === 3 && cells[0]!.startsWith('`') && kind === 'expression') {
         name = unquote(cells[0]!);
         declaration = unquote(cells[1]!);
-        guide_call = null;
+        guideCall = null;
       } else if (cells.length === 4 && /^[0-9]+$/.test(cells[0]!) && kind === 'defc') {
         declaration = unquote(cells[1]!);
         // The last word before the parameters.
         name = declaration.split('(')[0]!.trim().split(/\s+/).at(-1)!;
-        guide_call = cells[2] !== '—' ? unquote(cells[2]!) : null;
+        guideCall = cells[2] !== '—' ? unquote(cells[2]!) : null;
       } else {
         continue;
       }
@@ -463,13 +463,13 @@ export function read_catalogues(directory: string): Catalogue {
         kind,
         name,
         declaration,
-        guide_call,
+        guide_call: guideCall,
         guide: guide ? guide[1]! : null,
       };
       entries.set(key([kind, name]), entry);
       if (kind === 'defc') entry.header_line = Number(cells[0]!);
-      const nominal_arity = NOMINAL_ARITY.exec(declaration);
-      if (nominal_arity) entry.nominal_arity = Number(nominal_arity[1]!);
+      const nominalArity = NOMINAL_ARITY.exec(declaration);
+      if (nominalArity) entry.nominal_arity = Number(nominalArity[1]!);
       count += 1;
     }
     if (!count) throw new CatalogueError(`no ${kind} entries in ${joinPath(directory, filename)}`);
@@ -480,7 +480,7 @@ export function read_catalogues(directory: string): Catalogue {
 /** A recorded call: (form, path, line, column). */
 export type Call = readonly [FormKey, string, number, number];
 
-export function record_calls(calls: Call[]) {
+export function recordCalls(calls: Call[]) {
   return function record(token: Token, arity: number, kind: string, form: string | null): void {
     calls.push([[kind, token.word, arity, form], token.path, token.line, token.column]);
   };
@@ -489,16 +489,16 @@ export function record_calls(calls: Call[]) {
 /** p relative to root, or null when p is not under root. Both are
  * paths in joinPath's form; the comparison is by text, not the
  * filesystem. p relative to itself is '.'. */
-export function relative_to(p: string, root: string): string | null {
+export function relativeTo(p: string, root: string): string | null {
   if (p === root) return '.';
   if (root === '.') return p.startsWith('/') ? null : p;
   const prefix = root.endsWith('/') ? root : root + '/';
   return p.startsWith(prefix) ? p.slice(prefix.length) : null;
 }
 
-export function source_location(path: string, root: string): string {
+export function sourceLocation(path: string, root: string): string {
   const p = joinPath(host().resolve(path));
-  return relative_to(p, root) ?? p;
+  return relativeTo(p, root) ?? p;
 }
 
 type Example = { unit: string; file: string; line: number; column: number };
@@ -522,7 +522,7 @@ export class Coverage {
   fingerprints: Map<string, string>;
   /** key(form key) -> [form key, form] */
   forms = new Map<string, [FormKey, Form]>();
-  fixture_scan_failures: { file: string; diagnostic: string }[] = [];
+  fixtureScanFailures: { file: string; diagnostic: string }[] = [];
 
   constructor(
     catalogue: Catalogue,
@@ -531,10 +531,10 @@ export class Coverage {
     [this.entries, this.fingerprints] = catalogue;
   }
 
-  form(form_key: FormKey): Form {
-    const k = key(form_key);
+  form(formKey: FormKey): Form {
+    const k = key(formKey);
     if (!this.forms.has(k)) {
-      let [kind, name, arity, variant] = form_key;
+      let [kind, name, arity, variant] = formKey;
       if (!this.entries.has(key([kind, name]))) {
         this.entries.set(key([kind, name]), { kind, name, declaration: null, guide_call: null, guide: null });
       }
@@ -554,7 +554,7 @@ export class Coverage {
         else if (variant === 'method 4') variant = 'method 4 (Base64)';
       }
       this.forms.set(k, [
-        form_key,
+        formKey,
         {
           arity,
           variant,
@@ -572,46 +572,46 @@ export class Coverage {
     return this.forms.get(k)![1];
   }
 
-  add_unit(unit: string, status: string, calls: readonly Call[]): void {
+  addUnit(unit: string, status: string, calls: readonly Call[]): void {
     const seen = new Set<string>();
-    for (const [form_key, p, line, column] of calls) {
-      const form = this.form(form_key);
+    for (const [formKey, p, line, column] of calls) {
+      const form = this.form(formKey);
       form.occurrences += 1;
-      const c99_example = status === 'translated' && form.example_c99_checked === null;
-      if (form.example === null || c99_example) {
-        const example = { unit, file: source_location(p, this.root), line, column };
+      const c99Example = status === 'translated' && form.example_c99_checked === null;
+      if (form.example === null || c99Example) {
+        const example = { unit, file: sourceLocation(p, this.root), line, column };
         if (form.example === null) form.example = example;
-        if (c99_example) form.example_c99_checked = example;
+        if (c99Example) form.example_c99_checked = example;
       }
-      if (!seen.has(key(form_key))) {
+      if (!seen.has(key(formKey))) {
         form.units += 1;
         form.c99_checked_units += status === 'translated' ? 1 : 0;
-        seen.add(key(form_key));
+        seen.add(key(formKey));
       }
     }
   }
 
-  add_snippet(name: string, calls: readonly Call[]): void {
+  addSnippet(name: string, calls: readonly Call[]): void {
     const keys = new Map<string, FormKey>();
-    for (const [form_key] of calls) keys.set(key(form_key), form_key);
-    for (const form_key of [...keys.values()].sort(compare_forms)) {
-      if (this.entries.has(key(form_key.slice(0, 2)))) this.form(form_key).snippet_references.push(name);
+    for (const [formKey] of calls) keys.set(key(formKey), formKey);
+    for (const formKey of [...keys.values()].sort(compareForms)) {
+      if (this.entries.has(key(formKey.slice(0, 2)))) this.form(formKey).snippet_references.push(name);
     }
   }
 
   report(options: unknown): Map<string, unknown> {
-    for (const { key: form_key } of RUNTIME_EVIDENCE.values()) {
-      if (this.entries.has(key(form_key.slice(0, 2)))) this.form(form_key);
+    for (const { key: formKey } of RUNTIME_EVIDENCE.values()) {
+      if (this.entries.has(key(formKey.slice(0, 2)))) this.form(formKey);
     }
     const rows = new Map<string, [EntryKey, Entry & { forms: Form[] }]>();
     for (const [k, entry] of this.entries) rows.set(k, [[entry.kind, entry.name], { ...entry, forms: [] }]);
-    for (const [form_key, form] of [...this.forms.values()].sort(([a], [b]) => compare_forms(a, b))) {
-      rows.get(key(form_key.slice(0, 2)))![1].forms.push(form);
+    for (const [formKey, form] of [...this.forms.values()].sort(([a], [b]) => compareForms(a, b))) {
+      rows.get(key(formKey.slice(0, 2)))![1].forms.push(form);
     }
     return new Map<string, unknown>([
       ['catalogues_sha256', this.fingerprints],
       ['scan', options],
-      ['fixture_scan_failures', this.fixture_scan_failures],
+      ['fixture_scan_failures', this.fixtureScanFailures],
       [
         'apis',
         [...rows.values()]
@@ -625,7 +625,7 @@ export class Coverage {
 }
 
 /** Forms by kind, name, arity and variant (none first). */
-export function compare_forms(a: FormKey, b: FormKey): number {
+export function compareForms(a: FormKey, b: FormKey): number {
   return (
     compareCodePoints(a[0], b[0]) ||
     compareCodePoints(a[1], b[1]) ||
@@ -634,7 +634,7 @@ export function compare_forms(a: FormKey, b: FormKey): number {
   );
 }
 
-export function form_label(form: Form): string {
+export function formLabel(form: Form): string {
   const arity = form.arity;
   return form.variant || `${arity} ${arity === 1 ? 'argument' : 'arguments'}`;
 }
@@ -655,7 +655,7 @@ type CoverageReport = {
   api_coverage: { scan: { corpus: string }; apis: (Entry & { forms: Form[] })[] };
 };
 
-export function render_markdown(report: CoverageReport): string {
+export function renderMarkdown(report: CoverageReport): string {
   const coverage = report.api_coverage;
   const apis = coverage.apis;
 
@@ -685,11 +685,11 @@ export function render_markdown(report: CoverageReport): string {
     lines.push(`| ${title} | ${entries.length} | ${found} | ${entries.length - found} |`);
   }
   const cited = apis.filter((api) => api.forms.some((form) => form.runtime_evidence)).length;
-  const fixture_references = apis.filter((api) => api.forms.some((form) => form.snippet_references.length)).length;
+  const fixtureReferences = apis.filter((api) => api.forms.some((form) => form.snippet_references.length)).length;
   lines.push(
     '',
     `Reviewed runtime assertions are linked for ${cited} APIs. Repo snippets`,
-    `reference ${fixture_references} APIs and are indexed in JSON.`,
+    `reference ${fixtureReferences} APIs and are indexed in JSON.`,
     '',
     '## Runtime evidence by form',
     '',
@@ -700,7 +700,7 @@ export function render_markdown(report: CoverageReport): string {
     for (const form of api.forms) {
       const evidence = form.runtime_evidence;
       if (!evidence && !(form.occurrences && form.jbcc_support !== 'call translates')) continue;
-      const label = form_label(form);
+      const label = formLabel(form);
       const result = evidence ? `[${evidence.result}](${evidence.test})` : 'Unreviewed';
       const guide = api.guide ? `[Guide](${api.guide})` : '—';
       lines.push(`| \`${api.name}\` | ${label} | ${guide} | ${form.units} | ${form.jbcc_support} | ${result} |`);
@@ -726,7 +726,7 @@ export function render_markdown(report: CoverageReport): string {
       '|---|---|---:|',
     );
     for (const [name, form] of gaps.sort((a, b) => b[1].units - a[1].units).slice(0, 10)) {
-      lines.push(`| \`${name}\` | ${form_label(form)} | ${form.units} |`);
+      lines.push(`| \`${name}\` | ${formLabel(form)} | ${form.units} |`);
     }
   }
 
@@ -786,7 +786,7 @@ function main(argv: readonly string[]): number {
     throw error;
   }
   // A JSON boundary: the report check_corpus.ts wrote.
-  host().writeStdout(render_markdown(JSON.parse(readText(report, 'utf-8')) as CoverageReport));
+  host().writeStdout(renderMarkdown(JSON.parse(readText(report, 'utf-8')) as CoverageReport));
   return 0;
 }
 

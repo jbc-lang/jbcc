@@ -62,13 +62,13 @@ function run(command: string[]): { status: number; stdout: Buffer; stderr: Buffe
 
 let clang: boolean | undefined;
 
-export function clang_available(): boolean {
+export function clangAvailable(): boolean {
   clang ??= run(['cc', '--version']).stdout.toString().toLowerCase().includes('clang');
   return clang;
 }
 
 /** The runtime as generated C holds it (read_runtime). */
-export function runtime_text(): Buffer {
+export function runtimeText(): Buffer {
   setHost(nodeHost);
   return Buffer.from(readRuntime(), 'utf8');
 }
@@ -79,7 +79,7 @@ function escapeRegExp(text: string): string {
 
 /** The program after the runtime, including HEADER. The hooks, program
  * functions that routines compiled apart call, lose their static. */
-export function thin_program(program: Buffer, hooks: Iterable<string> = []): Buffer {
+export function thinProgram(program: Buffer, hooks: Iterable<string> = []): Buffer {
   const names = [...hooks].sort();
   let text = program.toString('latin1');
   if (names.length) {
@@ -91,21 +91,21 @@ export function thin_program(program: Buffer, hooks: Iterable<string> = []): Buf
 
 /** cc flags that find HEADER in directory, through its precompiled form
  * when there is one and cc is Clang, and jbc.h. */
-export function include_flags(directory: string): string[] {
+export function includeFlags(directory: string): string[] {
   const flags = ['-I', directory, '-I', SOURCE_DIRECTORY];
-  if (usable_pch(directory)) flags.push('-include-pch', path.join(directory, PCH));
+  if (usablePch(directory)) flags.push('-include-pch', path.join(directory, PCH));
   return flags;
 }
 
-export function usable_pch(directory: string): boolean {
-  return existsSync(path.join(directory, PCH)) && clang_available();
+export function usablePch(directory: string): boolean {
+  return existsSync(path.join(directory, PCH)) && clangAvailable();
 }
 
 /** Precompile HEADER where it stays, as the precompiled file records its
  * path. Several processes may run it. */
 export function precompile(directory: string, flags: readonly string[]): void {
   if (existsSync(path.join(directory, PCH)) || existsSync(path.join(directory, 'no-pch'))) return;
-  if (!clang_available()) {
+  if (!clangAvailable()) {
     writeFileSync(path.join(directory, 'no-pch'), '');
     return;
   }
@@ -132,7 +132,7 @@ export function precompile(directory: string, flags: readonly string[]): void {
 /** The length of the longest proper prefix of data that is also its
  * suffix: data repeats itself with period data.length minus it, and with
  * no shorter one. */
-function longest_border(data: Uint8Array): number {
+function longestBorder(data: Uint8Array): number {
   const border = new Int32Array(data.length + 1);
   border[0] = -1;
   let k = -1;
@@ -162,14 +162,14 @@ export class RuntimeObjects {
   readonly root: string;
   private readonly built = new Map<string, [string, Set<string>]>();
   /** The runtime as text, and split_joined's bound (see there). */
-  private readonly runtime_string: string;
+  private readonly runtimeString: string;
   private period = -1;
 
   constructor(directory: string, flags: readonly string[]) {
     this.directory = directory;
     this.flags = [...flags];
-    this.runtime = runtime_text();
-    this.runtime_string = readRuntime();
+    this.runtime = runtimeText();
+    this.runtimeString = readRuntime();
     this.digest = createHash('sha256')
       .update(this.runtime)
       .update(JSON.stringify(this.flags))
@@ -199,17 +199,17 @@ export class RuntimeObjects {
    * runtime's place is the first; otherwise this encodes and splits the
    * whole text. The program's part is given when asked for, as a caller
    * may need only the features. */
-  split_joined(
+  splitJoined(
     features: string,
     runtime: string,
     program: () => string,
     encode: (text: string) => Buffer,
   ): [Buffer, () => Buffer] | null {
     if (this.period < 0) {
-      this.period = /\p{Cs}/u.test(this.runtime_string) ? 0 : this.runtime.length - longest_border(this.runtime);
+      this.period = /\p{Cs}/u.test(this.runtimeString) ? 0 : this.runtime.length - longestBorder(this.runtime);
     }
     const head = encode(features + '\n');
-    if (runtime === this.runtime_string && head.length < this.period) return [head, () => encode('\n' + program())];
+    if (runtime === this.runtimeString && head.length < this.period) return [head, () => encode('\n' + program())];
     const parts = this.split(encode([features, runtime, program()].join('\n')));
     return parts && [parts[0], () => parts[1]];
   }
@@ -241,7 +241,7 @@ export class RuntimeObjects {
 
   /** [directory, hooks] of these feature macros' HEADER and the runtime
    * object (OBJECT) beside it. */
-  for_features(features: Buffer): [string, Set<string>] {
+  forFeatures(features: Buffer): [string, Set<string>] {
     const key = features.toString('latin1');
     const cached = this.built.get(key);
     if (cached) return cached;

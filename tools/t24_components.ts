@@ -26,7 +26,7 @@ export type OwnedMember = readonly [access: string, kind: string, detail: Member
 
 /** A definition file's text: UTF-8 (an invalid byte becomes U+FFFD), with
  * \r\n and \r line ends read as \n. */
-function read_text(path: string): string {
+function readText(path: string): string {
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(host().readBytes(path)).replace(/\r\n?/g, '\n');
 }
 
@@ -40,12 +40,12 @@ function folderOf(relative: string): string {
   return slash < 0 ? relative : relative.slice(0, slash);
 }
 
-function without_comments(source: string): string {
+function withoutComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
 /** Is two members' declarations the same? */
-function same_member(a: Member, b: Member): boolean {
+function sameMember(a: Member, b: Member): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
@@ -150,7 +150,7 @@ export const TABLE_METHODS: ReadonlyMap<string, readonly [string, readonly boole
   ['DeleteHis', ['subroutine', [false]]],
 ]);
 
-function parameter_parts(parameters: string): string[] {
+function parameterParts(parameters: string): string[] {
   return parameters
     .split(/[,\n]/)
     .map((p) => trimSpace(p))
@@ -158,10 +158,10 @@ function parameter_parts(parameters: string): string[] {
 }
 
 export function* declarations(source: string): Generator<[string, Member]> {
-  source = without_comments(source);
+  source = withoutComments(source);
   for (const method of source.matchAll(METHOD)) {
     // Parameters are separated by commas or, in some definitions, newlines.
-    const parts = parameter_parts(method.groups!.parameters!);
+    const parts = parameterParts(method.groups!.parameters!);
     const matches = parts.map((part) => PARAMETER.exec(part));
     if (matches.every((match) => match)) {
       const access = method.groups!.access!;
@@ -176,7 +176,7 @@ export function* declarations(source: string): Generator<[string, Member]> {
     }
   }
   for (const iface of source.matchAll(INTERFACE)) {
-    const parts = parameter_parts(iface.groups!.parameters!);
+    const parts = parameterParts(iface.groups!.parameters!);
     const matches = parts.map((part) => PARAMETER.exec(part));
     if (matches.every((match) => match)) {
       const access = iface.groups!.access!;
@@ -239,7 +239,7 @@ export const DOMAIN_REFERENCE = pattern(`(?<!${W})(${W}+):${W}+`);
 export type DomainClasses = Map<string, string | string[]>;
 
 /** Domain name -> {class: [field, ...]} from the R19 .domain files. */
-export function read_domains(catalogue: string, root: string): Map<string, DomainClasses> {
+export function readDomains(catalogue: string, root: string): Map<string, DomainClasses> {
   const db = connect(catalogue);
   let rows: [string][];
   try {
@@ -251,7 +251,7 @@ export function read_domains(catalogue: string, root: string): Map<string, Domai
   }
   const domains = new Map<string, DomainClasses>();
   for (const [relative] of rows) {
-    const source = read_text(nodePath.join(root, relative));
+    const source = readText(nodePath.join(root, relative));
     const name = search(DOMAIN_NAME, source);
     const start = source.indexOf('Classes');
     if (!name || start < 0) continue;
@@ -274,23 +274,23 @@ export function read_domains(catalogue: string, root: string): Map<string, Domai
  * LocalClearingDomain's ClrRequest), and a unit test expects the record
  * built that way. A component sees the domains its definition names in
  * types (LocalClearingDomain:ClrRequest) and those in its folder. */
-export function domain_fields(
+export function domainFields(
   catalogue: string,
   root: string,
   components: readonly (readonly [string, string])[],
 ): Map<string, Map<string, number>> {
-  const domains = read_domains(catalogue, root);
-  const by_folder = new Map<string, string[]>();
+  const domains = readDomains(catalogue, root);
+  const byFolder = new Map<string, string[]>();
   for (const [name, classes] of domains) {
     const folder = classes.get('') as string;
-    if (!by_folder.has(folder)) by_folder.set(folder, []);
-    by_folder.get(folder)!.push(name);
+    if (!byFolder.has(folder)) byFolder.set(folder, []);
+    byFolder.get(folder)!.push(name);
   }
   const fields = new Map<string, Map<string, number>>();
   for (const [component, relative] of components) {
-    const source = read_text(nodePath.join(root, relative));
+    const source = readText(nodePath.join(root, relative));
     const names = [
-      ...(by_folder.get(folderOf(relative)) ?? []),
+      ...(byFolder.get(folderOf(relative)) ?? []),
       ...groupsOf(DOMAIN_REFERENCE, source)
         .map(([name]) => name!)
         .filter((name) => domains.has(name)),
@@ -311,7 +311,7 @@ export function domain_fields(
   return fields;
 }
 
-function catalogued_components(catalogue: string, root: string): [string, string][] {
+function cataloguedComponents(catalogue: string, root: string): [string, string][] {
   const db = connect(catalogue);
   try {
     return db
@@ -325,42 +325,42 @@ function catalogued_components(catalogue: string, root: string): [string, string
   }
 }
 
-export function read_component_members(catalogue: string, root: string): Map<string, OwnedMember> {
-  const components = catalogued_components(catalogue, root);
+export function readComponentMembers(catalogue: string, root: string): Map<string, OwnedMember> {
+  const components = cataloguedComponents(catalogue, root);
   if (!components.length) {
     throw new CatalogError(`no component definitions for extract '${nodePath.basename(root)}' in ${catalogue}`);
   }
-  const by_component = new Map<string, Map<string, Member>>();
+  const byComponent = new Map<string, Map<string, Member>>();
   const conflicts = new Map<string, Set<string>>();
   for (const [component, relative] of components) {
     const owner = component.toLowerCase();
-    const source = read_text(nodePath.join(root, relative));
+    const source = readText(nodePath.join(root, relative));
     const declared = [...declarations(source)].map(([name, member]) => [name.toLowerCase(), member] as const);
     const names = new Map<string, number>();
     for (const [name] of declared) names.set(name, (names.get(name) ?? 0) + 1);
     let current = new Map<string, Member>();
     for (const [name, member] of declared) if (names.get(name) === 1) current.set(name, member);
-    if (by_component.has(owner)) {
+    if (byComponent.has(owner)) {
       // Duplicate definitions are partial exports of one component, as
       // OB_AFW/TF.ErrorHandling.component lacks consumeException. Keep
       // a member declared in any of them; drop one they declare
       // differently.
-      const previous = by_component.get(owner)!;
+      const previous = byComponent.get(owner)!;
       if (!conflicts.has(owner)) conflicts.set(owner, new Set());
       const clashes = conflicts.get(owner)!;
       for (const [name, member] of current) {
-        if (previous.has(name) && !same_member(previous.get(name)!, member)) clashes.add(name);
+        if (previous.has(name) && !sameMember(previous.get(name)!, member)) clashes.add(name);
       }
       current = new Map([...previous, ...current]);
       for (const name of clashes) current.delete(name);
     }
-    by_component.set(owner, current);
+    byComponent.set(owner, current);
   }
   const members = new Map<string, OwnedMember>();
-  for (const [owner, declared] of by_component) {
+  for (const [owner, declared] of byComponent) {
     for (const [name, member] of declared) members.set(`${owner}.${name}`, [...member, owner]);
   }
-  for (const [owner, fields] of domain_fields(catalogue, root, components)) {
+  for (const [owner, fields] of domainFields(catalogue, root, components)) {
     for (const [name, position] of fields) {
       const key = `${owner}.${name}`;
       if (!members.has(key)) members.set(key, ['public', 'constant', String(position), owner]);
@@ -375,7 +375,7 @@ export function read_component_members(catalogue: string, root: string): Map<str
   for (const [owner, names] of conflicts) {
     for (const name of names) members.set(`${owner}.!${name}`, ['conflict', 'conflict', [], owner]);
   }
-  for (const owner of by_component.keys()) {
+  for (const owner of byComponent.keys()) {
     for (const [method, [kind, signature]] of TABLE_METHODS) {
       members.set(`${owner}.*.${method.toLowerCase()}`, ['public', kind, signature, owner]);
     }
@@ -397,13 +397,13 @@ export type Binding = readonly [string, string, string, number];
  * accessor of a property bound to an insert's variable, as
  * `jBC: I_COMMON ->R.NEW()`. operation is get, set, clear,
  * getDynArrayFrom or setDynArrayTo; rank is 0 for a scalar. */
-export function* property_bindings(source: string): Generator<[string, Binding]> {
-  source = without_comments(source);
+export function* propertyBindings(source: string): Generator<[string, Binding]> {
+  source = withoutComments(source);
   for (const [, mode, name, binding] of groupsOf(PROPERTY, source)) {
     const bound = search(BINDING, binding!);
     if (!bound) continue;
-    const rank_text = bound.groups!.rank;
-    const rank = rank_text === undefined ? 0 : rank_text ? Number(rank_text) : 1;
+    const rankText = bound.groups!.rank;
+    const rank = rankText === undefined ? 0 : rankText ? Number(rankText) : 1;
     const operations: string[] = [];
     if (mode !== 'writeonly') operations.push('get', ...(rank ? ['getDynArrayFrom'] : []));
     if (mode !== 'readonly') operations.push('set', 'clear', ...(rank ? ['setDynArrayTo'] : []));
@@ -415,12 +415,12 @@ export function* property_bindings(source: string): Generator<[string, Binding]>
 
 /** Accessor member (lower-cased, as component calls name it) ->
  * (operation, insert, variable, rank), for every catalogued component. */
-export function read_component_properties(catalogue: string, root: string): Map<string, Binding> {
-  const components = catalogued_components(catalogue, root);
+export function readComponentProperties(catalogue: string, root: string): Map<string, Binding> {
+  const components = cataloguedComponents(catalogue, root);
   const accessors = new Map<string, Binding>();
   for (const [component, relative] of components) {
-    const source = read_text(nodePath.join(root, relative));
-    for (const [name, binding] of property_bindings(source)) {
+    const source = readText(nodePath.join(root, relative));
+    for (const [name, binding] of propertyBindings(source)) {
       const key = `${component}.${name}`.toLowerCase();
       if (!accessors.has(key)) accessors.set(key, binding);
     }
@@ -432,11 +432,11 @@ export const TABLE_FILE = pattern(`${BOL}[ \\t]*t24:[ \\t]*([${WC}.$%]+)[ \\t]*$
 
 /** Component table (lower-cased, as component calls name it, such as
  * ac.accountopening.account) -> the T24 file it binds (ACCOUNT). */
-export function read_component_tables(catalogue: string, root: string): Map<string, string> {
-  const components = catalogued_components(catalogue, root);
+export function readComponentTables(catalogue: string, root: string): Map<string, string> {
+  const components = cataloguedComponents(catalogue, root);
   const tables = new Map<string, string>();
   for (const [component, relative] of components) {
-    const source = without_comments(read_text(nodePath.join(root, relative)));
+    const source = withoutComments(readText(nodePath.join(root, relative)));
     for (const [, table, body] of groupsOf(TABLE, source)) {
       const bound = search(TABLE_FILE, body!);
       if (bound) {
@@ -456,14 +456,14 @@ export const METHOD_ROUTINE = new RegExp(`\\{${S}*jBC:[ \\t]*([${WC}.$%]+)[ \\t]
  * routine that implements it. The catalog's method table leaves out
  * `module method` (4,693 in R19), so this reads the definitions; a
  * method bound to `jBC: variable` has no fixed routine. */
-export function read_component_methods(catalogue: string, root: string): Map<string, string> {
-  const components = catalogued_components(catalogue, root);
+export function readComponentMethods(catalogue: string, root: string): Map<string, string> {
+  const components = cataloguedComponents(catalogue, root);
   const methods = new Map<string, string>();
   for (const [component, relative] of components) {
-    const source = without_comments(read_text(nodePath.join(root, relative)));
+    const source = withoutComments(readText(nodePath.join(root, relative)));
     for (const match of source.matchAll(METHOD)) {
-      const match_end = match.index + match[0].length;
-      METHOD_ROUTINE.lastIndex = source[match_end - 1] === '{' ? match_end - 1 : match_end;
+      const matchEnd = match.index + match[0].length;
+      METHOD_ROUTINE.lastIndex = source[matchEnd - 1] === '{' ? matchEnd - 1 : matchEnd;
       const body = METHOD_ROUTINE.exec(source);
       if (body && body[1] !== 'variable') {
         const key = `${component}.${match.groups!.name}`;
