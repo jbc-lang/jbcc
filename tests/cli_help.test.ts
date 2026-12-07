@@ -4,13 +4,13 @@ import path from 'node:path';
 
 import { CLI, ROOT, runOrThrow } from './support.ts';
 
-async function help_text(command: readonly string[]): Promise<string> {
+async function helpText(command: readonly string[]): Promise<string> {
   const run = await runOrThrow([...command, '--help']);
   return run.stdoutText;
 }
 
 /** The options the help lists: the lines that start with an option. */
-function listed_options(text: string): Set<string> {
+function listedOptions(text: string): Set<string> {
   return new Set([...text.matchAll(/^ {2}(?:-\w, )?(-{1,2}[\w-]+)/gm)].map((m) => m[1]!));
 }
 
@@ -24,12 +24,12 @@ function described(text: string, option: string): boolean {
 }
 
 test.concurrent('test_jbcc_help_describes_every_option', async () => {
-  const text = await help_text(CLI);
+  const text = await helpText(CLI);
   expect(text.split('\n')[0]).toContain('[-- ARGUMENT ...]');
   for (const heading of ['input:', 'output and build:', 'diagnostics:', 'environment:']) {
     expect(text).toContain(`\n${heading}\n`);
   }
-  const options = listed_options(text);
+  const options = listedOptions(text);
   for (const option of ['-I', '-o', '--exe', '--run', '--verbose', '--no-builtin-includes', '--memory-lock']) {
     expect(options.has(option), option).toBe(true);
   }
@@ -37,7 +37,7 @@ test.concurrent('test_jbcc_help_describes_every_option', async () => {
 });
 
 test.concurrent('test_check_corpus_help_describes_every_option', async () => {
-  const text = await help_text(['bun', path.join(ROOT, 'tools/check_corpus.ts')]);
+  const text = await helpText(['bun', path.join(ROOT, 'tools/check_corpus.ts')]);
   for (const heading of [
     'general:',
     'T24 source handling:',
@@ -47,7 +47,7 @@ test.concurrent('test_check_corpus_help_describes_every_option', async () => {
   ]) {
     expect(text).toContain(`\n${heading}\n`);
   }
-  const options = listed_options(text);
+  const options = listedOptions(text);
   for (const option of ['--t24-stub-members', '--t24-relax-access', '-I', '-j']) {
     expect(options.has(option), option).toBe(true);
   }

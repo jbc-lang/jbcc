@@ -127,7 +127,7 @@ test.concurrent('test_sequential_block_io', async () => {
   expectBytes(readFileSync(path.join(c.directory, 'input')), b('a\r\n\xfeend'));
 });
 
-for (const [fixture_name, message_fixture, id] of [
+for (const [fixtureName, messageFixture, id] of [
   ['invalid_1.b', 'block-io-operand-diagnostics.stderr', 'invalid-1'],
   ['invalid_2.b', 'block-io-operand-diagnostics_2.stderr', 'invalid-2'],
   ['invalid_3.b', 'block-io-operand-diagnostics_2.stderr', 'invalid-3'],
@@ -135,8 +135,8 @@ for (const [fixture_name, message_fixture, id] of [
 ] as const) {
   test.concurrent(`test_block_io_operand_diagnostics[${id}]`, async () => {
     const c = nativeCompiler();
-    const message = expectedText(message_fixture);
-    const source = path.join(ROOT, 'tests/io/block-io-operand-diagnostics', fixture_name);
+    const message = expectedText(messageFixture);
+    const source = path.join(ROOT, 'tests/io/block-io-operand-diagnostics', fixtureName);
     const result = await c.compileAndRun(source, { cwd: c.directory });
     expect(result.status).not.toBe(0);
     expectContains(result.stderr, expectedText('block-io-operand-diagnostics_4.stderr', { source, message }));
@@ -278,8 +278,8 @@ test.concurrent('test_osdelete_path_resolution_and_status', async () => {
     writeFileSync(file, b('data'));
   }
   const source = io('osdelete-path-resolution.b');
-  const search_path = `:${path.join(c.directory, 'missing')}::${directory}:`;
-  const result = await c.compileAndRun(source, { cwd: c.directory, env: withEnv({ JEDIFILEPATH: search_path }) });
+  const searchPath = `:${path.join(c.directory, 'missing')}::${directory}:`;
+  const result = await c.compileAndRun(source, { cwd: c.directory, env: withEnv({ JEDIFILEPATH: searchPath }) });
   expectRun(result, 0, expectedBytes('osdelete-path-resolution-and-status.stdout'), b(''));
   expect(existsSync(path.join(c.directory, 'local'))).toBe(false);
   expect(existsSync(path.join(directory, 'payload'))).toBe(false);
@@ -463,29 +463,29 @@ test.concurrent('test_timeout_on_regular_sequential_file', async () => {
   expectBytes(result.stderr, b(''));
 });
 
-for (const [fixture_name, line] of [
+for (const [fixtureName, line] of [
   ['timeout_1.b', 1],
   ['timeout_3.b', 3],
 ] as const) {
-  test.concurrent(`test_timeout_without_a_file[${fixture_name}-${line}]`, async () => {
+  test.concurrent(`test_timeout_without_a_file[${fixtureName}-${line}]`, async () => {
     // TAFC PB201214 stops with NOT_FILE_VAR (tests/tafc/runtime-errors*.b).
     const c = nativeCompiler();
     writeFileSync(path.join(c.directory, 'data'), b('line\n'));
-    const source = path.join(ROOT, 'tests/io/timeout-diagnostics', fixture_name);
+    const source = path.join(ROOT, 'tests/io/timeout-diagnostics', fixtureName);
     const result = await c.compileAndRun(source, { cwd: c.directory });
     expect(result.status).toBe(99);
     const tail = b(
       ' ** Error [ NOT_FILE_VAR ] **\nVariable is not an opened file descriptor , Line ' +
         String(line).padStart(5) +
         ' , Source ' +
-        fixture_name +
+        fixtureName +
         '\n',
     );
     expect(latin1(result.stdout).endsWith(latin1(tail)), result.stdoutText).toBe(true);
   });
 }
 
-for (const [fixture_name, line, message_fixture, id] of [
+for (const [fixtureName, line, messageFixture, id] of [
   ['timeout_2.b', 2, 'timeout-diagnostics.stderr', 'timeout-2'],
   ['timeout_4.b', 2, 'timeout-diagnostics_2.stderr', 'timeout-4'],
   ['timeout_5.b', 2, 'timeout-diagnostics_2.stderr', 'timeout-5'],
@@ -495,8 +495,8 @@ for (const [fixture_name, line, message_fixture, id] of [
     const c = nativeCompiler();
     writeFileSync(path.join(c.directory, 'data'), b('line\n'));
     const fixtures = path.join(ROOT, 'tests/io/timeout-diagnostics');
-    const message = expectedText(message_fixture);
-    const source = path.join(fixtures, fixture_name);
+    const message = expectedText(messageFixture);
+    const source = path.join(fixtures, fixtureName);
     const result = await c.compileAndRun(source, { cwd: c.directory });
     expect(result.status).not.toBe(0);
     expectContains(result.stderr, expectedText('timeout-diagnostics_3.stderr', { source, line, message }));
@@ -587,7 +587,7 @@ test.concurrent('test_sequential_seek', async () => {
   expect(existsSync(path.join(c.directory, 'absent'))).toBe(false);
 });
 
-for (const [fixture_name, id] of [
+for (const [fixtureName, id] of [
   ['invalid_1.b', 'invalid-1'],
   ['invalid_2.b', 'invalid-2'],
   ['invalid_3.b', 'invalid-3'],
@@ -595,7 +595,7 @@ for (const [fixture_name, id] of [
   test.concurrent(`test_seek_empty_operands[${id}]`, async () => {
     const c = nativeCompiler();
     touch(path.join(c.directory, 'data'));
-    const source = path.join(ROOT, 'tests/io/seek-empty-operands', fixture_name);
+    const source = path.join(ROOT, 'tests/io/seek-empty-operands', fixtureName);
     const result = await c.compileAndRun(source, { cwd: c.directory });
     expect(result.status).not.toBe(0);
     expectContains(result.stderr, expectedText('seek-empty-operands.stderr', { source }));
@@ -777,7 +777,7 @@ test.concurrent('test_print_units', async () => {
   ]);
 });
 
-for (const [fixture_name, message_fixture, id] of [
+for (const [fixtureName, messageFixture, id] of [
   ['report_1.b', 'report-diagnostics.stderr', 'report-1'],
   ['report_2.b', 'report-diagnostics.stderr', 'report-2'],
   ['report_3.b', 'report-diagnostics_2.stderr', 'report-3'],
@@ -786,15 +786,15 @@ for (const [fixture_name, message_fixture, id] of [
 ] as const) {
   test.concurrent(`test_report_diagnostics[${id}]`, async () => {
     const c = nativeCompiler();
-    const message = expectedText(message_fixture);
-    const source = path.join(ROOT, 'tests/io/report-diagnostics', fixture_name);
+    const message = expectedText(messageFixture);
+    const source = path.join(ROOT, 'tests/io/report-diagnostics', fixtureName);
     const result = await c.compileAndRun(source, { env: withEnv({ JBCC_PRINT_DIR: '' }) });
     expect(result.status).not.toBe(0);
     expectContains(result.stderr, expectedText('report-diagnostics_5.stderr', { source, message }));
   });
 }
 
-for (const [fixture_name, id] of [
+for (const [fixtureName, id] of [
   ['rewind_1.b', 'rewind-1'],
   ['rewind_2.b', 'rewind-2'],
   ['rewind_3.b', 'rewind-3'],
@@ -802,7 +802,7 @@ for (const [fixture_name, id] of [
 ] as const) {
   test.concurrent(`test_rewind_invalid_channel[${id}]`, async () => {
     const c = nativeCompiler();
-    const source = path.join(ROOT, 'tests/io/rewind-invalid-channel', fixture_name);
+    const source = path.join(ROOT, 'tests/io/rewind-invalid-channel', fixtureName);
     const result = await c.compileAndRun(source);
     expect(result.status).not.toBe(0);
     expectBytes(result.stdout, b(''));
@@ -810,13 +810,13 @@ for (const [fixture_name, id] of [
   });
 }
 
-for (const [fixture_name, id] of [
+for (const [fixtureName, id] of [
   ['readt_1.b', 'readt-1'],
   ['readt_2.b', 'readt-2'],
 ] as const) {
   test.concurrent(`test_readt_invalid_channel[${id}]`, async () => {
     const c = nativeCompiler();
-    const source = path.join(ROOT, 'tests/io/readt-invalid-channel', fixture_name);
+    const source = path.join(ROOT, 'tests/io/readt-invalid-channel', fixtureName);
     const result = await c.compileAndRun(source);
     expect(result.status).not.toBe(0);
     expectBytes(result.stdout, b(''));
@@ -824,14 +824,14 @@ for (const [fixture_name, id] of [
   });
 }
 
-for (const [fixture_name, diagnostic_fixture, id] of [
+for (const [fixtureName, diagnosticFixture, id] of [
   ['writet_1.b', 'writet-diagnostics.stderr', 'writet-1'],
   ['writet_2.b', 'writet-diagnostics.stderr', 'writet-2'],
 ] as const) {
   test.concurrent(`test_writet_diagnostics[${id}]`, async () => {
     const c = nativeCompiler();
-    const diagnostic = expectedText(diagnostic_fixture);
-    const source = path.join(ROOT, 'tests/io/writet-diagnostics', fixture_name);
+    const diagnostic = expectedText(diagnosticFixture);
+    const source = path.join(ROOT, 'tests/io/writet-diagnostics', fixtureName);
     const result = await c.compileAndRun(source);
     expect(result.status).not.toBe(0);
     expectBytes(result.stdout, b(''));
@@ -839,14 +839,14 @@ for (const [fixture_name, diagnostic_fixture, id] of [
   });
 }
 
-for (const [fixture_name, id] of [
+for (const [fixtureName, id] of [
   ['weof_1.b', 'weof-1'],
   ['weof_2.b', 'weof-2'],
   ['weof_3.b', 'weof-3'],
 ] as const) {
   test.concurrent(`test_weof_invalid_channel[${id}]`, async () => {
     const c = nativeCompiler();
-    const source = path.join(ROOT, 'tests/io/weof-invalid-channel', fixture_name);
+    const source = path.join(ROOT, 'tests/io/weof-invalid-channel', fixtureName);
     const result = await c.compileAndRun(source);
     expect(result.status).not.toBe(0);
     expectBytes(result.stdout, b(''));
@@ -1023,14 +1023,14 @@ test.concurrent('test_read_setting_uses_record_status_and_branch_order', async (
   expectRun(result, 0, expectedBytes('read-setting-uses-record-status-and-branch-order.stdout'), b(''));
 });
 
-for (const [fixture_name, diagnostic_fixture, id] of [
+for (const [fixtureName, diagnosticFixture, id] of [
   ['read-setting_1.b', 'read-setting-requires-destination-and-conditional-arm.stderr', 'read-setting-1'],
   ['read-setting_2.b', 'read-setting-requires-destination-and-conditional-arm_2.stderr', 'read-setting-2'],
 ] as const) {
   test.concurrent(`test_read_setting_requires_destination_and_conditional_arm[${id}]`, async () => {
     const c = nativeCompiler();
-    const diagnostic = expectedText(diagnostic_fixture);
-    const source = io(`read-setting-requires-destination-and-conditional-arm/${fixture_name}`);
+    const diagnostic = expectedText(diagnosticFixture);
+    const source = io(`read-setting-requires-destination-and-conditional-arm/${fixtureName}`);
     const result = await jbcc([source, '-o', c.cFile]);
     expect(result.status).not.toBe(0);
     expect(result.stderrText).toContain(`${source}${diagnostic}`);
@@ -1097,12 +1097,12 @@ test.concurrent('test_assign_system_resets_blocked_record_lock_counter', async (
   expectBytes(run.stderr, b(''));
 });
 
-for (const [fixture_name, diagnostic_fixture, id] of [
+for (const [fixtureName, diagnosticFixture, id] of [
   ['assign-system_1.b', 'assign-system-diagnostics.stderr', 'assign-system-1'],
 ] as const) {
   test.concurrent(`test_assign_system_diagnostics[${id}]`, async () => {
-    const diagnostic = expectedText(diagnostic_fixture);
-    const source = io(`assign-system-diagnostics/${fixture_name}`);
+    const diagnostic = expectedText(diagnosticFixture);
+    const source = io(`assign-system-diagnostics/${fixtureName}`);
     const run = await nativeCompiler().compileAndRun(source);
     expect(run.status).not.toBe(0);
     expectContains(run.stderr, expectedText('assign-system-diagnostics_4.stderr', { source, diagnostic }));
@@ -1131,13 +1131,13 @@ test.concurrent('test_readvu', async () => {
   expectBytes(run.stderr, b(''));
 });
 
-for (const [fixture_name, diagnostic_fixture, id] of [
+for (const [fixtureName, diagnosticFixture, id] of [
   ['readvu_1.b', 'readvu-diagnostics.stderr', 'readvu-1'],
   ['readvu_2.b', 'readvu-diagnostics_2.stderr', 'readvu-2'],
 ] as const) {
   test.concurrent(`test_readvu_diagnostics[${id}]`, async () => {
-    const diagnostic = expectedText(diagnostic_fixture);
-    const source = io(`readvu-diagnostics/${fixture_name}`);
+    const diagnostic = expectedText(diagnosticFixture);
+    const source = io(`readvu-diagnostics/${fixtureName}`);
     const run = await nativeCompiler().compileAndRun(source, {
       options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
     });
@@ -1192,14 +1192,14 @@ test.concurrent('test_writev_and_writevu', async () => {
   expectBytes(result.stdout, expectedBytes('writev-and-writevu.stdout'));
 });
 
-for (const [fixture_name, op, id] of [
+for (const [fixtureName, op, id] of [
   ['writev_1.b', 'WRITEV', 'writev-1'],
   ['writev_2.b', 'WRITEVU', 'writev-2'],
   ['writev_3.b', 'WRITEV', 'writev-3'],
   ['writev_4.b', 'WRITEVU', 'writev-4'],
 ] as const) {
   test.concurrent(`test_writev_field_number_diagnostics[${id}]`, async () => {
-    const source = io(`writev-field-number-diagnostics/${fixture_name}`);
+    const source = io(`writev-field-number-diagnostics/${fixtureName}`);
     const result = await nativeCompiler().compileAndRun(source);
     expect(result.status).not.toBe(0);
     expectContains(result.stderr, expectedText('writev-field-number-diagnostics.stderr', { source, op }));

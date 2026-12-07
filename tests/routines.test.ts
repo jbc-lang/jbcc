@@ -94,7 +94,7 @@ test.concurrent('test_conditional_expression_calls', async () => {
   expect(result.stderrText).toContain(expectedText('conditional-expression-calls.stderr', { main }));
 });
 
-for (const [id, case_number, ending, status] of [
+for (const [id, caseNumber, ending, status] of [
   ['case-1', 1, '', 0],
   ['stop', 2, 'STOP', 0],
   ['exit-7', 3, 'EXIT(7)', 7],
@@ -105,7 +105,7 @@ for (const [id, case_number, ending, status] of [
     const save = R('exit-callbacks/save.b');
     const show = R('exit-callbacks/show.b');
     const wrong = R('exit-callbacks/wrong.b');
-    const source = R('callonexit-dispatches-linked-callbacks', `exit_${case_number}.b`);
+    const source = R('callonexit-dispatches-linked-callbacks', `exit_${caseNumber}.b`);
     const result = await nativeCompiler().compileAndRun([source, save, show, wrong]);
     expect(result.status, result.stderrText).toBe(status);
     expect(result.stdout.equals(expectedBytes('callonexit-dispatches-linked-callbacks.stdout'))).toBe(true);
@@ -185,14 +185,14 @@ test.concurrent('test_callc_subroutine_exists_checks_linked_subroutines', async 
   expectRun(result, 0, expectedBytes('callc-subroutine-exists-checks-linked-subroutines_2.stdout'), EMPTY);
 });
 
-for (const [id, case_number, args, marker, message_fixture] of [
+for (const [id, caseNumber, args, marker, messageFixture] of [
   ['worker', 1, "'WORKER'", ')', 'callc-subroutine-exists-requires-two-arguments.stderr'],
   ['worker-info-0', 2, "'WORKER', Info, 0", ', 0', 'callc-subroutine-exists-requires-two-arguments_2.stderr'],
 ] as const) {
   test.concurrent(`test_callc_subroutine_exists_requires_two_arguments[${id}]`, async () => {
-    const message = expectedText(message_fixture);
+    const message = expectedText(messageFixture);
     const statement = `CRT CALLC JBASESubroutineExist(${args})`;
-    const source = R('callc-subroutine-exists-requires-two-arguments', `main_${case_number}.b`);
+    const source = R('callc-subroutine-exists-requires-two-arguments', `main_${caseNumber}.b`);
     const result = await jbcc([source, '-o', nativeCompiler().cFile]);
     expect(result.status).not.toBe(0);
     expect(result.stderrText).toContain(
@@ -217,8 +217,8 @@ test.concurrent('test_quoted_and_punctuated_direct_routine_names', async () => {
   const main = R('quoted-and-punctuated-direct-routine-names/main.b');
   const star = R('quoted-and-punctuated-direct-routine-names/star.b');
   const dashed = R('quoted-and-punctuated-direct-routine-names/dashed.b');
-  const quoted_header = R('quoted-and-punctuated-direct-routine-names/quoted.b');
-  const result = await nativeCompiler().compileAndRun([main, star, dashed, quoted_header]);
+  const quotedHeader = R('quoted-and-punctuated-direct-routine-names/quoted.b');
+  const result = await nativeCompiler().compileAndRun([main, star, dashed, quotedHeader]);
   expectRun(result, 0, expectedBytes('quoted-and-punctuated-direct-routine-names.stdout'), EMPTY);
 });
 
@@ -249,13 +249,13 @@ test.concurrent('test_indirect_call_diagnostics', async () => {
     ['main_3.b', 'UPDATE', [sub], expectedText('indirect-call-diagnostics_2.stderr')],
     ['main_4.b', 'UPDATE', [sub], expectedText('indirect-call-diagnostics_2.stderr')],
   ];
-  for (const [fixture_name, name, units, message] of cases) {
-    const main = path.join(fixtures, fixture_name);
+  for (const [fixtureName, name, units, message] of cases) {
+    const main = path.join(fixtures, fixtureName);
     const result = await c.compileAndRun([main, ...units]);
-    expect(result.status, fixture_name).not.toBe(0);
-    expect(result.stdoutText, fixture_name).toBe('');
+    expect(result.status, fixtureName).not.toBe(0);
+    expect(result.stdoutText, fixtureName).toBe('');
     const wanted = expectedText('indirect-call-diagnostics_3.stderr', { main, message, value_3: name });
-    expect(result.stderr.includes(Buffer.from(wanted)), `${fixture_name}: ${result.stderrText}`).toBe(true);
+    expect(result.stderr.includes(Buffer.from(wanted)), `${fixtureName}: ${result.stderrText}`).toBe(true);
   }
 });
 
@@ -268,18 +268,18 @@ test.concurrent('test_indirect_call_through_matrix_element', async () => {
   expectRun(result, 0, expectedBytes('indirect-call-through-matrix-element.stdout'), EMPTY);
 });
 
-for (const [id, fixture_name, message_fixture] of [
+for (const [id, fixtureName, messageFixture] of [
   ['main-1', 'main_1.b', 'indirect-matrix-call-uses-normal-matrix-diagnostics.stderr'],
   ['main-2', 'main_2.b', 'indirect-matrix-call-uses-normal-matrix-diagnostics_2.stderr'],
 ] as const) {
   test.concurrent(`test_indirect_matrix_call_uses_normal_matrix_diagnostics[${id}]`, async () => {
-    const message = expectedText(message_fixture);
-    const source = R('indirect-matrix-call-uses-normal-matrix-diagnostics', fixture_name);
+    const message = expectedText(messageFixture);
+    const source = R('indirect-matrix-call-uses-normal-matrix-diagnostics', fixtureName);
     const result = await nativeCompiler().compileAndRun(source);
     // A subscript out of range stops as TAFC PB201214 does, with status 99
     // and ARRAY_SUBS on stdout (tests/tafc/runtime-errors*.b).
-    const out_of_range = result.stdout.subarray(0, 27).equals(Buffer.from(' ** Error [ ARRAY_SUBS ] **'));
-    expect([result.status, out_of_range || result.stdout.length === 0]).toEqual([out_of_range ? 99 : 1, true]);
+    const outOfRange = result.stdout.subarray(0, 27).equals(Buffer.from(' ** Error [ ARRAY_SUBS ] **'));
+    expect([result.status, outOfRange || result.stdout.length === 0]).toEqual([outOfRange ? 99 : 1, true]);
     const wanted = expectedText('indirect-matrix-call-uses-normal-matrix-diagnostics_3.stderr', { source, message });
     expect(result.stderr.includes(Buffer.from(wanted)), result.stderrText).toBe(true);
   });
@@ -326,9 +326,9 @@ test.concurrent('test_matrix_parameters', async () => {
 
 test.concurrent('test_matrix_parameter_diagnostics', async () => {
   const c = nativeCompiler();
-  for (const case_number of [1, 2]) {
-    const main = R('matrix-parameter-diagnostics', `main_${case_number}.b`);
-    const sub = R('matrix-parameter-diagnostics', `sub_${case_number}.b`);
+  for (const caseNumber of [1, 2]) {
+    const main = R('matrix-parameter-diagnostics', `main_${caseNumber}.b`);
+    const sub = R('matrix-parameter-diagnostics', `sub_${caseNumber}.b`);
     const result = await jbcc([main, sub, '-o', c.cFile]);
     expect(result.status).not.toBe(0);
     expect(result.stderrText).toContain(expectedText('matrix-parameter-diagnostics.stderr', { main }));
@@ -339,11 +339,11 @@ test.concurrent('test_matrix_parameter_diagnostics', async () => {
   let sub = R('matrix-parameter-diagnostics/sub-variant-2_1.b');
   let result = await c.compileAndRun([main, sub]);
   expectRun(result, 0, EMPTY, EMPTY);
-  for (const [fixture_name, message] of [
+  for (const [fixtureName, message] of [
     ['sub-variant-2_2.b', expectedText('matrix-parameter-diagnostics_4.stderr')],
     ['sub-variant-2_3.b', expectedText('matrix-parameter-diagnostics_5.stderr')],
   ] as const) {
-    sub = R('matrix-parameter-diagnostics', fixture_name);
+    sub = R('matrix-parameter-diagnostics', fixtureName);
     result = await c.compileAndRun([main, sub]);
     expect(result.status).not.toBe(0);
     const wanted = expectedText('matrix-parameter-diagnostics_2.stderr', { sub });
@@ -353,12 +353,12 @@ test.concurrent('test_matrix_parameter_diagnostics', async () => {
 });
 
 for (const n of [1, 2, 3, 4]) {
-  const fixture_name = `main_${n}.b`;
-  const message_fixture = n === 1 ? 'function-diagnostics.stderr' : `function-diagnostics_${n}.stderr`;
+  const fixtureName = `main_${n}.b`;
+  const messageFixture = n === 1 ? 'function-diagnostics.stderr' : `function-diagnostics_${n}.stderr`;
   test.concurrent(`test_function_diagnostics[main-${n}]`, async () => {
     const definition = R('DOUBLE.IT');
-    const message = expectedText(message_fixture);
-    const main = R('function-diagnostics', fixture_name);
+    const message = expectedText(messageFixture);
+    const main = R('function-diagnostics', fixtureName);
     const result = await jbcc([main, definition, '-o', nativeCompiler().cFile]);
     expect(result.status).not.toBe(0);
     expect(result.stderrText).toContain(main + message);
@@ -387,12 +387,12 @@ const BAD_ROUTINE_REFERENCES: [number, number][] = [
 ];
 
 for (const [n, m] of BAD_ROUTINE_REFERENCES) {
-  const fixture_name = `main_${n}.b`;
-  const message_fixture = m === 1 ? 'bad-routine-references.stderr' : `bad-routine-references_${m}.stderr`;
+  const fixtureName = `main_${n}.b`;
+  const messageFixture = m === 1 ? 'bad-routine-references.stderr' : `bad-routine-references_${m}.stderr`;
   test.concurrent(`test_bad_routine_references[main-${n}]`, async () => {
     const sub = R('bad-routine-references/sub.b');
-    const message = expectedText(message_fixture);
-    const main = R('bad-routine-references', fixture_name);
+    const message = expectedText(messageFixture);
+    const main = R('bad-routine-references', fixtureName);
     const result = await jbcc([main, sub, '-o', nativeCompiler().cFile]);
     expect(result.status).not.toBe(0);
     expect(result.stderrText).toContain(message);
@@ -459,17 +459,17 @@ test.concurrent('test_executable_mode', async () => {
   expect(readFileSync(binary).equals(expected)).toBe(true);
 });
 
-for (const [keep_output, verbose] of [
+for (const [keepOutput, verbose] of [
   [true, false],
   [true, true],
   [false, true],
 ] as const) {
-  test.concurrent(`test_run_mode[${keep_output ? 'True' : 'False'}-${verbose ? 'True' : 'False'}]`, async () => {
+  test.concurrent(`test_run_mode[${keepOutput ? 'True' : 'False'}-${verbose ? 'True' : 'False'}]`, async () => {
     const c = nativeCompiler();
     const root = R('exit-status');
     const binary = path.join(realpathSync(c.directory), 'output with spaces');
     const flags = verbose ? ['-v'] : [];
-    const output = keep_output ? ['-o', path.basename(binary)] : [];
+    const output = keepOutput ? ['-o', path.basename(binary)] : [];
     const env = withEnv({ CC: 'cc', CC_FLAGS: '', TMPDIR: c.directory });
     const result = await run(
       [...CLI, '--run', ...flags, ...output, path.join(root, 'main.b'), path.join(root, 'finish.b')],
@@ -477,7 +477,7 @@ for (const [keep_output, verbose] of [
     );
     expect(result.status, result.stderrText).toBe(23);
     expect(result.stdout.equals(expectedBytes('exit-status-from-subroutine.stdout'))).toBe(true);
-    if (keep_output) {
+    if (keepOutput) {
       expect(existsSync(binary) && statSync(binary).isFile()).toBe(true);
     } else {
       expect(readdirSync(c.directory)).toEqual([]);
@@ -486,12 +486,12 @@ for (const [keep_output, verbose] of [
       const lines = result.stderrText.split(/\r\n|\r|\n/);
       if (lines.at(-1) === '') lines.pop();
       expect(lines.length, result.stderrText).toBe(2);
-      const [compile_line, run_line] = lines as [string, string];
-      expect(shellWords(compile_line).slice(0, 2)).toEqual(['cc', '-std=c99']);
-      const words = shellWords(run_line);
+      const [compileLine, runLine] = lines as [string, string];
+      expect(shellWords(compileLine).slice(0, 2)).toEqual(['cc', '-std=c99']);
+      const words = shellWords(runLine);
       expect(words.length).toBe(1);
       const executable = words[0]!;
-      if (keep_output) {
+      if (keepOutput) {
         expect(executable).toBe(binary);
       } else {
         expect(path.dirname(path.dirname(executable))).toBe(c.directory);

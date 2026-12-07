@@ -142,10 +142,10 @@ async function keys(kind: Kind, file: string): Promise<Buffer[]> {
 
 async function build(source: string, directory: string): Promise<string> {
   mkdirSync(directory, { recursive: true });
-  const c_file = path.join(directory, 'generated.c');
-  await runOrThrow([...CLI, source, '-o', c_file]);
+  const cFile = path.join(directory, 'generated.c');
+  await runOrThrow([...CLI, source, '-o', cFile]);
   const runtime = precompiledRuntime();
-  const inputs = runtime ? runtime.compilerInputs(c_file) : [c_file];
+  const inputs = runtime ? runtime.compilerInputs(cFile) : [cFile];
   const binary = path.join(directory, 'program');
   await runOrThrow(['cc', ...C_FLAGS, ...inputs, '-lm', '-o', binary]);
   return binary;
@@ -330,7 +330,7 @@ test.concurrent('test_other_files_are_not_opened', async () => {
 
 /** Every file under a directory as `sha256 size path`, the form of the
  * lists recorded from TAFC. */
-function files_made(directory: string): string[] {
+function filesMade(directory: string): string[] {
   const lines: string[] = [];
   for (const relative of readdirSync(directory, { recursive: true }) as string[]) {
     const full = path.join(directory, relative);
@@ -361,7 +361,7 @@ for (const name of ['create', 'ud']) {
     expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(HASHED, name + '.tafc.stdout'))));
     const expected = readFileSync(path.join(HASHED, name + '.tafc.files'), 'utf8').split(/\r\n|\r|\n/);
     if (expected.at(-1) === '') expected.pop();
-    expect(files_made(tmp)).toEqual(expected.sort());
+    expect(filesMade(tmp)).toEqual(expected.sort());
   });
 }
 
@@ -576,7 +576,7 @@ async function hold(binaries: Programs, mode: string, file: string): Promise<Pro
   return holder;
 }
 
-async function let_go(holder: Process): Promise<void> {
+async function letGo(holder: Process): Promise<void> {
   // A process that waited can have the record or the file by now.
   const [out] = await holder.communicate('\n', 30);
   expect(['released 0\n', 'released -2\n', 'released -3\n']).toContain(out);
@@ -594,7 +594,7 @@ for (const mode of Object.keys(LOCKED)) {
       try {
         result = await run([binaries.locked, file], { env: ENV, timeout: 30 });
       } finally {
-        await let_go(holder);
+        await letGo(holder);
       }
       expect([result.status, result.stderrText]).toEqual([0, '']);
       expect(result.stdoutText).toBe(LOCKED[mode]!);
@@ -621,7 +621,7 @@ for (const [held, wanted] of ['UU', 'LU', 'FU', 'UF', 'FF', 'FW'].map((pair) => 
         ]);
         expect(finished).toBe(false);
       } finally {
-        await let_go(holder);
+        await letGo(holder);
       }
       const [out] = await waiter.communicate(null, 30);
       expect(waiter.status).toBe(0);
@@ -639,7 +639,7 @@ test.concurrent('test_write_does_not_wait_for_a_record_lock', async () => {
   try {
     result = await run([binaries.wait, 'W', file], { env: ENV, timeout: 30 });
   } finally {
-    await let_go(holder);
+    await letGo(holder);
   }
   expect(result.stdoutText).toBe('waiting\ndone -2\n');
 });

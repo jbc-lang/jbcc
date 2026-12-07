@@ -237,12 +237,12 @@ function osRead(fd: number, size: number): Buffer {
 }
 
 /** Read the pty until it stays quiet for half a second. */
-async function read_until_quiet(master: number, output: Buffer): Promise<Buffer> {
+async function readUntilQuiet(master: number, output: Buffer): Promise<Buffer> {
   while (await select(master, 0.5)) output = Buffer.concat([output, osRead(master, 1024)]);
   return output;
 }
 
-async function read_until(fd: number, marker: string): Promise<Buffer> {
+async function readUntil(fd: number, marker: string): Promise<Buffer> {
   let data = Buffer.alloc(0);
   const end = Buffer.from(marker, 'latin1');
   while (!endsWith(data, end)) {
@@ -471,7 +471,7 @@ test.concurrent('test_heading_terminal_pause', async () => {
   const pty = openpty();
   const proc = new Child([binary], { stdin: pty.slave, stdout: pty.slave });
   try {
-    let output = await read_until_quiet(pty.master, Buffer.alloc(0));
+    let output = await readUntilQuiet(pty.master, Buffer.alloc(0));
     // The first page waits for a key before the second heading.
     expect(latin1(output).startsWith('\x1b[H\x1b[JFirst\r\n'), latin1(output)).toBe(true);
     expect(proc.running).toBe(true);
@@ -531,12 +531,12 @@ test.concurrent('test_footing_terminal_pause_and_no_pause', async () => {
   const pty = openpty();
   const proc = new Child([binary], { stdin: pty.slave, stdout: pty.slave });
   try {
-    const first = await read_until_quiet(pty.master, Buffer.alloc(0));
+    const first = await readUntilQuiet(pty.master, Buffer.alloc(0));
     expect(latin1(first)).toBe(latin1(expectedBytes('footing-terminal-pause-and-no-pause.stdout')));
     expect(proc.running).toBe(true);
     writeMaster(pty.master, '\n');
     expect(await proc.wait(5)).toBe(0);
-    const rest = await read_until_quiet(pty.master, Buffer.alloc(0));
+    const rest = await readUntilQuiet(pty.master, Buffer.alloc(0));
     contains(rest, expectedBytes('footing-terminal-pause-and-no-pause_2.stdout'));
     expect(endsWith(rest, expectedBytes('footing-terminal-pause-and-no-pause_3.stdout')), latin1(rest)).toBe(true);
   } finally {
@@ -606,9 +606,9 @@ test.concurrent('test_ttyset_round_trip_and_validation', async () => {
     const result = await c.compileAndRun(source, { env: environment });
     expect(triple(result)).toEqual([0, latin1(expectedBytes('ttyset-round-trip-and-validation.stdout')), '']);
     const restored = tcgetattr(pty.slave);
-    const local_mask = T.ICANON | T.ECHO | T.ISIG;
+    const localMask = T.ICANON | T.ECHO | T.ISIG;
     expect([restored.iflag, restored.oflag, restored.cflag]).toEqual([original.iflag, original.oflag, original.cflag]);
-    expect(restored.lflag & local_mask).toBe(original.lflag & local_mask);
+    expect(restored.lflag & localMask).toBe(original.lflag & localMask);
     expect([restored.ispeed, restored.ospeed]).toEqual([original.ispeed, original.ospeed]);
   } finally {
     closePty(pty);
@@ -734,23 +734,23 @@ test.concurrent('test_startup_clock_is_shared_across_midnight', async () => {
   }
 });
 
-for (const [id, fixture_name] of [['cursor-1', 'cursor_1.b']] as const) {
+for (const [id, fixtureName] of [['cursor-1', 'cursor_1.b']] as const) {
   test.concurrent(`test_cursor_coordinate_diagnostics[${id}]`, async () => {
     // A text coordinate is 0 with a warning, as in TAFC PB201214.
-    const source = io(path.join('cursor-coordinate-diagnostics', fixture_name));
+    const source = io(path.join('cursor-coordinate-diagnostics', fixtureName));
     const result = await nativeCompiler().compileAndRun(source);
     expect(result.status, result.stderrText).toBe(0);
     contains(result.stderr, 'warning: Non-numeric value -- ZERO USED');
   });
 }
 
-for (const [id, fixture_name, output] of [
+for (const [id, fixtureName, output] of [
   ['cursor-2', 'cursor_2.b', '\x1b[H\x1b[J\n'],
   ['cursor-3', 'cursor_3.b', '\r\n'],
 ] as const) {
   test.concurrent(`test_negative_cursor_coordinate_is_the_one_argument_code[${id}]`, async () => {
     // TAFC: @(-1,0) is @(-1) and @(0,-1) is @(0) (tests/tafc/cursor-negative.b).
-    const source = io(path.join('cursor-coordinate-diagnostics', fixture_name));
+    const source = io(path.join('cursor-coordinate-diagnostics', fixtureName));
     const result = await nativeCompiler().compileAndRun(source);
     expect([result.status, latin1(result.stdout)]).toEqual([0, output]);
   });
@@ -796,12 +796,12 @@ test.concurrent('test_inputclear_discards_only_terminal_typeahead', async () => 
   const binary = path.join(c.directory, 'input');
   const ptys: Pty[] = [];
   try {
-    for (const fixture_name of ['input_1.b', 'input_2.b']) {
-      const source = io(path.join('inputclear-discards-only-terminal-typeahead', fixture_name));
+    for (const fixtureName of ['input_1.b', 'input_2.b']) {
+      const source = io(path.join('inputclear-discards-only-terminal-typeahead', fixtureName));
       await runOrThrow([...CLI, '--exe', source, '-o', binary]);
       const result = await run([binary], { input: 'pipe\n', timeout: 5 });
       expect(result.status, result.stderrText).toBe(0);
-      expect(latin1(result.stdout), fixture_name).toBe(
+      expect(latin1(result.stdout), fixtureName).toBe(
         latin1(expectedBytes('inputclear-discards-only-terminal-typeahead.stdout')),
       );
       expect(latin1(result.stderr)).toBe('');
@@ -815,11 +815,11 @@ test.concurrent('test_inputclear_discards_only_terminal_typeahead', async () => 
       expect(await select(pty.slave, 5)).toBe(true);
       const proc = new Child([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
       try {
-        expect(latin1(await read_until(pty.master, '>')), fixture_name).toBe(
+        expect(latin1(await readUntil(pty.master, '>')), fixtureName).toBe(
           latin1(expectedBytes('inputclear-discards-only-terminal-typeahead_2.stdout')),
         );
         writeMaster(pty.master, 'fresh\n');
-        expect(latin1(await read_until(pty.master, '\r\n')), fixture_name).toBe(
+        expect(latin1(await readUntil(pty.master, '\r\n')), fixtureName).toBe(
           latin1(expectedBytes('inputclear-discards-only-terminal-typeahead_3.stdout')),
         );
         expect(await proc.wait(5)).toBe(0);
@@ -853,15 +853,15 @@ test.concurrent('test_input_underscore_rings_bell_and_waits_for_enter', async ()
   const pty = openpty();
   const proc = new Child([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
   try {
-    expect(latin1(await read_until(pty.master, '>'))).toBe(
+    expect(latin1(await readUntil(pty.master, '>'))).toBe(
       latin1(expectedBytes('input-underscore-rings-bell-and-waits-for-enter.stdout')),
     );
     writeMaster(pty.master, 'ab');
-    expect(latin1(await read_until(pty.master, '\x07'))).toBe(
+    expect(latin1(await readUntil(pty.master, '\x07'))).toBe(
       latin1(expectedBytes('input-underscore-rings-bell-and-waits-for-enter_2.stdout')),
     );
     writeMaster(pty.master, '\n');
-    expect(latin1(await read_until(pty.master, '\r\n'))).toBe(
+    expect(latin1(await readUntil(pty.master, '\r\n'))).toBe(
       latin1(expectedBytes('input-underscore-rings-bell-and-waits-for-enter_3.stdout')),
     );
     expect(await proc.wait(5)).toBe(0);
@@ -980,13 +980,13 @@ test.concurrent('test_keyin_reads_unedited_terminal_byte_and_restores_mode', asy
   }
 });
 
-for (const [id, case_number, fn] of [
+for (const [id, caseNumber, fn] of [
   ['keyin', 1, 'KEYIN'],
   ['in', 2, 'IN'],
 ] as const) {
   test.concurrent(`test_keyin_function_diagnostics[${id}]`, async () => {
     const c = nativeCompiler();
-    const source = io(path.join('keyin-function-diagnostics', `keyin_${case_number}.b`));
+    const source = io(path.join('keyin-function-diagnostics', `keyin_${caseNumber}.b`));
     const result = await run([...CLI, source, '-o', c.cFile]);
     expect(result.status).not.toBe(0);
     contains(result.stderr, expectedText('keyin-function-diagnostics.stderr', { source, function: fn }));
@@ -1106,12 +1106,12 @@ test.concurrent('test_input_text_length_continues', async () => {
   contains(result.stderr, 'warning: Non-numeric value -- ZERO USED');
 });
 
-for (const [id, fixture_name, message_fixture] of [
+for (const [id, fixtureName, messageFixture] of [
   ['input-1', 'input_1.b', 'input-length-diagnostics.stderr'],
 ] as const) {
   test.concurrent(`test_input_length_diagnostics[${id}]`, async () => {
-    const message = expectedText(message_fixture);
-    const source = io(path.join('input-length-diagnostics', fixture_name));
+    const message = expectedText(messageFixture);
+    const source = io(path.join('input-length-diagnostics', fixtureName));
     const result = await nativeCompiler().compileAndRun(source);
     expect(result.status).not.toBe(0);
     contains(result.stderr, expectedText('input-length-diagnostics_3.stderr', { source, message }));
@@ -1167,15 +1167,15 @@ test.concurrent('test_break_key_controls_terminal_interrupts', async () => {
       stderr: 'pipe',
       detached: true,
     });
-    const expect_output = async (expected: Buffer) => {
+    const expectOutput = async (expected: Buffer) => {
       const ok = await proc.stdout!.until((data) => data.length >= expected.length, 5);
       expect(ok, latin1(proc.stdout!.data)).toBe(true);
       expect(latin1(proc.stdout!.take(expected.length))).toBe(latin1(expected));
     };
     try {
-      await expect_output(expectedBytes('break-key-controls-terminal-interrupts.stdout'));
+      await expectOutput(expectedBytes('break-key-controls-terminal-interrupts.stdout'));
       writeMaster(pty.master, '\x03ok\n');
-      await expect_output(expectedBytes('break-key-controls-terminal-interrupts_2.stdout'));
+      await expectOutput(expectedBytes('break-key-controls-terminal-interrupts_2.stdout'));
       writeMaster(pty.master, '\x03');
       expect(await proc.wait(5)).toBe(-SIGNALS.SIGINT!);
       expect(latin1(await proc.stderr!.rest())).toBe('');
@@ -1196,15 +1196,15 @@ test.concurrent('test_echo_controls_terminal_input_and_system24', async () => {
   const original = tcgetattr(pty.slave);
   const proc = new Child([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
   try {
-    expect(latin1(await read_until(pty.master, '>'))).toBe(
+    expect(latin1(await readUntil(pty.master, '>'))).toBe(
       latin1(expectedBytes('echo-controls-terminal-input-and-system24.stdout')),
     );
     writeMaster(pty.master, 'secret\n');
-    expect(latin1(await read_until(pty.master, '>'))).toBe(
+    expect(latin1(await readUntil(pty.master, '>'))).toBe(
       latin1(expectedBytes('echo-controls-terminal-input-and-system24_2.stdout')),
     );
     writeMaster(pty.master, 'visible\n');
-    expect(latin1(await read_until(pty.master, '1\r\n0\r\n'))).toBe(
+    expect(latin1(await readUntil(pty.master, '1\r\n0\r\n'))).toBe(
       latin1(expectedBytes('echo-controls-terminal-input-and-system24_3.stdout')),
     );
     expect(await proc.wait(5)).toBe(0);
@@ -1254,11 +1254,11 @@ test.concurrent('test_input_terminal_echo', async () => {
   const pty = openpty();
   try {
     const original = tcgetattr(pty.slave);
-    const check_mode_restored = () => {
+    const checkModeRestored = () => {
       // BSD may set the line discipline's pending-input flag on restore.
       expect(withoutPendin(tcgetattr(pty.slave))).toEqual(original);
     };
-    const until = (marker: string) => read_until(pty.master, marker);
+    const until = (marker: string) => readUntil(pty.master, marker);
 
     let proc = new Child([binary], { stdin: pty.slave, stdout: pty.slave, stderr: pty.slave });
     try {
@@ -1276,7 +1276,7 @@ test.concurrent('test_input_terminal_echo', async () => {
       writeMaster(pty.master, 'ab');
       expect(await proc.wait(5)).toBe(0);
       expect(latin1(await until('""\r\n'))).toBe(latin1(expectedBytes('input-terminal-echo_7.stdout')));
-      check_mode_restored();
+      checkModeRestored();
     } finally {
       proc.kill();
     }
@@ -1286,7 +1286,7 @@ test.concurrent('test_input_terminal_echo', async () => {
       expect(latin1(await until('?'))).toBe(latin1(expectedBytes('input-terminal-echo.stdout')));
       proc.terminate();
       await proc.wait(5);
-      check_mode_restored();
+      checkModeRestored();
     } finally {
       proc.kill();
     }

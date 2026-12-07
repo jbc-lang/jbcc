@@ -1,18 +1,18 @@
 // A port of tests/test_c_batch.py: several units' C in one cc run
-// (tools/c_batch.ts, check_corpus --c-batch).
+// (tools/cBatch.ts, check_corpus --c-batch).
 //
-// The C is a latin-1 Buffer here, as tools/c_batch.ts reads it.
+// The C is a latin-1 Buffer here, as tools/cBatch.ts reads it.
 import { expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import * as c_batch from '../tools/c_batch.ts';
+import * as cBatch from '../tools/c_batch.ts';
 import { ROOT, runOrThrow, run, temporaryDirectory } from './support.ts';
 
 const b = (text: string): Buffer => Buffer.from(text, 'latin1');
 
 const HEADER = b('typedef struct { int value; } variable;\nint hook(const char *name);\n');
-const HEADER_NAMES = c_batch.identifiers(HEADER);
+const HEADER_NAMES = cBatch.identifiers(HEADER);
 const UNIT = `void routine_61_arity_1(variable *arg0);
 int hook(const char *name)
 {
@@ -39,19 +39,19 @@ void routine_62(variable *arg0)
 
 /** cc's exit status for the units joined after the header. */
 async function cc(...units: string[]): Promise<number> {
-  const names = units.map((unit) => c_batch.declared(b(unit), HEADER_NAMES));
+  const names = units.map((unit) => cBatch.declared(b(unit), HEADER_NAMES));
   expect(names.every((n) => n)).toBe(true);
   const result = await run(
     ['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-pedantic', '-fsyntax-only', '-x', 'c', '-'],
     {
-      input: Buffer.concat([HEADER, c_batch.join(units.map((unit, i) => [b(unit), names[i]!] as const))]),
+      input: Buffer.concat([HEADER, cBatch.join(units.map((unit, i) => [b(unit), names[i]!] as const))]),
     },
   );
   return result.status;
 }
 
 test.concurrent('test_declared_finds_a_units_names_and_macros', () => {
-  expect(c_batch.declared(b(UNIT), HEADER_NAMES)).toEqual([
+  expect(cBatch.declared(b(UNIT), HEADER_NAMES)).toEqual([
     ['routine_61_arity_1', 'hook', 'frame_0', 'body_0', 'routine_62'],
     ['hook'],
     ['EMPTY_1'],
@@ -73,7 +73,7 @@ for (const unit of [
   'void f(void)\n{\n',
 ]) {
   test.concurrent(`test_declared_leaves_a_unit_it_cannot_read_alone[${unit}]`, () => {
-    expect(c_batch.declared(b(unit), HEADER_NAMES)).toBeNull();
+    expect(cBatch.declared(b(unit), HEADER_NAMES)).toBeNull();
   });
 }
 

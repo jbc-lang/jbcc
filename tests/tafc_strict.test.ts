@@ -31,7 +31,7 @@ const ACCEPTS = sources('accepts');
 
 // The sources are compiled alone, as jcompile -c compiles them: a lone
 // subroutine, or a program whose CALL has no routine to link.
-function compile_alone(source: string, options: { tafcStrict?: boolean } = {}) {
+function compileAlone(source: string, options: { tafcStrict?: boolean } = {}) {
   return compileUnit(source, [path.dirname(source)], 0, {
     separateExternalArities: true,
     deferUnassignedReads: true,
@@ -41,10 +41,10 @@ function compile_alone(source: string, options: { tafcStrict?: boolean } = {}) {
 
 for (const source of REJECTS) {
   test(`test_tafc_strict_rejects[${path.basename(source, '.b')}]`, () => {
-    compile_alone(source);
+    compileAlone(source);
     let error: unknown;
     try {
-      compile_alone(source, { tafcStrict: true });
+      compileAlone(source, { tafcStrict: true });
     } catch (caught) {
       error = caught;
     }
@@ -58,8 +58,8 @@ for (const source of REJECTS) {
 
 for (const source of ACCEPTS) {
   test(`test_tafc_strict_accepts[${path.basename(source, '.b')}]`, () => {
-    compile_alone(source);
-    compile_alone(source, { tafcStrict: true });
+    compileAlone(source);
+    compileAlone(source, { tafcStrict: true });
   });
 }
 

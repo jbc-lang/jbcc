@@ -43,7 +43,7 @@ test.concurrent('test_no_builtin_includes_reports_the_missing_header', async () 
 
 /** Translate a copy of source as the browser build does, with no include
  * files at all; returns the C and what went to stderr. */
-function browser_translate(source: string): { c: string; stderr: string } {
+function browserTranslate(source: string): { c: string; stderr: string } {
   const directory = temporaryDirectory();
   const main = path.join(directory, 'main.b');
   copyFileSync(source, main);
@@ -59,19 +59,19 @@ function browser_translate(source: string): { c: string; stderr: string } {
 }
 
 test('test_browser_translation_uses_the_builtin_jbc_h', () => {
-  const { c, stderr } = browser_translate(SOURCE);
+  const { c, stderr } = browserTranslate(SOURCE);
   expect(!c.includes('JIOCTL') && c.includes('jbc_')).toBe(true);
   expect(stderr).toContain(NOTE);
 });
 
 test('test_browser_translation_lowers_cache_declarations', () => {
-  const { c } = browser_translate(path.join(ROOT, 'tests/snippets/cache.b'));
+  const { c } = browserTranslate(path.join(ROOT, 'tests/snippets/cache.b'));
   expect(c.includes('jbc_cache_put(') && !c.includes('requires the jBASE C runtime')).toBe(true);
 });
 
 // The playground's terminal shows @(col, row) and SYSTEM(2) and (3) give
 // its size; SLEEP, MSLEEP and RQM wait there as natively.
 test('test_browser_translation_takes_the_terminal_statements', () => {
-  const { c } = browser_translate(path.join(ROOT, 'tests/programs/browser-terminal.b'));
+  const { c } = browserTranslate(path.join(ROOT, 'tests/programs/browser-terminal.b'));
   expect(['jbc_cursor(', 'jbc_system(', 'jbc_sleep(', 'jbc_msleep('].every((call) => c.includes(call))).toBe(true);
 });

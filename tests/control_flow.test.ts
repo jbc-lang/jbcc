@@ -78,11 +78,11 @@ test.concurrent('test_matbuild_diagnostics', async () => {
   const build = await jbcc([source, '-o', c.cFile]);
   expect(build.status).not.toBe(0);
   expect(build.stderrText).toContain(expectedText('matbuild-diagnostics.stderr', { source }));
-  for (const [fixture_name, message] of [
+  for (const [fixtureName, message] of [
     ['matbuild_2.b', expectedText('matbuild-diagnostics_3.stderr')],
     ['matbuild_3.b', expectedText('matbuild-diagnostics_4.stderr')],
   ] as const) {
-    source = P('tests/routines/matbuild-diagnostics', fixture_name);
+    source = P('tests/routines/matbuild-diagnostics', fixtureName);
     const result = await c.compileAndRun(source);
     expect(result.status).not.toBe(0);
     expectBytesIn(result.stderr, expectedText('matbuild-diagnostics_5.stderr', { source, message }));
@@ -95,11 +95,11 @@ test.concurrent('test_matparse_diagnostics', async () => {
   const build = await jbcc([source, '-o', c.cFile]);
   expect(build.status).not.toBe(0);
   expect(build.stderrText).toContain(expectedText('matparse-diagnostics.stderr', { source }));
-  for (const [fixture_name, message] of [
+  for (const [fixtureName, message] of [
     ['matparse_1.b', expectedText('matparse-diagnostics_2.stderr')],
     ['matparse_2.b', expectedText('matparse-diagnostics_3.stderr')],
   ] as const) {
-    source = P('tests/routines/matparse-diagnostics', fixture_name);
+    source = P('tests/routines/matparse-diagnostics', fixtureName);
     const result = await c.compileAndRun(source);
     expect(result.status).not.toBe(0);
     expectBytesIn(result.stderr, expectedText('matparse-diagnostics_4.stderr', { source, message }));
@@ -215,24 +215,24 @@ test.concurrent('test_stop_and_abort_from_main', async () => {
   // with status 0; a message it knows prints on stdout and ends with its
   // number less 150, and any other is reported on stderr as not found.
   const c = nativeCompiler();
-  for (const [fixture_name, status, stdout, stderr] of [
+  for (const [fixtureName, status, stdout, stderr] of [
     ['main_1.b', 0, 'before\n', '!!! Error message cannot read file not found !!!\n'],
     ['main_2.b', 0, 'before\n', ''],
     ['main_3.b', 51, 'before\n ** Error [ 201 ] ** \nUnable to open file file\n', ''],
   ] as const) {
-    const source = P('tests/programs/stop-and-abort-from-main', fixture_name);
+    const source = P('tests/programs/stop-and-abort-from-main', fixtureName);
     const result = await c.compileAndRun(source);
     expectRun(result, status, stdout, stderr);
   }
 });
 
-for (const [id, fixture_name, status, stdout, stderr] of [
+for (const [id, fixtureName, status, stdout, stderr] of [
   ['finish-1', 'finish_1.b', 51, ' ** Error [ 201 ] ** \nUnable to open file data\n', ''],
   ['finish-2', 'finish_2.b', 0, '', '!!! Error message missing not found !!!\n'],
 ] as const) {
   test.concurrent(`test_stop_and_abort_from_routine[${id}]`, async () => {
     const main = P('tests/routines/stop-and-abort/main.b');
-    const sub = P('tests/programs/stop-and-abort-from-routine', fixture_name);
+    const sub = P('tests/programs/stop-and-abort-from-routine', fixtureName);
     const result = await nativeCompiler().compileAndRun([main, sub]);
     expectRun(result, status, stdout, stderr);
   });
@@ -261,17 +261,17 @@ test.concurrent('test_mismatched_next_counter', async () => {
   expect(latin1(result.stdout)).toBe(latin1(expectedBytes('mismatched-next-counter.stdout')));
 });
 
-for (const [id, case_number, keyword] of [
+for (const [id, caseNumber, keyword] of [
   ['exit', 1, 'EXIT'],
   ['break', 2, 'BREAK'],
 ] as const) {
   test.concurrent(`test_loop_exit_control_flow_diagnostics[${id}]`, async () => {
     const c = nativeCompiler();
     const binary = path.join(c.directory, 'program');
-    let source = P('tests/programs/loop-exit-control-flow-diagnostics', `exit_${case_number}.b`);
+    let source = P('tests/programs/loop-exit-control-flow-diagnostics', `exit_${caseNumber}.b`);
     const result = await c.compileAndRun(source);
     expectUnassignedWarning(result, expectedText('loop-exit-control-flow-diagnostics.stderr', { source }));
-    source = P('tests/programs/loop-exit-control-flow-diagnostics', `exit-variant-2_${case_number}.b`);
+    source = P('tests/programs/loop-exit-control-flow-diagnostics', `exit-variant-2_${caseNumber}.b`);
     const build = await jbcc(['--exe', source, '-o', binary]);
     expect(build.status, build.stderrText).toBe(0);
     expect(build.stderrText).toContain(
@@ -372,13 +372,13 @@ test.concurrent('test_increment_and_decrement_expression_values', async () => {
 
 test.concurrent('test_increment_and_decrement_diagnostics', async () => {
   const c = nativeCompiler();
-  for (const [fixture_name, message] of [
+  for (const [fixtureName, message] of [
     ['step_1.b', expectedText('increment-and-decrement-diagnostics.stderr')],
     ['step_2.b', expectedText('increment-and-decrement-diagnostics_2.stderr')],
     ['step_3.b', expectedText('increment-and-decrement-diagnostics_3.stderr')],
     ['step_4.b', expectedText('increment-and-decrement-diagnostics_4.stderr')],
   ] as const) {
-    const source = P('tests/programs/increment-and-decrement-diagnostics', fixture_name);
+    const source = P('tests/programs/increment-and-decrement-diagnostics', fixtureName);
     const result = await jbcc(['--reject-unassigned-reads', source, '-o', c.cFile]);
     expect(result.status).not.toBe(0);
     expect(result.stderrText).toContain(
@@ -402,7 +402,7 @@ test.concurrent('test_spaced_concatenating_assignment_requires_initial_value', a
   );
 });
 
-for (const [id, fixture_name, expected_fixture] of [
+for (const [id, fixtureName, expectedFixture] of [
   ['compound-1', 'compound_1.b', 'compound-assignment-checks-conditionally-assigned-target.stdout'],
   ['compound-2', 'compound_2.b', 'compound-assignment-checks-conditionally-assigned-target_2.stdout'],
   ['compound-3', 'compound_3.b', 'compound-assignment-checks-conditionally-assigned-target_3.stdout'],
@@ -410,8 +410,8 @@ for (const [id, fixture_name, expected_fixture] of [
   test.concurrent(`test_compound_assignment_checks_conditionally_assigned_target[${id}]`, async () => {
     const c = nativeCompiler();
     const binary = path.join(c.directory, 'compound');
-    const expected = expectedBytes(expected_fixture);
-    const source = P('tests/programs/compound-assignment-checks-conditionally-assigned-target', fixture_name);
+    const expected = expectedBytes(expectedFixture);
+    const source = P('tests/programs/compound-assignment-checks-conditionally-assigned-target', fixtureName);
     await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: STRICT_ENV() });
     const hit = await run([binary, 'hit'], { timeout: 5 });
     expectRun(hit, 0, expected, '');
@@ -433,11 +433,11 @@ test.concurrent('test_indexed_jump_selector', async () => {
   // TAFC takes text as 0, out of range, and truncates a fraction
   // (tests/tafc/text-operands.b); ON GOTO out of range goes on at the
   // next statement with no message (tests/tafc/on-goto-range.b).
-  for (const [fixture_name, stderr] of [
+  for (const [fixtureName, stderr] of [
     ['dispatch-variant-2_1.b', ''],
     ['dispatch-variant-2_2.b', ''],
   ] as const) {
-    source = P('tests/programs/indexed-jump-selector', fixture_name);
+    source = P('tests/programs/indexed-jump-selector', fixtureName);
     result = await c.compileAndRun(source);
     expect(result.status).toBe(0);
     expect(result.stderr.includes(Buffer.from(stderr)) && Boolean(stderr || result.stderr.length === 0)).toBe(true);
@@ -610,12 +610,12 @@ test.concurrent('test_common_storage', async () => {
   expectRun(result, 0, 'caller\tmatrix\t0\t0\n', '');
 });
 
-for (const fixture_name of ['conflict_1.b', 'conflict_2.b', 'conflict_3.b', 'conflict_4.b']) {
+for (const fixtureName of ['conflict_1.b', 'conflict_2.b', 'conflict_3.b', 'conflict_4.b']) {
   test.concurrent(
-    `test_conflicting_common_declarations[${fixture_name.replace('_', '-').replace('.b', '')}]`,
+    `test_conflicting_common_declarations[${fixtureName.replace('_', '-').replace('.b', '')}]`,
     async () => {
       const c = nativeCompiler();
-      const source = P('tests/routines/conflicting-common-declarations', fixture_name);
+      const source = P('tests/routines/conflicting-common-declarations', fixtureName);
       const result = await jbcc([source, '-o', c.cFile]);
       expect(result.status).not.toBe(0);
       expect(result.stderrText).toContain(expectedText('conflicting-common-declarations.stderr', { source }));
@@ -639,11 +639,11 @@ test.concurrent('test_repeated_include_reuses_common_matrix_slots', async () => 
   expect(latin1(result.stderr)).toBe('');
 });
 
-for (const fixture_name of ['bad.b', 'bad-variant-2_1.b', 'bad-variant-2_2.b']) {
-  test.concurrent(`test_repeated_common_matrix_keeps_first_dimensions[${fixture_name}]`, async () => {
+for (const fixtureName of ['bad.b', 'bad-variant-2_1.b', 'bad-variant-2_2.b']) {
+  test.concurrent(`test_repeated_common_matrix_keeps_first_dimensions[${fixtureName}]`, async () => {
     // TAFC keeps the dimensions a COMMON matrix was first given
     // (tests/tafc/common-dims.b).
-    const source = P('tests/routines/repeated-common-matrix-keeps-first-dimensions', fixture_name);
+    const source = P('tests/routines/repeated-common-matrix-keeps-first-dimensions', fixtureName);
     const result = await nativeCompiler().compileAndRun(source);
     expectRun(result, 0, '', '');
   });
@@ -666,12 +666,12 @@ test.concurrent('test_dim_rejects_a_common_matrix_rank_change', async () => {
   expect(result.stderrText).toBe(expectedText('dim-rejects-a-common-matrix-rank-change.stderr', { source }));
 });
 
-for (const [id, fixture_name] of [
+for (const [id, fixtureName] of [
   ['subscripts-1', 'subscripts_1.b'],
   ['subscripts-2', 'subscripts_2.b'],
 ] as const) {
   test.concurrent(`test_common_matrix_subscript_mismatches_report_when_reached[${id}]`, async () => {
-    const source = P('tests/routines/common-matrix-subscript-mismatches-report-when-reached', fixture_name);
+    const source = P('tests/routines/common-matrix-subscript-mismatches-report-when-reached', fixtureName);
     const result = await nativeCompiler().compileAndRun(source);
     expect([result.status, latin1(result.stdout)]).toEqual([
       1,
@@ -771,29 +771,29 @@ for (const n of [1, 2, 3]) {
   });
 }
 
-for (const [id, case_number, location_fixture] of [
+for (const [id, caseNumber, locationFixture] of [
   ['n-1.5-dim-a-n', 1, 'local-dimension-errors.stderr'],
   ['n-50000-dim-a-n-n', 2, 'local-dimension-errors_2.stderr'],
   ['n-2-if-0-then-dim-a-n-mat-a-0', 3, 'local-dimension-errors_3.stderr'],
   ['n-2-dim-a-n-n-3-a-n-1', 5, 'local-dimension-errors_5.stderr'],
 ] as const) {
   test.concurrent(`test_local_dimension_errors[${id}]`, async () => {
-    const location = expectedText(location_fixture);
-    const source = P('tests/routines/local-dimension-errors', `bad_${case_number}.b`);
+    const location = expectedText(locationFixture);
+    const source = P('tests/routines/local-dimension-errors', `bad_${caseNumber}.b`);
     const result = await nativeCompiler().compileAndRun(source);
     expect(result.status).not.toBe(0);
     expectBytesIn(result.stderr, source + location);
   });
 }
 
-for (const [id, case_number, location_fixture] of [
+for (const [id, caseNumber, locationFixture] of [
   ['n-1.5-common-a-n', 1, 'runtime-common-dimension-errors.stderr'],
   ['n-50000-common-a-n-n', 2, 'runtime-common-dimension-errors_2.stderr'],
   ['n-2-if-0-then-common-a-n-mat-a-0', 3, 'runtime-common-dimension-errors_3.stderr'],
 ] as const) {
   test.concurrent(`test_runtime_common_dimension_errors[${id}]`, async () => {
-    const location = expectedText(location_fixture);
-    const source = P('tests/routines/runtime-common-dimension-errors', `bad_${case_number}.b`);
+    const location = expectedText(locationFixture);
+    const source = P('tests/routines/runtime-common-dimension-errors', `bad_${caseNumber}.b`);
     const result = await nativeCompiler().compileAndRun(source);
     expect(result.status).not.toBe(0);
     expectBytesIn(result.stderr, source + location);
@@ -895,14 +895,14 @@ test.concurrent('test_scalar_reads_after_for_are_checked_at_runtime', async () =
   }
 });
 
-for (const [id, case_number, branch] of [
+for (const [id, caseNumber, branch] of [
   ['if-i-1-then-value-first-else-value-i', 1, "IF I = 1 THEN Value = 'first' ELSE Value := ':' : I"],
   ['if-i-1-then-value-i-else-value-first', 2, "IF I # 1 THEN Value := ':' : I ELSE Value = 'first'"],
 ] as const) {
   test.concurrent(`test_for_reads_check_values_from_earlier_iterations[${id}]`, async () => {
     const c = nativeCompiler();
     const binary = path.join(c.directory, 'iteration');
-    const source = P('tests/programs/for-reads-check-values-from-earlier-iterations', `iteration_${case_number}.b`);
+    const source = P('tests/programs/for-reads-check-values-from-earlier-iterations', `iteration_${caseNumber}.b`);
     await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: STRICT_ENV() });
     const hit = await run([binary, '1'], { timeout: 5 });
     expectRun(hit, 0, expectedBytes('for-reads-check-values-from-earlier-iterations.stdout'), '');
@@ -917,13 +917,13 @@ for (const [id, case_number, branch] of [
   });
 }
 
-for (const [id, fixture_name, column] of [
+for (const [id, fixtureName, column] of [
   ['iteration-1', 'iteration_1.b', 5],
   ['iteration-2', 'iteration_2.b', 1],
   ['iteration-3', 'iteration_3.b', 9],
 ] as const) {
   test.concurrent(`test_for_reads_without_an_initializer_are_compile_errors[${id}]`, async () => {
-    const source = P('tests/programs/for-reads-without-an-initializer-are-compile-errors', fixture_name);
+    const source = P('tests/programs/for-reads-without-an-initializer-are-compile-errors', fixtureName);
     const result = await jbcc(['--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
     expect(result.status).not.toBe(0);
     expect(result.stderrText).toContain(
@@ -933,13 +933,13 @@ for (const [id, fixture_name, column] of [
   });
 }
 
-for (const [id, fixture_name, location_fixture] of [
+for (const [id, fixtureName, locationFixture] of [
   ['probe-1', 'probe_1.b', 'assignment-probe-does-not-initialize.stderr'],
   ['probe-3', 'probe_3.b', 'assignment-probe-does-not-initialize_3.stderr'],
 ] as const) {
   test.concurrent(`test_assignment_probe_does_not_initialize[${id}]`, async () => {
-    const location = expectedText(location_fixture);
-    const source = P('tests/programs/assignment-probe-does-not-initialize', fixture_name);
+    const location = expectedText(locationFixture);
+    const source = P('tests/programs/assignment-probe-does-not-initialize', fixtureName);
     const result = await jbcc(['--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
     expect(result.status).not.toBe(0);
     expect(result.stderrText).toContain(source + location);
