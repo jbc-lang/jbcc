@@ -11,7 +11,7 @@ import {
   readText,
 } from './core.ts';
 import { PyPath } from './path.ts';
-import { at, index, isdigit, lower, upper } from './py.ts';
+import { at, index, lower, upper } from './py.ts';
 import { trimSpaceStart } from './jbc-text.ts';
 import { EQUATE_OPERATORS } from './tables.ts';
 import {
@@ -336,7 +336,7 @@ export class Preprocessor {
           if (
             expanded.length === 1 &&
             expanded[0]!.kind === 'number' &&
-            isdigit(expanded[0]!.word)
+            /^[0-9]+$/.test(expanded[0]!.word)
           ) {
             // A standalone EQUATE can expand to a bare numeric label.
             expanded[0] = statement[0]!.replace({

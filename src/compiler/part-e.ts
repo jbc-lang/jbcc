@@ -2,7 +2,7 @@
 
 import { Compiler } from './core.ts';
 import { Token, type Expr } from '../core.ts';
-import { isdigit, lower, pyEquals, pyInt, tupleKey } from '../py.ts';
+import { lower, pyEquals, tupleKey } from '../py.ts';
 import { C_FUNCTION_TYPES, RUNTIME_C_FUNCTIONS, SYSTEM_CONSTANTS } from '../tables.ts';
 import { cString } from '../text.ts';
 import { CommonBlock, Matrix, isCommonBlockName } from '../matrix.ts';
@@ -386,13 +386,13 @@ Compiler.prototype.dimensionBounds = function (this: Compiler) {
     token = this.current;
     if (
       token.kind === 'number' &&
-      isdigit(token.word) &&
+      /^[0-9]+$/.test(token.word) &&
       (this.following!.word === ',' || this.following!.word === ')')
     ) {
-      if ([...token.word].length > 9 || pyInt(token.word) === 0) {
+      if (token.word.length > 9 || Number(token.word) === 0) {
         this.error('expected a positive constant dimension');
       }
-      bounds.push(pyInt(token.word));
+      bounds.push(Number(token.word));
       this.advance();
     } else {
       const value = this.expression();

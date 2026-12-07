@@ -2,7 +2,7 @@
 
 import { Compiler } from './core.ts';
 import { Token, printStderr } from '../core.ts';
-import { at, isdigit, pyEquals, pyInt, sorted } from '../py.ts';
+import { at, pyEquals, sorted } from '../py.ts';
 import {
   ASSIGNMENTS,
   ASSIGNMENT_PREFIXES,
@@ -85,11 +85,14 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     if (
       this.defaultPrecision == null &&
       this.current.kind === 'number' &&
-      isdigit(this.word) &&
+      /^[0-9]+$/.test(this.word) &&
       this.following != null &&
       ['\n', ';', ''].includes(this.following.word)
     ) {
-      this.defaultPrecision = pyInt(this.word);
+      this.defaultPrecision = Number(this.word);
+      if (!Number.isSafeInteger(this.defaultPrecision)) {
+        throw new RangeError(`PRECISION ${this.word} is too large`);
+      }
       this.advance();
     } else {
       this.emit(`jbc_set_precision(${this.expression()}, ${this.location(token)});`);

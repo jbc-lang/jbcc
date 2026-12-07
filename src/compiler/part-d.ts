@@ -3,7 +3,7 @@
 
 import { Compiler, isStop } from './core.ts';
 import { type Expr, type Token, printStderr } from '../core.ts';
-import { PyError, at, casefold, count, isascii, isdigit, pyEquals, pyInt, repr, tupleKey, upper } from '../py.ts';
+import { PyError, at, casefold, count, pyEquals, repr, tupleKey, upper } from '../py.ts';
 import {
   CONCATENATION,
   OUTPUT_END,
@@ -363,17 +363,17 @@ Compiler.prototype.listOperand = function (
     const text = quoted ? this.word.slice(1, -1) : this.word;
     const stripped = text.replace(/^0+/, '');
     const number = stripped ? stripped : '0';
-    if (!text || !isascii(number) || !isdigit(number)) {
+    if (!text || !/^[0-9]+$/.test(number)) {
       this.error(`select list number must be between 0 and ${maximum}`);
     }
-    if (assigning && (number.length > 2 || pyInt(number) > maximum)) {
+    if (assigning && (number.length > 2 || Number(number) > maximum)) {
       // TAFC PB201214 compiles a list number past 10 and, at
       // runtime, warns that it cannot change a constant and goes
       // on (AMEND_CONSTANT): the list goes nowhere.
       this.advance();
       return '&jbc_constant_list';
     }
-    if (number.length > 2 || pyInt(number) > maximum) {
+    if (number.length > 2 || Number(number) > maximum) {
       this.error(`select list number must be between 0 and ${maximum}`);
     }
     this.advance();

@@ -2,7 +2,7 @@
 // declarations.
 
 import { Token } from './core.ts';
-import { isdigit, pyEquals, pyInt, tupleKey } from './py.ts';
+import { pyEquals, tupleKey } from './py.ts';
 import { isLabel } from './lexer.ts';
 
 /** A matrix shape: a bound per dimension, null where it is not a literal. */
@@ -115,11 +115,10 @@ export function constantDimension(tokens: readonly Token[], start: number, end: 
   if (
     end === start + 1 &&
     token.kind === 'number' &&
-    isdigit(token.word) &&
-    0 < [...token.word].length &&
-    [...token.word].length <= 9
+    /^[0-9]+$/.test(token.word) &&
+    token.word.length <= 9
   ) {
-    return pyInt(token.word);
+    return Number(token.word);
   }
   return null;
 }
@@ -153,7 +152,7 @@ export function dimensionShape(tokens: readonly Token[], opening: number): [Shap
 }
 
 export function isCommonBlockName(token: Token): boolean {
-  return token.kind === 'name' || (token.kind === 'number' && isdigit(token.word));
+  return token.kind === 'name' || (token.kind === 'number' && /^[0-9]+$/.test(token.word));
 }
 
 /** Index the dimensions of each member before generating code. */

@@ -4,7 +4,6 @@
 
 import { Diagnostic, Token } from './core.ts';
 import { PyPath } from './path.ts';
-import { isdigit } from './py.ts';
 import { trimSpace } from './jbc-text.ts';
 import {
   ASSIGNMENT_PREFIXES,
@@ -253,7 +252,7 @@ export function lexLine(
       (word === '.' ||
         (sourceLine &&
           kind === 'number' &&
-          isdigit(word) &&
+          /^[0-9]+$/.test(word) &&
           ['', ' ', '\t', ':', ';', '*', '!'].includes(line.slice(offset, offset + 1))))
     ) {
       kind = 'line_label';
