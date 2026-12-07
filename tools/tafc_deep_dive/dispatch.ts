@@ -16,7 +16,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { split, strip } from '../../src/py.ts';
+import { split, strip } from '../py_compat.ts';
 import { ArgumentParser, INT, PATH, run_main } from '../tafc_crosscheck/argparse.ts';
 import { splitlines } from '../tafc_crosscheck/crosscheck.ts';
 import { pyIntBase } from './pyint.ts';

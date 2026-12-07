@@ -55,7 +55,7 @@ import { Database } from 'bun:sqlite';
 
 import { Diagnostic, NumericConstant, Token, setHost, host, type Host } from '../src/core.ts';
 import { PyPath } from '../src/path.ts';
-import { Rational, casefold, repr, rsplit, sorted, sliceList, strip, upper } from '../src/py.ts';
+import { Rational, casefold, repr, rsplit, sorted, sliceList, strip, upper } from './py_compat.ts';
 import { Compiler } from '../src/compiler/index.ts';
 import { compileUnit, linkParts, unitDeclarations, SEPARATE_HOOKS, type LinkedParts } from '../src/linker.ts';
 import { compatibleCallKinds } from '../src/render.ts';

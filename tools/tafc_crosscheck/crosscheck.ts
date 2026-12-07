@@ -40,7 +40,7 @@ import { Diagnostic, SourceEncodingError, PyUnicodeDecodeError, setHost } from '
 import { compileUnit } from '../../src/linker.ts';
 import { nodeHost } from '../../src/node-host.ts';
 import { PyPath } from '../../src/path.ts';
-import { PyOSError, rstrip, split, strip } from '../../src/py.ts';
+import { PyOSError, rstrip, split, strip } from '../py_compat.ts';
 import { ArgumentParser, INT, PATH, run_main, sys_exit } from './argparse.ts';
 
 export const ROOT = new PyPath(realpathSync(nodePath.resolve(import.meta.dir, '../..')));

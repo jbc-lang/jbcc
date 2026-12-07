@@ -42,7 +42,7 @@ import {
   type CompileUnitOptions,
   type MemoryLock,
 } from '../../src/linker.ts';
-import { PyOSError } from '../../src/py.ts';
+import { PyOSError } from '../py_compat.ts';
 import { PyPath } from '../../src/path.ts';
 import {
   renderEmptyArguments,

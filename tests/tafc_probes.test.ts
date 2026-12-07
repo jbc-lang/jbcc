@@ -12,7 +12,7 @@ import path from 'node:path';
 
 import * as crosscheck from '../tools/tafc_crosscheck/crosscheck.ts';
 import { PyPath } from '../src/path.ts';
-import { split } from '../src/py.ts';
+import { split } from '../tools/py_compat.ts';
 import { CLI, ROOT, check, compiler, run } from './support.ts';
 
 function sorted_glob(directory: string, suffix: string): string[] {

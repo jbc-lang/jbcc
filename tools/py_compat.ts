@@ -1,7 +1,6 @@
-// Python semantics the port relies on, one helper per behaviour that a
-// plain JavaScript translation would get wrong. TS-REWRITE.md lists them;
-// PORTING.md says when to use each. Every helper matches CPython 3 exactly
-// for the inputs jbcc gives it, and tests/port/py.test.ts checks them.
+// Python semantics the tools still use: str methods, slicing, int(),
+// repr(), sorted() and equality as CPython has them. The compiler (src/)
+// no longer uses them; tests/port/py.test.ts checks them against Python.
 
 import {
   CASEFOLD,
@@ -13,7 +12,7 @@ import {
   LOWER,
   UPPER,
 } from './unicode-data.ts';
-import { Rational } from './rational.ts';
+import { Rational } from '../src/rational.ts';
 
 export { Rational };
 
@@ -31,7 +30,7 @@ export class PyError extends Error {
   }
 }
 
-export { OSError as PyOSError } from './errors.ts';
+export { OSError as PyOSError } from '../src/errors.ts';
 
 // ------------------------------------------------------------ truthiness
 
@@ -562,4 +561,4 @@ export function dedent(text: string): string {
 }
 
 /** shlex.split, shlex.quote and shlex.join. */
-export { splitShellWords as shlexSplit, quoteShellWord as shlexQuote, joinShellWords as shlexJoin } from './shell.ts';
+export { splitShellWords as shlexSplit, quoteShellWord as shlexQuote, joinShellWords as shlexJoin } from '../src/shell.ts';

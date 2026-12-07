@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import cases from './py-cases.json';
-import * as py from '../../src/py.ts';
+import * as py from '../../tools/py_compat.ts';
 
 const call = (name: string, args: any[]): unknown => { // any: JSON cases
   switch (name) {

@@ -29,7 +29,7 @@
  * the patterns use ASCII classes, as bytes patterns do.
  */
 
-import { PyError } from '../src/py.ts';
+import { PyError } from './py_compat.ts';
 import { bytesRstrip, bytesStrip } from './corpus_py.ts';
 
 // PREFIX = b"jbccu%d_"

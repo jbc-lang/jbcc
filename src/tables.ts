@@ -12,7 +12,7 @@ import { Rational } from './rational.ts';
 
 // ------------------------------------------------- Python re, as needed
 
-// Not in py.ts: a small rendering of re.Pattern.match/fullmatch and the
+// A small rendering of re.Pattern.match/fullmatch and the
 // match object, so that the callers read like the Python. Indices are
 // UTF-16 units, as everywhere in the port (PORTING.md, "Strings").
 

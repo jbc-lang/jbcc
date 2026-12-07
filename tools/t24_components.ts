@@ -12,7 +12,7 @@ import { Database } from 'bun:sqlite';
 import { host, setHost } from '../src/core.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { PyPath } from '../src/path.ts';
-import { casefold, lstrip, pyEquals, pyInt, rsplit, strip } from '../src/py.ts';
+import { casefold, lstrip, pyEquals, pyInt, rsplit, strip } from './py_compat.ts';
 import { BOL, Counter, EOL, NS, Re, S, W, readTextSurrogateescape } from './corpus_py.ts';
 
 setHost(nodeHost);

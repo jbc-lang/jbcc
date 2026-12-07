@@ -1,5 +1,5 @@
 // Python semantics the ported corpus tools (check_corpus.ts,
-// t24_components.ts, api_coverage.ts, c_batch.ts) share and src/py.ts does
+// t24_components.ts, api_coverage.ts, c_batch.ts) share and tools/py_compat.ts does
 // not carry: re's finditer/findall/sub/search on translated patterns,
 // json.dumps with indent and ensure_ascii, str.splitlines, bytes.strip,
 // the surrogateescape UTF-8 decoder, Counter and textwrap.fill for the

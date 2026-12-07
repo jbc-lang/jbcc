@@ -26,7 +26,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-import { partition, reprString, sliceList, strip, upper } from '../../src/py.ts';
+import { partition, reprString, sliceList, strip, upper } from '../py_compat.ts';
 import { ArgumentParser, INT, run_main } from './argparse.ts';
 import * as crosscheck from './crosscheck.ts';
 import { Random } from './pyrandom.ts';

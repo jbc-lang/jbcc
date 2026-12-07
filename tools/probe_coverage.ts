@@ -27,7 +27,7 @@ import path from 'node:path';
 import { setHost } from '../src/core.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { PyPath } from '../src/path.ts';
-import { sliceList } from '../src/py.ts';
+import { sliceList } from './py_compat.ts';
 import { TAFC_OBSERVED } from '../tests/tafc_observed.ts';
 import * as count_usage from './count_usage.ts';
 

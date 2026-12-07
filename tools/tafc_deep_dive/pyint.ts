@@ -4,7 +4,7 @@
 // zeros in a decimal. Throws "ValueError: invalid literal for int() with
 // base N: 'TEXT'" otherwise. The values here fit in a double.
 
-import { strip } from '../../src/py.ts';
+import { strip } from '../py_compat.ts';
 
 export class PyValueError extends Error {
   constructor(message: string) {

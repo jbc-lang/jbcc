@@ -1,9 +1,9 @@
-"""Write src/unicode-data.ts: the Python str predicates and case mappings
+"""Write tools/unicode-data.ts: the Python str predicates and case mappings
 the compiler uses, as code point ranges and exception maps, from this
-Python's unicodedata, so the TypeScript helpers in src/py.ts give exactly
+Python's unicodedata, so the TypeScript helpers in tools/py_compat.ts give exactly
 Python's answers.
 
-    python3 tools/port/gen/unicode_tables.py > src/unicode-data.ts
+    python3 tools/port/gen/unicode_tables.py > tools/unicode-data.ts
 """
 
 import json

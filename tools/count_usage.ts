@@ -27,7 +27,7 @@ import { setHost, type Token } from '../src/core.ts';
 import { lexLine } from '../src/lexer.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { PyPath } from '../src/path.ts';
-import { isdigit, strip, upper } from '../src/py.ts';
+import { isdigit, strip, upper } from './py_compat.ts';
 
 export const ROOT = path.resolve(import.meta.dir, '..');
 

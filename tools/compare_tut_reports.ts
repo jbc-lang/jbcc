@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { sorted } from '../src/py.ts';
+import { sorted } from './py_compat.ts';
 
 const PROG = path.basename(import.meta.path);
 const USAGE = `usage: ${PROG} [-h] baseline new\n`;

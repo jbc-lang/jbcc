@@ -16,7 +16,7 @@ import { ForAssignments } from '../matrix.ts';
 import { type CallKinds, compatibleCallKinds, directArguments } from '../render.ts';
 import { cString } from '../text.ts';
 
-// Local set helpers (Python set operations); py.ts has none.
+// Local set helpers.
 
 /** a &= b, a.intersection_update(b): in place, as the Python mutates the
  * same set object that other lists may hold. */

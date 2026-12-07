@@ -12,7 +12,7 @@ import { decodeUtf8, host, PyUnicodeDecodeError, readText, setHost, type Token }
 import { ArgumentParser, CliExit } from '../src/cli.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { PyPath } from '../src/path.ts';
-import { at, isdigit, PyOSError, pyInt, sorted, split, strip } from '../src/py.ts';
+import { at, isdigit, PyOSError, pyInt, sorted, split, strip } from './py_compat.ts';
 import { fill, Re, splitlines } from './corpus_py.ts';
 
 setHost(nodeHost);

@@ -1,5 +1,5 @@
 """Write tests/port/py-cases.json: inputs and Python's answers for the
-helpers in src/py.ts (tests/port/py.test.ts checks them)."""
+helpers in tools/py_compat.ts (tests/port/py.test.ts checks them)."""
 
 import json
 import shlex

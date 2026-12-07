@@ -20,7 +20,7 @@ import {
   TOKEN,
 } from './tables.ts';
 
-// Not in py.ts: Python's len(s) and a string index as Python counts it, in
+// Python's len(s) and a string index as Python counts it, in
 // code points. Columns are code point positions in the Python; the lexer
 // indexes the line by UTF-16 unit and converts where a column is made.
 

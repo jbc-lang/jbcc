@@ -47,7 +47,7 @@ import { directiveError } from '../src/lexer.ts';
 import { compileProgram, compileUnit, readRuntime, runtimeFeatures } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { PyPath } from '../src/path.ts';
-import { casefold, PyError, PyOSError, pyEquals, rsplit, sorted } from '../src/py.ts';
+import { casefold, PyError, PyOSError, pyEquals, rsplit, sorted } from './py_compat.ts';
 import {
   compatibleCallKinds,
   renderEmptyArguments,
