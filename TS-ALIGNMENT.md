@@ -261,16 +261,73 @@ checks below, and each step ends with the full replay.
   `lexer.ts` keep their per-definition `compiler.py:NN` notes for
   comparison with the frozen reference.
 
-### Step 6: the tools and the CLI
+### Step 6: the tools and the CLI (done)
 
-- One CLI parser: `util.parseArgs` from `node:util`, or a small shared
-  module on top of it. The four argparse copies go.
-- Reports use `JSON.stringify`; `corpus_py.ts` goes. Counter becomes a
-  `Map` and a sort; `textwrap` a short function, if still needed.
-- Tool tests that check help or messages are updated to the new text.
-- Worker memory: the tools may run under Node where that holds much less
-  memory than Bun (see the setup measurements in the phase 5 notes); decide
-  here, with a measured run of `run_tuts` under both.
+- One parser: `src/command-line.ts`, on top of `util.parseArgs`. It
+  adds what parseArgs lacks: the help text (options under headings,
+  descriptions wrapped below each option, an epilog), values from a
+  fixed list, integer and number values, `--memory-lock FILE KEY` (an
+  option with two values) and counted positional arguments. `--help`
+  prints the help and exits 0; a usage error prints the message, the
+  usage line and "Run 'NAME --help' for the options." and exits 2. jbcc
+  (`src/cli.ts`), `check_corpus`, `api_coverage`, `run_tuts`,
+  `compare_tut_reports`, `count_usage`, `probe_coverage`, the TAFC
+  crosscheck, fuzz and files tools and the deep-dive tools use it; the
+  argparse copies in `src/cli.ts`, `run_tuts.ts`, `count_usage.ts` and
+  `tafc_crosscheck/argparse.ts` are gone. Like `cli.ts` and
+  `node-host.ts`, it is for the command-line programs only; the
+  compiler modules still import nothing from `node:`.
+- Every option keeps its name and meaning. The help and the messages
+  are new text, and abbreviated long options (`--tafj` for
+  `--tafj-syntax`, as argparse allowed) are no longer accepted; the
+  recorded replay jobs use none. `tafc_files --chunks` below 1 is now a
+  usage error instead of a division by zero, and a negative `--range`
+  value is written `--range=-1 3000`.
+- `tools/py_compat.ts`, `tools/py_path.ts`, `tools/corpus_py.ts`,
+  `tools/unicode-data.ts`, `tafc_crosscheck/pyrandom.ts` and
+  `tafc_deep_dive/pyint.ts` are gone, with their generators
+  (`tools/port/gen/`) and `tests/port/py.test.ts`. The tools use native
+  regular expressions (`BOL`/`EOL` lookarounds for Python's `re.M`
+  anchors, the `d` flag for group offsets), `JSON.stringify`, a `Map`
+  and a sort for `Counter`, `compareCodePoints` where Python sorted
+  strings, `joinPath`/`parentPath` (`src/paths.ts`) and `node:path` for
+  paths, and `wrapText` (`src/command-line.ts`) for `textwrap`. The
+  fuzzer's random numbers still come from MT19937, now
+  `tafc_crosscheck/mersenne-twister.ts`, so a seed gives the same
+  programs as before; BLAKE2b stays in `run_tuts` (the unit indexes it
+  makes are in the C).
+- Names: the snake_case names declared in `tools/` are camelCase,
+  renamed by a codemod on the TypeScript language service with a list
+  of properties to keep. Properties that are JSON keys keep their
+  names: the reports' keys (`api_coverage`'s `guide_call`,
+  `jbcc_support`, … and the crosscheck report's `compile_status`,
+  `tafc_log`, …) and the replay store's recorded keys. No `any` is left
+  in `tools/` except the replay's recorded JSON (`type Json`).
+- Reports: the JSON keys and their content are unchanged. The layout is
+  `JSON.stringify`'s (indent 2 for `check_corpus`, 1 for `run_tuts` and
+  the TAFC reports): non-ASCII characters are written as they are, not
+  escaped, and a number such as 10.0 is written 10. The fuzz report
+  quotes its examples as JSON instead of Python's repr.
+- A fix on the way: `run_tuts`' unit cache stored the worker's
+  `nextWarning` callback ("unit state holds a function") since step 1
+  renamed the fields it left out; it no longer does.
+- Parity, on hpz, old code against new, compared by content (JSON
+  equal, stderr equal as sorted lines, markdown and text byte for
+  byte): `check_corpus` on R19's ST components (with `--c-batch 32`,
+  and `ST/ST_Channels` with `-j 1`), on all of R13 with
+  `--api-catalogue` and on R13 with `--tafc-strict`; `api_coverage` of
+  the R13 report; `run_tuts --limit 200` without the unit cache and
+  with it (filled, then read); `compare_tut_reports`; the crosscheck's
+  `recorded`, `probe` and `compile` modes; `fuzz` (two seeds, and the
+  generated programs for three seeds); `tafc_files`; `count_usage` and
+  `probe_coverage` on R13; the deep-dive tools. Exit statuses are
+  unchanged; only the help and usage texts differ.
+- Left open: `t24_components` decodes the `.component` files with
+  `TextDecoder` (an invalid byte becomes U+FFFD) where Python used
+  surrogateescape; R19's files are valid UTF-8, so the parity runs do
+  not show a difference. `pyFormat` and `pyText` in `tests/support.ts`
+  wait for step 7. The worker-memory question (Node against Bun) is
+  not decided here.
 
 ### Step 7: tests
 
@@ -301,7 +358,8 @@ differ (16 tests in the R19 TUT run).
 ## Done when
 
 - `tools/py_compat.ts`, `tools/py_path.ts`, `tools/corpus_py.ts` and the argparse copies
-  are gone, and no name starts with `Py` or `py`.
+  are gone (step 6), and no name starts with `Py` or `py` (step 7 for
+  `tests/support.ts`).
 - No snake_case function or method names, and no `any` outside
   deliberate JSON boundaries.
 - The compiler is split by concern, not by `compiler.py` line ranges.
