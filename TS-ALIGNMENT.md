@@ -29,11 +29,11 @@ module. Nothing has to match Python any more.
 | `src/py.ts` | 758 lines, imported by 29 files | Python's `str` methods, slicing, `int()`, `repr`, `sorted`, equality and truthiness rebuilt |
 | `src/path.ts` | `PyPath`, 314 uses | pathlib's `PurePosixPath` |
 | Naming | 297 snake_case functions to 130 camelCase | Python names kept as they were |
-| `src/compiler/` | `core.ts`, `part-c.ts` … `part-f.ts` | One `Compiler` class split by `compiler.py` line ranges, methods attached from several files |
+| `src/compiler/` | `core.ts`, `part-c.ts` … `part-f.ts` | One `Compiler` class split by `compiler.py` line ranges, methods attached from several files (step 5: modules by concern) |
 | Regex | `PyPattern`, `PyMatch`; 29 patterns in the tools | Python regex syntax translated at run time |
 | `tools/corpus_py.ts` | shared by the corpus tools | `json.dumps`, `Counter`, `textwrap`, the surrogateescape decoder |
 | CLI parsing | 4 copies (`src/cli.ts`, `run_tuts`, `count_usage`, `tafc_crosscheck/argparse.ts`) | argparse rebuilt |
-| `any` | 30 uses | Python's dynamic types carried over |
+| `any` | 30 uses | Python's dynamic types carried over (step 5: none left in `src/`) |
 
 ## Three kinds of Python behaviour
 
@@ -192,13 +192,74 @@ checks below, and each step ends with the full replay.
   `tools/corpus_py.ts` until step 6; it takes `JBC_SPACE` and `JBC_WORD`
   from `src/jbc-text.ts`.
 
-### Step 5: the compiler's structure
+### Step 5: the compiler's structure (done)
 
-Replace the `part-c` … `part-f` split with modules by concern:
-expressions, statements, I/O, calls and linking, rendering. Where the
-`Compiler` class is too large to read, split out collaborators (symbol
-tables, the emitter) instead of attaching methods across files. Remove the
-remaining `any` and tighten the types.
+- `Compiler` (`src/compiler/compiler.ts`, was `core.ts`) is a plain class
+  again: the unit's state, the token cursor (`word`, `following`,
+  `advance`, `expect`, `identifier`, `statementWord`), diagnostics
+  (`error`, `tafcRejects`, `assignmentError`), output (`emit`,
+  `temporary`, `location`), names (`variable`, `readVariable`) and the
+  API the linker and the tools call (`parse`, `render`, `signature`,
+  `callSymbol`). No module augmentation and no `Compiler.prototype`
+  assignments are left.
+- The constructs are exported functions that take the Compiler as `c`,
+  in modules by concern (`index.ts` lists them):
+  `unit.ts` (the header, the final checks and the unit's C: `parseUnit`,
+  `renderUnit`), `statements.ts` (sequences and the dispatch on a
+  statement's first word), `expressions.ts` (operators, `primary`,
+  `builtinCall`, `systemValue`, postfix selectors, shared argument
+  forms), `assignment.ts` (targets, `++`/`--`, compound operators,
+  `assignmentStatement`, CLEAR), `control-flow.ts` (IF and THEN/ELSE
+  arms, CASE, LOOP, FOR, jumps and labels, STOP), `calls.ts` (CALL,
+  DEFFUN, component and UTF calls, DEFC), `matrices.ts` (DIM, COMMON,
+  MAT), `dynamic-arrays.ts` (INS, DEL, REMOVE, FIND, LOCATE, CHANGE),
+  `files.ts` (OPEN, READ, WRITE, DELETE, locks, transactions, sequential
+  files, tapes), `select-lists.ts`, `io.ts` (PRINT, PRINTER, HEADING,
+  EXECUTE, GET(ARG.)), `sets.ts` (the set operations the assignment
+  facts use, once instead of two copies) and `features.ts`.
+- Why functions and not more classes: every construct reads and writes
+  the same state (the cursor, the assignment facts, the emitted body),
+  so a class per concern would only hold a back reference to the
+  Compiler. The moves were mechanical: a codemod on the TypeScript
+  compiler API turned each method into a function, `this` into `c`, and
+  every call `x.m(...)` on a Compiler into `m(x, ...)`, so evaluation
+  order and side effects are unchanged.
+- One collaborator extracted: `RuntimeFeatures` (21 `uses*` flags and
+  `terminal`), the parts of the C runtime a unit uses, with
+  `FEATURE_MACROS`, from which `runtimeFeatures` in `linker.ts` writes
+  the program's `#define`s in the same order. Not extracted: the
+  definite-assignment tracking (`assigned`, `maybeAssigned`,
+  `assignmentFacts`, `forAssignments`, `clearAssignments`), the emitter
+  (`body`, `depth`, `temporaries`) and the cursor. Each is read and
+  written across nearly every construct, in orders the C depends on
+  (a body line's index is a GOTO or GOSUB site, a temporary's number is
+  in the C), so a wrapper would add indirection without hiding any
+  state. `tools/run_tuts.ts` registers `RuntimeFeatures` in its unit
+  cache's classes.
+- Two inline arms became functions: the assignment statement (88 lines
+  of `statement`) and, in `primary`, the built-in functions (316 lines,
+  `builtinCall`) and the `@` names (129 lines, `systemValue`). `statement`
+  is still one long dispatch (about 660 lines) whose order of tests
+  decides what a word means; splitting it further is a choice for later.
+- `any`: none left in `src/`. The linker's options take the
+  Preprocessor's `SourceFilter` and `IncludeResolver`, the Compiler's
+  `ApiCall` and `ComponentMember`; `Compiler.calls` holds `CallKinds`,
+  `localArrays` its bounds and location. A `ComponentMember`'s third
+  element is a constant's literal or a method's signature, narrowed
+  where it is used.
+- Renames: `pyLen` (lexer) and `cp` (preprocessor) are
+  `characterLength` in `src/jbc-text.ts`, tested in
+  `tests/text.test.ts`; `PyUnicodeDecodeError` is `Utf8DecodeError`
+  (its `name` and message stay Python's, which the tools report);
+  `fsdecode` is `decodeSurrogateEscape`; the unused `str` and `isStr`
+  are gone. The CLI's argparse names wait for step 6.
+  Comments that described the Python (`__init__`, `(compiler.py
+  lines …)` headers of the old parts, snake_case method names, "as in
+  the Python") are gone from the compiler modules. The other modules
+  start with what they hold and end their header with the
+  `compiler.py` line range they still mirror; `tables.ts` and
+  `lexer.ts` keep their per-definition `compiler.py:NN` notes for
+  comparison with the frozen reference.
 
 ### Step 6: the tools and the CLI
 
