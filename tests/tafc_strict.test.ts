@@ -6,7 +6,7 @@
 // (`just tafc-compile`, observed reference runs; UT-TAFC-COMPILE-CHECK.md):
 // TAFC rejects those in rejects/ and takes those in accepts/. jbcc takes
 // them all by default.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
@@ -39,31 +39,35 @@ function compileAlone(source: string, options: { tafcStrict?: boolean } = {}) {
   });
 }
 
-for (const source of REJECTS) {
-  test(`test_tafc_strict_rejects[${path.basename(source, '.b')}]`, () => {
-    compileAlone(source);
-    let error: unknown;
-    try {
+describe('TAFC strict rejects', () => {
+  for (const source of REJECTS) {
+    test(`${path.basename(source, '.b')}`, () => {
+      compileAlone(source);
+      let error: unknown;
+      try {
+        compileAlone(source, { tafcStrict: true });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(Diagnostic);
+      const message = String(error);
+      expect(message.startsWith(`${source}:`), message).toBe(true);
+      expect(message.includes('TAFC rejects '), message).toBe(true);
+      expect(message.endsWith('(--tafc-strict)'), message).toBe(true);
+    });
+  }
+});
+
+describe('TAFC strict accepts', () => {
+  for (const source of ACCEPTS) {
+    test(`${path.basename(source, '.b')}`, () => {
+      compileAlone(source);
       compileAlone(source, { tafcStrict: true });
-    } catch (caught) {
-      error = caught;
-    }
-    expect(error).toBeInstanceOf(Diagnostic);
-    const message = String(error);
-    expect(message.startsWith(`${source}:`), message).toBe(true);
-    expect(message.includes('TAFC rejects '), message).toBe(true);
-    expect(message.endsWith('(--tafc-strict)'), message).toBe(true);
-  });
-}
+    });
+  }
+});
 
-for (const source of ACCEPTS) {
-  test(`test_tafc_strict_accepts[${path.basename(source, '.b')}]`, () => {
-    compileAlone(source);
-    compileAlone(source, { tafcStrict: true });
-  });
-}
-
-test.concurrent('test_tafc_strict_option', async () => {
+test.concurrent('TAFC strict option', async () => {
   const source = path.join(SOURCES, 'rejects/write-else.b');
   const command = [source, '-o', path.join(temporaryDirectory(), 'program.c')];
   expect((await jbcc(command)).status).toBe(0);

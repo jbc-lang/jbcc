@@ -2,7 +2,7 @@
 // (tools/cBatch.ts, check_corpus --c-batch).
 //
 // The C is a latin-1 Buffer here, as tools/cBatch.ts reads it.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -50,7 +50,7 @@ async function cc(...units: string[]): Promise<number> {
   return result.status;
 }
 
-test.concurrent('test_declared_finds_a_units_names_and_macros', () => {
+test.concurrent('declared finds a units names and macros', () => {
   expect(cBatch.declared(b(UNIT), HEADER_NAMES)).toEqual([
     ['routine_61_arity_1', 'hook', 'frame_0', 'body_0', 'routine_62'],
     ['hook'],
@@ -58,26 +58,28 @@ test.concurrent('test_declared_finds_a_units_names_and_macros', () => {
   ]);
 });
 
-for (const unit of [
-  'int main(void)\n{\n    return 0;\n}\n',
-  'enum { ONE };\n',
-  '#include <stdio.h>\n',
-  '#undef EMPTY_1\n',
-  '  int indented;\n',
-  'int one, two;\n',
-  'int one; int two;\n',
-  'void (*callback)(void);\n',
-  '#define hook other\n',
-  'typedef int variable;\n',
-  'void f(void)\n{\nint first_column;\n}\n',
-  'void f(void)\n{\n',
-]) {
-  test.concurrent(`test_declared_leaves_a_unit_it_cannot_read_alone[${unit}]`, () => {
-    expect(cBatch.declared(b(unit), HEADER_NAMES)).toBeNull();
-  });
-}
+describe('declared leaves a unit it cannot read alone', () => {
+  for (const unit of [
+    'int main(void)\n{\n    return 0;\n}\n',
+    'enum { ONE };\n',
+    '#include <stdio.h>\n',
+    '#undef EMPTY_1\n',
+    '  int indented;\n',
+    'int one, two;\n',
+    'int one; int two;\n',
+    'void (*callback)(void);\n',
+    '#define hook other\n',
+    'typedef int variable;\n',
+    'void f(void)\n{\nint first_column;\n}\n',
+    'void f(void)\n{\n',
+  ]) {
+    test.concurrent(JSON.stringify(unit), () => {
+      expect(cBatch.declared(b(unit), HEADER_NAMES)).toBeNull();
+    });
+  }
+});
 
-test.concurrent('test_units_that_declare_one_name_differently_pass_together', async () => {
+test.concurrent('units that declare one name differently pass together', async () => {
   const other = UNIT.replace('routine_61_arity_1(variable *arg0)', 'routine_61_arity_1(int arg0)').replace(
     'routine_61_arity_1(&frame->v0)',
     'routine_61_arity_1(frame->v0.value)',
@@ -86,27 +88,29 @@ test.concurrent('test_units_that_declare_one_name_differently_pass_together', as
   expect(await cc(UNIT, other, UNIT)).toBe(0);
 });
 
-for (const [before, after] of [
-  // What the unit before it declared is not this unit's to use.
-  ['void routine_61_arity_1(variable *arg0);\n', ''],
-  ['struct frame_0 {\n    variable v0;\n};\n', ''],
-  ['#ifdef FEATURE\n    routine_61_arity_1(EMPTY_1);\n#endif\n', '    routine_61_arity_1(EMPTY_1);\n'],
-  // A hook is still checked against the header's declaration.
-  ['int hook(const char *name)', 'char hook(const char *name)'],
-  ['    return 0;\n', '    return 0\n'],
-] as const) {
-  test.concurrent(`test_a_unit_that_fails_alone_fails_its_batch[${before}-${after}]`, async () => {
-    expect(UNIT.split(before).length - 1).toBe(1);
-    let faulty = UNIT.replace(before, after);
-    if (faulty.includes('#define EMPTY_1') && !faulty.includes('#ifdef')) {
-      faulty = faulty.replace('#define EMPTY_1 (&(variable){0})\n', '');
-    }
-    expect(await cc(faulty)).not.toBe(0);
-    expect(await cc(UNIT, faulty, UNIT)).not.toBe(0);
-  });
-}
+describe('a unit that fails alone fails its batch', () => {
+  for (const [before, after] of [
+    // What the unit before it declared is not this unit's to use.
+    ['void routine_61_arity_1(variable *arg0);\n', ''],
+    ['struct frame_0 {\n    variable v0;\n};\n', ''],
+    ['#ifdef FEATURE\n    routine_61_arity_1(EMPTY_1);\n#endif\n', '    routine_61_arity_1(EMPTY_1);\n'],
+    // A hook is still checked against the header's declaration.
+    ['int hook(const char *name)', 'char hook(const char *name)'],
+    ['    return 0;\n', '    return 0\n'],
+  ] as const) {
+    test.concurrent(`${before}-${after}`, async () => {
+      expect(UNIT.split(before).length - 1).toBe(1);
+      let faulty = UNIT.replace(before, after);
+      if (faulty.includes('#define EMPTY_1') && !faulty.includes('#ifdef')) {
+        faulty = faulty.replace('#define EMPTY_1 (&(variable){0})\n', '');
+      }
+      expect(await cc(faulty)).not.toBe(0);
+      expect(await cc(UNIT, faulty, UNIT)).not.toBe(0);
+    });
+  }
+});
 
-test.concurrent('test_corpus_check_in_batches_reports_what_it_reports_unit_by_unit', async () => {
+test.concurrent('corpus check in batches reports what it reports unit by unit', async () => {
   const tmp = temporaryDirectory();
   const sources: Record<string, string> = {
     'CALLS.TWO': 'SUBROUTINE CALLS.TWO(A)\nCALL TARGET(A, 1)\nRETURN\nEND\n',

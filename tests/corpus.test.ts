@@ -2,7 +2,7 @@
 // API coverage (tools/api_coverage.ts), the R19 component readers
 // (tools/t24_components.ts), missing backends, UTF unit tests and the
 // runtime object.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { dlopen } from 'bun:ffi';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -60,7 +60,7 @@ const programs = (...parts: string[]): string => path.join(ROOT, 'tests/programs
 
 // ------------------------------------------------------- missing backends
 
-test.concurrent('test_jbasecoredump_requires_an_application_snapshot_backend', async () => {
+test.concurrent('JBASECOREDUMP requires an application snapshot backend', async () => {
   const c = nativeCompiler();
   let source = programs('jbasecoredump-missing-backend.b');
   const result = await c.compileAndRun(source, { cwd: c.directory });
@@ -82,7 +82,7 @@ test.concurrent('test_jbasecoredump_requires_an_application_snapshot_backend', a
   }
 });
 
-test.concurrent('test_validate_product_license_requires_a_backend_when_reached', async () => {
+test.concurrent('validate product license requires a backend when reached', async () => {
   const c = nativeCompiler();
   const source = programs('validate-product-license-requires-a-backend-when-reached', 'license.b');
   const result = await c.compileAndRun(source);
@@ -94,7 +94,7 @@ test.concurrent('test_validate_product_license_requires_a_backend_when_reached',
   );
 });
 
-test.concurrent('test_itype_requires_backend_only_when_evaluation_is_reached', async () => {
+test.concurrent('itype requires backend only when evaluation is reached', async () => {
   const c = nativeCompiler();
   const source = programs('itype-missing-backend.b');
   const result = await c.compileAndRun(source);
@@ -106,7 +106,7 @@ test.concurrent('test_itype_requires_backend_only_when_evaluation_is_reached', a
   );
 });
 
-test.concurrent('test_dyntoxmlext_requires_a_backend_when_reached', async () => {
+test.concurrent('DYNTOXMLEXT requires a backend when reached', async () => {
   const c = nativeCompiler();
   const source = programs('xml-transforms-require-a-backend-when-reached/xml_7.b');
   const result = await c.compileAndRun(source);
@@ -146,118 +146,128 @@ function xmlLibrariesLoad(): boolean {
 
 const XML_LIBRARIES = xmlLibrariesLoad();
 
-for (const [fixtureName, output, id] of [
-  // XMLTOXML needs a stylesheet, and XMLTODYN an XML declaration
-  // (tests/tafc/xml-transforms.b).
-  ['xml_1.b', '-1', 'xml-1'],
-  ['xml_2.b', '-1', 'xml-2'],
-  ['xml_3.b', 'Invalid XML document', 'xml-3'],
-  ['xml_4.b', '0', 'xml-4'],
-  ['xml_5.b', '0', 'xml-5'],
-  [
-    'xml_6.b',
-    '<?xml version="1.0" encoding ="ASCII"?><array>' +
-      '<data attribute="1" value="1" subvalue="1">a</data>' +
-      '<data attribute="2" value="1" subvalue="1">b</data></array>',
-    'xml-6',
-  ],
-] as const) {
-  // libxml2 and libxslt load when a transform is reached; a skipped one
-  // leaves its status unassigned.
-  test.concurrent.skipIf(!XML_LIBRARIES)(`test_xml_transforms_without_a_stylesheet[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = programs('xml-transforms-require-a-backend-when-reached', fixtureName);
-    const result = await c.compileAndRun(source);
-    expectRun(result, 0, '0\n' + output + '\n', '');
-  });
-}
+describe('XML transforms without a stylesheet', () => {
+  for (const [fixtureName, output, id] of [
+    // XMLTOXML needs a stylesheet, and XMLTODYN an XML declaration
+    // (tests/tafc/xml-transforms.b).
+    ['xml_1.b', '-1', 'xml-1'],
+    ['xml_2.b', '-1', 'xml-2'],
+    ['xml_3.b', 'Invalid XML document', 'xml-3'],
+    ['xml_4.b', '0', 'xml-4'],
+    ['xml_5.b', '0', 'xml-5'],
+    [
+      'xml_6.b',
+      '<?xml version="1.0" encoding ="ASCII"?><array>' +
+        '<data attribute="1" value="1" subvalue="1">a</data>' +
+        '<data attribute="2" value="1" subvalue="1">b</data></array>',
+      'xml-6',
+    ],
+  ] as const) {
+    // libxml2 and libxslt load when a transform is reached; a skipped one
+    // leaves its status unassigned.
+    test.concurrent.skipIf(!XML_LIBRARIES)(id, async () => {
+      const c = nativeCompiler();
+      const source = programs('xml-transforms-require-a-backend-when-reached', fixtureName);
+      const result = await c.compileAndRun(source);
+      expectRun(result, 0, '0\n' + output + '\n', '');
+    });
+  }
+});
 
-for (const name of ['DATELOCALETOGREGORIAN', 'DATEGREGORIANTOLOCALE']) {
-  test.concurrent(`test_calendar_conversions_require_a_backend_when_reached[${name}]`, async () => {
-    const c = nativeCompiler();
-    const source = programs('calendar-conversions-require-a-backend-when-reached', `${name.toLowerCase()}.b`);
-    const result = await c.compileAndRun(source);
-    expectRun(
-      result,
-      1,
-      expectedBytes('calendar-conversions-require-a-backend-when-reached.stdout'),
-      expectedText('calendar-conversions-require-a-backend-when-reached.stderr', { source, value_2: name }),
-    );
-  });
-}
+describe('calendar conversions require a backend when reached', () => {
+  for (const name of ['DATELOCALETOGREGORIAN', 'DATEGREGORIANTOLOCALE']) {
+    test.concurrent(name, async () => {
+      const c = nativeCompiler();
+      const source = programs('calendar-conversions-require-a-backend-when-reached', `${name.toLowerCase()}.b`);
+      const result = await c.compileAndRun(source);
+      expectRun(
+        result,
+        1,
+        expectedBytes('calendar-conversions-require-a-backend-when-reached.stdout'),
+        expectedText('calendar-conversions-require-a-backend-when-reached.stderr', { source, value_2: name }),
+      );
+    });
+  }
+});
 
-for (const [fixtureName, name, id] of [
-  ['readxml.b', 'READXML', 'readxml'],
-  ['readxmlu.b', 'READXMLU', 'readxmlu'],
-] as const) {
-  test.concurrent(`test_readxml_requires_a_backend_when_reached[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = programs('readxml-requires-a-backend-when-reached', fixtureName);
-    const result = await c.compileAndRun(source);
-    expectRun(
-      result,
-      1,
-      expectedBytes('readxml-requires-a-backend-when-reached.stdout'),
-      expectedText('readxml-requires-a-backend-when-reached.stderr', { source, value_2: name }),
-    );
-  });
-}
+describe('READXML requires a backend when reached', () => {
+  for (const [fixtureName, name, id] of [
+    ['readxml.b', 'READXML', 'readxml'],
+    ['readxmlu.b', 'READXMLU', 'readxmlu'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const source = programs('readxml-requires-a-backend-when-reached', fixtureName);
+      const result = await c.compileAndRun(source);
+      expectRun(
+        result,
+        1,
+        expectedBytes('readxml-requires-a-backend-when-reached.stdout'),
+        expectedText('readxml-requires-a-backend-when-reached.stderr', { source, value_2: name }),
+      );
+    });
+  }
+});
 
-for (const [caseNumber, call, marker, messageFixture, id] of [
-  [1, "XMLTODYN('<array/>')", ')', 'xml-transform-argument-diagnostics.stderr', 'xmltodyn-array'],
-  [2, "XMLTOXML('<doc/>', '', 0)", '0', 'xml-transform-argument-diagnostics_2.stderr', 'xmltoxml-doc-0'],
-  [
-    3,
-    "XMLTODYN('<array/>', '', Code<1>)",
-    '<1>',
-    'xml-transform-argument-diagnostics_3.stderr',
-    'xmltodyn-array-code-1',
-  ],
-  [
-    4,
-    "XMLTOXML('<doc/>', '', Code, Extra)",
-    ', Extra',
-    'xml-transform-argument-diagnostics_3.stderr',
-    'xmltoxml-doc-code-extra',
-  ],
-  [5, "DYNTOXML('a', '', 0)", '0', 'xml-transform-argument-diagnostics_2.stderr', 'dyntoxml-a-0'],
-] as const) {
-  test.concurrent(`test_xml_transform_argument_diagnostics[${id}]`, async () => {
-    const c = nativeCompiler();
-    const message = expectedText(messageFixture);
-    const statement = `CRT ${call}`;
-    const source = programs('xml-transform-argument-diagnostics', `xml_${caseNumber}.b`);
-    const result = await jbcc([source, '-o', c.cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(
-      expectedText('xml-transform-argument-diagnostics_4.stderr', {
-        source,
-        value_2: statement.lastIndexOf(marker) + 1,
-        message,
-      }),
-    );
-  });
-}
+describe('XML transform argument diagnostics', () => {
+  for (const [caseNumber, call, marker, messageFixture, id] of [
+    [1, "XMLTODYN('<array/>')", ')', 'xml-transform-argument-diagnostics.stderr', 'xmltodyn-array'],
+    [2, "XMLTOXML('<doc/>', '', 0)", '0', 'xml-transform-argument-diagnostics_2.stderr', 'xmltoxml-doc-0'],
+    [
+      3,
+      "XMLTODYN('<array/>', '', Code<1>)",
+      '<1>',
+      'xml-transform-argument-diagnostics_3.stderr',
+      'xmltodyn-array-code-1',
+    ],
+    [
+      4,
+      "XMLTOXML('<doc/>', '', Code, Extra)",
+      ', Extra',
+      'xml-transform-argument-diagnostics_3.stderr',
+      'xmltoxml-doc-code-extra',
+    ],
+    [5, "DYNTOXML('a', '', 0)", '0', 'xml-transform-argument-diagnostics_2.stderr', 'dyntoxml-a-0'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const message = expectedText(messageFixture);
+      const statement = `CRT ${call}`;
+      const source = programs('xml-transform-argument-diagnostics', `xml_${caseNumber}.b`);
+      const result = await jbcc([source, '-o', c.cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(
+        expectedText('xml-transform-argument-diagnostics_4.stderr', {
+          source,
+          value_2: statement.lastIndexOf(marker) + 1,
+          message,
+        }),
+      );
+    });
+  }
+});
 
-for (const [fixtureName, id] of [
-  ['indices_1.b', 'indices-1'],
-  ['indices_2.b', 'indices-2'],
-] as const) {
-  test.concurrent(`test_indices_requires_backend_only_when_a_query_is_reached[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = programs('indices-requires-backend-only-when-a-query-is-reached', fixtureName);
-    const result = await c.compileAndRun(source, { options: ['--memory-file', 'BOOKS'] });
-    expect(result.status).toBe(1);
-    expect(latin1(result.stdout)).toBe(
-      latin1(expectedBytes('indices-requires-backend-only-when-a-query-is-reached.stdout')),
-    );
-    expect(latin1(result.stderr)).toBe(
-      latin1(Buffer.from(expectedText('indices-requires-backend-only-when-a-query-is-reached.stderr', { source }))),
-    );
-  });
-}
+describe('indices requires backend only when a query is reached', () => {
+  for (const [fixtureName, id] of [
+    ['indices_1.b', 'indices-1'],
+    ['indices_2.b', 'indices-2'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const source = programs('indices-requires-backend-only-when-a-query-is-reached', fixtureName);
+      const result = await c.compileAndRun(source, { options: ['--memory-file', 'BOOKS'] });
+      expect(result.status).toBe(1);
+      expect(latin1(result.stdout)).toBe(
+        latin1(expectedBytes('indices-requires-backend-only-when-a-query-is-reached.stdout')),
+      );
+      expect(latin1(result.stderr)).toBe(
+        latin1(Buffer.from(expectedText('indices-requires-backend-only-when-a-query-is-reached.stderr', { source }))),
+      );
+    });
+  }
+});
 
-test.concurrent('test_indices_requires_a_file_variable', async () => {
+test.concurrent('indices requires a file variable', async () => {
   const c = nativeCompiler();
   const source = programs('indices-requires-variable.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -265,7 +275,7 @@ test.concurrent('test_indices_requires_a_file_variable', async () => {
   expect(result.stderrText).toBe(expectedText('indices-requires-a-file-variable.stderr', { source }));
 });
 
-test.concurrent('test_debug_reports_location_only_when_reached', async () => {
+test.concurrent('debug reports location only when reached', async () => {
   const c = nativeCompiler();
   const source = programs('debug-missing-backend.b');
   const result = await c.compileAndRun(source);
@@ -276,7 +286,7 @@ test.concurrent('test_debug_reports_location_only_when_reached', async () => {
   );
 });
 
-test.concurrent('test_callj_reports_missing_backend_only_when_reached', async () => {
+test.concurrent('CALLJ reports missing backend only when reached', async () => {
   const c = nativeCompiler();
   const source = programs('callj-missing-backend.b');
   const result = await c.compileAndRun(source);
@@ -287,7 +297,7 @@ test.concurrent('test_callj_reports_missing_backend_only_when_reached', async ()
   );
 });
 
-test.concurrent('test_callj_requires_setting', async () => {
+test.concurrent('CALLJ requires setting', async () => {
   const c = nativeCompiler();
   const source = programs('callj-missing-setting.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -295,26 +305,32 @@ test.concurrent('test_callj_requires_setting', async () => {
   expect(result.stderrText).toBe(expectedText('callj-requires-setting.stderr', { source }));
 });
 
-for (const [caseNumber, keyword, id] of [
-  [1, 'TRANSTART', 'transtart-1'],
-  [2, 'TRANSTART', 'transtart-2'],
-  [3, 'TRANSTART', 'transtart-3'],
-  [4, 'TRANSEND', 'transend'],
-  [5, 'TRANSABORT', 'transabort'],
-] as const) {
-  test.concurrent(`test_transactions_report_missing_backend_at_the_call[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = programs('transactions-report-missing-backend-at-the-call', `transactions_${caseNumber}.b`);
-    const result = await c.compileAndRun(source);
-    expect(result.status, result.stderrText).toBe(1);
-    expect(latin1(result.stdout)).toBe(latin1(expectedBytes('transactions-report-missing-backend-at-the-call.stdout')));
-    expect(latin1(result.stderr)).toBe(
-      latin1(Buffer.from(expectedText('transactions-report-missing-backend-at-the-call.stderr', { source, keyword }))),
-    );
-  });
-}
+describe('transactions report missing backend at the call', () => {
+  for (const [caseNumber, keyword, id] of [
+    [1, 'TRANSTART', 'transtart-1'],
+    [2, 'TRANSTART', 'transtart-2'],
+    [3, 'TRANSTART', 'transtart-3'],
+    [4, 'TRANSEND', 'transend'],
+    [5, 'TRANSABORT', 'transabort'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const source = programs('transactions-report-missing-backend-at-the-call', `transactions_${caseNumber}.b`);
+      const result = await c.compileAndRun(source);
+      expect(result.status, result.stderrText).toBe(1);
+      expect(latin1(result.stdout)).toBe(
+        latin1(expectedBytes('transactions-report-missing-backend-at-the-call.stdout')),
+      );
+      expect(latin1(result.stderr)).toBe(
+        latin1(
+          Buffer.from(expectedText('transactions-report-missing-backend-at-the-call.stderr', { source, keyword })),
+        ),
+      );
+    });
+  }
+});
 
-test.concurrent('test_transactions_require_a_conditional_arm', async () => {
+test.concurrent('transactions require a conditional arm', async () => {
   const c = nativeCompiler();
   const source = programs('transtart-missing-arm.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -322,7 +338,7 @@ test.concurrent('test_transactions_require_a_conditional_arm', async () => {
   expect(result.stderrText).toBe(expectedText('transactions-require-a-conditional-arm.stderr', { source }));
 });
 
-test.concurrent('test_transaction_dialect_reports_missing_backend', async () => {
+test.concurrent('transaction dialect reports missing backend', async () => {
   const c = nativeCompiler();
   const source = programs('transaction-dialect.b');
   const binary = path.join(c.directory, 'transactions');
@@ -344,7 +360,7 @@ test.concurrent('test_transaction_dialect_reports_missing_backend', async () => 
   }
 });
 
-test.concurrent('test_transaction_start_requires_a_conditional_arm', async () => {
+test.concurrent('transaction start requires a conditional arm', async () => {
   const c = nativeCompiler();
   const source = programs('transaction-start-missing-arm.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -354,7 +370,7 @@ test.concurrent('test_transaction_start_requires_a_conditional_arm', async () =>
   ]);
 });
 
-test.concurrent('test_defc_declarations_and_runtime_diagnostics', async () => {
+test.concurrent('DEFC declarations and runtime diagnostics', async () => {
   const c = nativeCompiler();
   for (const [fixtureName, diagnostic] of [
     ['foreign_1.b', Buffer.alloc(0)],
@@ -373,24 +389,26 @@ test.concurrent('test_defc_declarations_and_runtime_diagnostics', async () => {
   }
 });
 
-for (const [fixtureName, diagnosticFixture, id] of [
-  ['foreign_1.b', 'defc-rejects-invalid-types-and-argument-counts.stderr', 'foreign-1'],
-  ['foreign_2.b', 'defc-rejects-invalid-types-and-argument-counts_2.stderr', 'foreign-2'],
-  ['foreign_3.b', 'defc-rejects-invalid-types-and-argument-counts_3.stderr', 'foreign-3'],
-] as const) {
-  test.concurrent(`test_defc_rejects_invalid_types_and_argument_counts[${id}]`, async () => {
-    const c = nativeCompiler();
-    const diagnostic = expectedText(diagnosticFixture);
-    const source = programs('defc-rejects-invalid-types-and-argument-counts', fixtureName);
-    const result = await jbcc([source, '-o', c.cFile]);
-    expect(result.status).toBe(1);
-    expect(result.stderrText).toBe(`${source}${diagnostic}\n`);
-  });
-}
+describe('DEFC rejects invalid types and argument counts', () => {
+  for (const [fixtureName, diagnosticFixture, id] of [
+    ['foreign_1.b', 'defc-rejects-invalid-types-and-argument-counts.stderr', 'foreign-1'],
+    ['foreign_2.b', 'defc-rejects-invalid-types-and-argument-counts_2.stderr', 'foreign-2'],
+    ['foreign_3.b', 'defc-rejects-invalid-types-and-argument-counts_3.stderr', 'foreign-3'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const diagnostic = expectedText(diagnosticFixture);
+      const source = programs('defc-rejects-invalid-types-and-argument-counts', fixtureName);
+      const result = await jbcc([source, '-o', c.cFile]);
+      expect(result.status).toBe(1);
+      expect(result.stderrText).toBe(`${source}${diagnostic}\n`);
+    });
+  }
+});
 
 // --------------------------------------------------------- the corpus check
 
-test.concurrent('test_corpus_reports_deferred_reads_in_includes', async () => {
+test.concurrent('corpus reports deferred reads in includes', async () => {
   const corpus = path.join(ROOT, 'tests/corpus/deferred-include-reads');
   const command = [...CHECK_CORPUS, corpus];
   const strict = await reportOf(command);
@@ -406,7 +424,7 @@ test.concurrent('test_corpus_reports_deferred_reads_in_includes', async () => {
   });
 });
 
-test.concurrent('test_corpus_t24_fixes_apply_in_memory_to_known_files', async () => {
+test.concurrent('corpus T24 fixes apply in memory to known files', async () => {
   const c = nativeCompiler();
   const cases: Record<string, [Buffer, [number, number, string, string][]]> = {
     'STEST.AZ.PD.DATES.CHK': [
@@ -447,7 +465,7 @@ function contents(directory: string): Record<string, string> {
   );
 }
 
-test.concurrent('test_r07_corpus_can_apply_source_fixes_and_report_include_stub', async () => {
+test.concurrent('R07 corpus can apply source fixes and report include stub', async () => {
   const fixture = path.join(ROOT, 'tests/corpus/r07');
   const root = path.join(fixture, '200707-R07');
   const bp = path.join(root, 'GLOBUS.BP');
@@ -502,7 +520,7 @@ test.concurrent('test_r07_corpus_can_apply_source_fixes_and_report_include_stub'
   expect(contents(bp)).toEqual(original);
 });
 
-test.concurrent('test_r13_corpus_applies_source_fixes_in_t24_bp', async () => {
+test.concurrent('R13 corpus applies source fixes in T24 BP', async () => {
   // R13 T24.BP/STEST.AZ.PD.DATES.CHK line 63 keeps the leading-dot
   // selector seen in R10 and R07.
   const root = path.join(ROOT, 'tests/corpus/r13/201307-R13');
@@ -520,7 +538,7 @@ test.concurrent('test_r13_corpus_applies_source_fixes_in_t24_bp', async () => {
   expect(readFileSync(path.join(root, dates)).equals(original)).toBe(true);
 });
 
-test.concurrent('test_r19_corpus_applies_source_fixes_by_path', async () => {
+test.concurrent('R19 corpus applies source fixes by path', async () => {
   // R19 AA I_DAS.AA.PRODUCT.LINE ends an EQU with a comma before the next
   // EQU line; the fix names the insert's path from the extract root.
   const root = path.join(ROOT, 'tests/corpus/r19/201809-R19');
@@ -540,7 +558,7 @@ test.concurrent('test_r19_corpus_applies_source_fixes_by_path', async () => {
   expect(readFileSync(path.join(root, insert)).equals(original)).toBe(true);
 });
 
-test.concurrent('test_r19_corpus_can_exclude_the_test_framework', async () => {
+test.concurrent('R19 corpus can exclude the test framework', async () => {
   const root = path.join(ROOT, 'tests/corpus/r19/201809-R19');
   const unit = 'SE/SE_TestRetail/Source/Private/TestRetail.checkBalance.b';
   const production = 'AA/AA_ProductFramework/Source/Private/DAS.AA.PRODUCT.LINE.b';
@@ -553,7 +571,7 @@ test.concurrent('test_r19_corpus_can_exclude_the_test_framework', async () => {
   expect(report[production].status).toBe(baseline[production].status);
 });
 
-test.concurrent('test_r13_corpus_can_exclude_local_routines', async () => {
+test.concurrent('R13 corpus can exclude local routines', async () => {
   const root = path.join(ROOT, 'tests/corpus/r13/201307-R13');
   const local = 'T24.BP/V.PL.B2LIM.NET';
   const command = [...CHECK_CORPUS, root];
@@ -570,7 +588,7 @@ test.concurrent('test_r13_corpus_can_exclude_local_routines', async () => {
   expect('include file' in report.first_blockers).toBe(false);
 });
 
-test.concurrent('test_corpus_report', async () => {
+test.concurrent('corpus report', async () => {
   const c = nativeCompiler();
   writeFileSync(
     path.join(c.directory, 'ok'),
@@ -586,7 +604,7 @@ test.concurrent('test_corpus_report', async () => {
   expect(data.files.bad.diagnostic).toContain('bad:1:5:');
 });
 
-test.concurrent('test_corpus_can_summarize_next_name_mismatch_warnings', async () => {
+test.concurrent('corpus can summarize next name mismatch warnings', async () => {
   const corpus = path.join(ROOT, 'tests/corpus/next-name-warnings');
   const good = path.join(corpus, 'good.b');
   const bad = path.join(corpus, 'bad.b');
@@ -608,7 +626,7 @@ test.concurrent('test_corpus_can_summarize_next_name_mismatch_warnings', async (
   ]);
 });
 
-test.concurrent('test_corpus_api_coverage_counts_parsed_calls_by_form', async () => {
+test.concurrent('corpus API coverage counts parsed calls by form', async () => {
   const c = nativeCompiler();
   const fixture = path.join(ROOT, 'tests/corpus/api-coverage');
   const command = [...CHECK_CORPUS, path.join(fixture, 'corpus'), '--api-catalogue', path.join(fixture, 'spec')];
@@ -650,7 +668,7 @@ test.concurrent('test_corpus_api_coverage_counts_parsed_calls_by_form', async ()
   expect(markdown).toContain(expectedText('corpus-api-coverage-counts-parsed-calls-by-form_2.stdout'));
 });
 
-test.concurrent('test_corpus_uses_t24_catalog_kinds_for_selected_extract', async () => {
+test.concurrent('corpus uses T24 catalog kinds for selected extract', async () => {
   const c = nativeCompiler();
   const fixture = path.join(ROOT, 'tests/corpus/file-catalog');
   const catalog = path.join(c.directory, 'catalog.sqlite');
@@ -665,7 +683,7 @@ test.concurrent('test_corpus_uses_t24_catalog_kinds_for_selected_extract', async
   expect(report.files['GLOBUS.BP/Main.b'].status).toBe('translated');
 });
 
-test.concurrent('test_corpus_index_resolves_and_reports_component_includes', async () => {
+test.concurrent('corpus index resolves and reports component includes', async () => {
   const c = nativeCompiler();
   const fixture = path.join(ROOT, 'tests/corpus/indexed-includes');
   const catalog = path.join(c.directory, 'catalog.sqlite');
@@ -710,7 +728,7 @@ test.concurrent('test_corpus_index_resolves_and_reports_component_includes', asy
   expect(missing.package_directives[0].name).toBe('AA.Account');
 });
 
-test.concurrent('test_corpus_generates_domain_inserts_from_catalogued_classes', async () => {
+test.concurrent('corpus generates domain inserts from catalogued classes', async () => {
   const c = nativeCompiler();
   const fixture = path.join(ROOT, 'tests/corpus/domain-inserts');
   const catalog = path.join(c.directory, 'catalog.sqlite');
@@ -771,7 +789,7 @@ test.concurrent('test_corpus_generates_domain_inserts_from_catalogued_classes', 
   expect(excluded['Shop/Shop_Orders/Source/Private/Ambiguous.b'].status).toBe('rejected');
 });
 
-test.concurrent('test_corpus_checks_qualified_component_signatures', async () => {
+test.concurrent('corpus checks qualified component signatures', async () => {
   const c = nativeCompiler();
   const fixture = path.join(ROOT, 'tests/corpus/component-calls');
   const catalog = path.join(c.directory, 'catalog.sqlite');
@@ -818,7 +836,7 @@ test.concurrent('test_corpus_checks_qualified_component_signatures', async () =>
   }
 });
 
-test.concurrent('test_corpus_can_stub_void_results_for_testing', async () => {
+test.concurrent('corpus can stub void results for testing', async () => {
   const c = nativeCompiler();
   const fixture = path.join(ROOT, 'tests/corpus/component-calls');
   const catalog = path.join(c.directory, 'catalog.sqlite');
@@ -855,7 +873,7 @@ test.concurrent('test_corpus_can_stub_void_results_for_testing', async () => {
   ]);
 });
 
-test.concurrent('test_corpus_report_can_preserve_source_bytes', async () => {
+test.concurrent('corpus report can preserve source bytes', async () => {
   const corpus = path.join(ROOT, 'tests/corpus/legacy-include-bytes');
   const command = [...CHECK_CORPUS, corpus];
   let report = await reportOf(command);
@@ -868,7 +886,7 @@ test.concurrent('test_corpus_report_can_preserve_source_bytes', async () => {
   expect(report.counts).toEqual({ translated: 1, 'include fragment': 1 });
 });
 
-test.concurrent('test_corpus_matrix_signatures', async () => {
+test.concurrent('corpus matrix signatures', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'forward'), 'SUBROUTINE F(MAT A)\nCALL EXT(MAT A)\nIF 0 THEN CALL F(MAT A)\n');
   writeFileSync(path.join(c.directory, 'mixed'), 'DIM A(1)\nCALL EXT(MAT A)\nCALL EXT(A(1))\n');
@@ -878,7 +896,7 @@ test.concurrent('test_corpus_matrix_signatures', async () => {
   expect(files.mixed.diagnostic).toContain('mixed:3:6: external calls disagree on signature');
 });
 
-test.concurrent('test_corpus_checks_external_arities_and_reports_the_linkage_conflict', async () => {
+test.concurrent('corpus checks external arities and reports the linkage conflict', async () => {
   const c = nativeCompiler();
   const source = path.join(c.directory, 'caller');
   writeFileSync(source, "CALL Report('')\nCALL Report\n");
@@ -908,7 +926,7 @@ test.concurrent('test_corpus_checks_external_arities_and_reports_the_linkage_con
 
 // ------------------------------------------------------------ UTF tests
 
-test.concurrent('test_testcase_units_translate', async () => {
+test.concurrent('testcase units translate', async () => {
   // A T24 unit test (*.tut, TUT.md) translates: TESTCASE names the
   // program, UTF calls take scalars by reference, expressions by value and
   // whole matrices. Built alone, the test fails at runTest: its target
@@ -928,7 +946,7 @@ test.concurrent('test_testcase_units_translate', async () => {
 
 const TESTCASES = path.join(ROOT, 'tests/programs/testcase');
 
-test.concurrent('test_utf_runs_a_subroutine_target', async () => {
+test.concurrent('UTF runs a subroutine target', async () => {
   // UTF.runTest calls the target with the parameters by reference; the
   // test asserts on them afterwards. reset clears the parameters, and the
   // first failing check is the verdict (exit status 3).
@@ -942,7 +960,7 @@ test.concurrent('test_utf_runs_a_subroutine_target', async () => {
   expect(latin1(result.stderr).startsWith('UTF: failed 1, first at ')).toBe(true);
 });
 
-test.concurrent('test_utf_runs_a_function_target', async () => {
+test.concurrent('UTF runs a function target', async () => {
   // runTest returns a FUNCTION target's result; setParam replaces a
   // parameter; the other checks hold.
   const c = nativeCompiler();
@@ -1002,7 +1020,7 @@ function expectUtf(result: Run, code: number, stderr: string): void {
   expect([result.status, latin1(result.stderr)]).toEqual([code, stderr]);
 }
 
-test.concurrent('test_utf_target_aliases_and_missing_parameters', async () => {
+test.concurrent('UTF target aliases and missing parameters', async () => {
   // An alias names a routine, as an R19 component method does; missing
   // trailing parameters are empty, and setParam pads before its position.
   const result = await utfBuild(nativeCompiler(), ['padded.tut', 'SAMPLE.SPLIT.b'], {
@@ -1011,7 +1029,7 @@ test.concurrent('test_utf_target_aliases_and_missing_parameters', async () => {
   expectUtf(result, 0, 'UTF: passed 2 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_stubs_answer_the_targets_calls', async () => {
+test.concurrent('UTF stubs answer the targets calls', async () => {
   // With stub_missing, each routine the program doesn't define answers
   // from the test's stubs: expected arguments (a value, any() or a
   // matcher), returned values or same(), a FUNCTION's result, a COMMON
@@ -1022,7 +1040,7 @@ test.concurrent('test_utf_stubs_answer_the_targets_calls', async () => {
   expectUtf(result, 0, 'UTF: passed 7 checks in 2 runs\n');
 });
 
-test.concurrent('test_utf_call_that_no_stub_matches_fails', async () => {
+test.concurrent('UTF call that no stub matches fails', async () => {
   const result = await utfBuild(nativeCompiler(), ['unmatched.tut', 'SAMPLE.LOOKUP.b'], { stubMissing: true });
   expect(result.status).toBe(3);
   expect(
@@ -1033,7 +1051,7 @@ test.concurrent('test_utf_call_that_no_stub_matches_fails', async () => {
   ).toBe(true);
 });
 
-test.concurrent('test_utf_stubs_chained_by_property_conditions', async () => {
+test.concurrent('UTF stubs chained by property conditions', async () => {
   // addStubPropertyCondition makes a stub answer only while a property
   // has a value, read with its get accessor, and addStubPropertyChange sets
   // the next; addStubWriteDone writes a record when the stub answers, and
@@ -1046,7 +1064,7 @@ test.concurrent('test_utf_stubs_chained_by_property_conditions', async () => {
   expectUtf(result, 0, 'UTF: passed 2 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_recorded_stubs_dates_and_stopping', async () => {
+test.concurrent('UTF recorded stubs dates and stopping', async () => {
   // setDate and setTime fix DATE() and TIME(); addEasyQAStub builds a stub from in and out
   // matrices; addStubCommonCondition checks a COMMON variable; a stub
   // marked setStopping ends the target's run, and runTest returns.
@@ -1054,7 +1072,7 @@ test.concurrent('test_utf_recorded_stubs_dates_and_stopping', async () => {
   expectUtf(result, 0, 'UTF: passed 8 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_stub_named_after_the_implementing_routine', async () => {
+test.concurrent('UTF stub named after the implementing routine', async () => {
   // utf_routines maps a component method, as calls name it, to the
   // routine implementing it: a stub of either name answers.
   const result = await utfBuild(nativeCompiler(), ['routine-stub.tut', 'SAMPLE.VIA.b'], {
@@ -1064,7 +1082,7 @@ test.concurrent('test_utf_stub_named_after_the_implementing_routine', async () =
   expectUtf(result, 0, 'UTF: passed 3 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_stubs_c_functions', async () => {
+test.concurrent('UTF stubs C functions', async () => {
   // With stub_c_functions, a DEFC function the runtime lacks, such as
   // T24's Logger, answers from the stubs.
   const result = await utfBuild(nativeCompiler(), ['cfunction.tut', 'SAMPLE.LOG.b'], {
@@ -1074,28 +1092,28 @@ test.concurrent('test_utf_stubs_c_functions', async () => {
   expectUtf(result, 0, 'UTF: passed 2 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_stubs_take_matrix_arguments', async () => {
+test.concurrent('UTF stubs take matrix arguments', async () => {
   // A stub compares a MAT argument by its elements joined with field
   // marks and fills the matrix from its value.
   const result = await utfBuild(nativeCompiler(), ['matstub.tut', 'SAMPLE.PARAMS.b'], { stubMissing: true });
   expectUtf(result, 0, 'UTF: passed 2 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_scalar_for_matrix_parameter', async () => {
+test.concurrent('UTF scalar for matrix parameter', async () => {
   // A scalar for the target's MAT parameter is a matrix of its fields
   // and takes the matrix back; a used-up stub's call does nothing.
   const result = await utfBuild(nativeCompiler(), ['matparam.tut', 'SAMPLE.MATPARAM.b'], { stubMissing: true });
   expectUtf(result, 0, 'UTF: passed 3 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_matrix_parameter_dimensioned_after_add_param', async () => {
+test.concurrent('UTF matrix parameter dimensioned after add param', async () => {
   // A matrix given to addParam and dimensioned afterwards is the matrix
   // the target gets (TUT.md).
   const result = await utfBuild(nativeCompiler(), ['redim.tut', 'SAMPLE.REDIM.b'], { stubMissing: true });
   expectUtf(result, 0, 'UTF: passed 2 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_native_components', async () => {
+test.concurrent('UTF native components', async () => {
   // TF.List and TF.ErrorHandling answer from the runtime when the test
   // doesn't stub them.
   const members: Record<string, ComponentMember> = {};
@@ -1122,14 +1140,14 @@ test.concurrent('test_utf_native_components', async () => {
   expectUtf(result, 0, 'UTF: passed 5 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_matread_and_opened_file_stubs', async () => {
+test.concurrent('UTF MATREAD and opened file stubs', async () => {
   // F.MATREAD answers from the records, and a stub expecting 'F.SAMPLE'
   // matches the variable OPF opened.
   const result = await utfBuild(nativeCompiler(), ['matread.tut', 'SAMPLE.MATREAD.b'], { stubMissing: true });
   expectUtf(result, 0, 'UTF: passed 2 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_reads_and_closeseq_of_files_never_opened', async () => {
+test.concurrent('UTF reads and CLOSESEQ of files never opened', async () => {
   // In a unit test, READ, READU and MATREAD of a file the target never
   // opened take ELSE, and CLOSESEQ of one, or of a file OPENSEQ did not
   // find, does nothing (TUT.md).
@@ -1137,21 +1155,21 @@ test.concurrent('test_utf_reads_and_closeseq_of_files_never_opened', async () =>
   expectUtf(result, 0, 'UTF: passed 1 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_stubbed_reads_and_empty_record_parameters', async () => {
+test.concurrent('UTF stubbed reads and empty record parameters', async () => {
   // A stubbed read without a value of its own answers from the records;
   // a stub's '' takes a record when no stub matches exactly.
   const result = await utfBuild(nativeCompiler(), ['stubread.tut', 'SAMPLE.STUBREAD.b'], { stubMissing: true });
   expectUtf(result, 0, 'UTF: passed 2 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_cache_changes_and_file_pointers', async () => {
+test.concurrent('UTF cache changes and file pointers', async () => {
   // addStubCacheChange fills CACHE.READ's records, setFilePointer hands
   // the target an open file, endsWith matches a suffix.
   const result = await utfBuild(nativeCompiler(), ['cached.tut', 'SAMPLE.CACHED.b'], { stubMissing: true });
   expectUtf(result, 0, 'UTF: passed 2 checks in 1 runs\n');
 });
 
-test.concurrent('test_utf_records_answer_data_access', async () => {
+test.concurrent('UTF records answer data access', async () => {
   // setRecord seeds records that unstubbed F.READ, CACHE.READ and
   // component table reads return; F.WRITE stores one that getRecord reads
   // back. They are in-memory files, so the target's READ, OPEN and WRITE
@@ -1164,7 +1182,7 @@ test.concurrent('test_utf_records_answer_data_access', async () => {
   expectUtf(result, 0, 'UTF: passed 9 checks in 1 runs\n');
 });
 
-test.concurrent('test_run_tuts_synthesizes_property_accessors', async () => {
+test.concurrent('run tuts synthesizes property accessors', async () => {
   // A component property bound to an insert's variable gets get, set
   // and clear accessors, with indices for a matrix.
   const runTuts = await import('../tools/run_tuts.ts');
@@ -1188,14 +1206,14 @@ test.concurrent('test_run_tuts_synthesizes_property_accessors', async () => {
   );
 });
 
-test.concurrent('test_utf_without_its_target', async () => {
+test.concurrent('UTF without its target', async () => {
   // A target that isn't linked fails the test at runTest.
   const result = await nativeCompiler().compileAndRun(path.join(TESTCASES, 'twice.tut'));
   expect(result.status).toBe(3);
   expect(latin1(result.stderr)).toContain("target 'SAMPLE.TWICE' is not a routine of the program");
 });
 
-test.concurrent('test_run_tuts_finds_the_target', async () => {
+test.concurrent('run tuts finds the target', async () => {
   // tools/run_tuts.ts takes the target from a literal, or from a
   // variable assigned one literal, with CRLF line ends.
   const runTuts = await import('../tools/run_tuts.ts');
@@ -1204,7 +1222,7 @@ test.concurrent('test_run_tuts_finds_the_target', async () => {
   expect(runTuts.testTarget('N = "X"\nN = "Y"\nUTF.setTarget(N)\n')).toBeNull();
 });
 
-test.concurrent('test_long_string_literals_split_for_c99', async () => {
+test.concurrent('long string literals split for C99', async () => {
   // A literal longer than C99's 4,095-byte limit is joined from pieces.
   const c = nativeCompiler();
   const source = path.join(c.directory, 'long.b');
@@ -1213,7 +1231,7 @@ test.concurrent('test_long_string_literals_split_for_c99', async () => {
   expect([result.status, latin1(result.stdout)], result.stderrText).toEqual([0, '6000\tab\n']);
 });
 
-test.concurrent('test_component_readers_take_domains_module_methods_and_text_constants', async () => {
+test.concurrent('component readers take domains module methods and text constants', async () => {
   // Domain class fields are their positions, `module method` routines
   // come from the definitions, and a bare constant value is text.
   const tmp = temporaryDirectory();
@@ -1261,7 +1279,7 @@ test.concurrent('test_component_readers_take_domains_module_methods_and_text_con
   });
 });
 
-test.concurrent('test_run_tuts_wraps_component_methods_around_their_routines', async () => {
+test.concurrent('run tuts wraps component methods around their routines', async () => {
   // A component method the test does not stub runs the routine its
   // definition names, through a generated wrapper.
   const runTuts = await import('../tools/run_tuts.ts');
@@ -1295,7 +1313,7 @@ test.concurrent('test_run_tuts_wraps_component_methods_around_their_routines', a
   expect([result.status, latin1(result.stdout)]).toEqual([0, 'A1 42\n']);
 });
 
-test.concurrent('test_run_tuts_batches_tests_by_module', async () => {
+test.concurrent('run tuts batches tests by module', async () => {
   // A worker gets tests of one module directory at a time, the largest
   // batches first, so that the routines they link stay in its cache.
   const runTuts = await import('../tools/run_tuts.ts');
@@ -1305,7 +1323,7 @@ test.concurrent('test_run_tuts_batches_tests_by_module', async () => {
 
 // ------------------------------------------------------- the runtime object
 
-test.concurrent('test_runtime_object_makes_program_hooks_public', () => {
+test.concurrent('runtime object makes program hooks public', () => {
   // With the runtime precompiled, a hook it declares and the program
   // defines, such as jbc_utf_call_target, loses its static.
   const program = Buffer.from('static int jbc_utf_call_target(int n)\n{\n}\nstatic int other(void);\n');
@@ -1314,7 +1332,7 @@ test.concurrent('test_runtime_object_makes_program_hooks_public', () => {
   );
 });
 
-test.concurrent('test_runtime_header_declares_every_public_function', () => {
+test.concurrent('runtime header declares every public function', () => {
   // Generated code compiled against the runtime object sees only jbc.h, so
   // every function jbc.c exports must be declared there. A missing one only
   // fails when some program calls it, which may be no test at all.
@@ -1329,7 +1347,7 @@ test.concurrent('test_runtime_header_declares_every_public_function', () => {
   expect(missing, `declare in src/jbcc/jbc.h: ${missing}`).toEqual([]);
 });
 
-test.concurrent.skipIf(!runtimeObject.clangAvailable())('test_runtime_object_keeps_report_output', async () => {
+test.concurrent.skipIf(!runtimeObject.clangAvailable())('runtime object keeps report output', async () => {
   // A program with HEADING, built against the runtime compiled once for
   // its feature macros, pages its output as when it is built whole: the
   // header takes jbc_output and jbc_print_channel as JBC_REPORT defines
@@ -1361,7 +1379,7 @@ test.concurrent.skipIf(!runtimeObject.clangAvailable())('test_runtime_object_kee
   expect(latin1(result.stdout)).toBe(latin1(readFileSync(source.replace(/\.b$/, '.stdout'))));
 });
 
-test.concurrent('test_corpus_checks_a_unit_with_named_common_alone', async () => {
+test.concurrent('corpus checks a unit with named COMMON alone', async () => {
   // A unit rendered alone, as the corpus checker renders each one, has
   // no jbc_common_size: only a linked program sizes its COMMON blocks
   // (tests/tafc/common-members.b). R12 showed it: every unit with a named

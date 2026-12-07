@@ -10,7 +10,7 @@
 // call with a pointer on Apple arm64). The controlling-terminal launcher of
 // test_break_key_controls_terminal_interrupts is a small Bun script doing
 // ioctl(0, TIOCSCTTY) and execv.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { dlopen, ptr, type Pointer } from 'bun:ffi';
 import { closeSync, openSync, readFileSync, readdirSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
@@ -463,7 +463,7 @@ const CC_FLAGS_ENV = () => withEnv({ CC_FLAGS: '-Wall -Wextra -Werror -pedantic'
 
 // ------------------------------------------------------------------- tests
 
-test.concurrent('test_heading_terminal_pause', async () => {
+test.concurrent('HEADING terminal pause', async () => {
   const c = nativeCompiler();
   const source = io('heading-terminal-pause.b');
   const binary = path.join(c.directory, 'report');
@@ -488,7 +488,7 @@ test.concurrent('test_heading_terminal_pause', async () => {
   }
 });
 
-test.concurrent('test_lptrhigh_tracks_current_print_destination', async () => {
+test.concurrent('LPTRHIGH tracks current print destination', async () => {
   const c = nativeCompiler();
   const source = io('lptrhigh-print-destination.b');
   const binary = path.join(c.directory, 'height');
@@ -523,7 +523,7 @@ test.concurrent('test_lptrhigh_tracks_current_print_destination', async () => {
   }
 });
 
-test.concurrent('test_footing_terminal_pause_and_no_pause', async () => {
+test.concurrent('FOOTING terminal pause and no pause', async () => {
   const c = nativeCompiler();
   const source = io('footing-terminal-pause.b');
   const binary = path.join(c.directory, 'footing');
@@ -545,7 +545,7 @@ test.concurrent('test_footing_terminal_pause_and_no_pause', async () => {
   }
 });
 
-test.concurrent('test_data_queues_input_and_hands_it_to_commands', async () => {
+test.concurrent('data queues input and hands it to commands', async () => {
   const c = nativeCompiler();
   const source = io('data-queued-input.b');
   const binary = path.join(c.directory, 'data');
@@ -556,7 +556,7 @@ test.concurrent('test_data_queues_input_and_hands_it_to_commands', async () => {
   expect(latin1(result.stderr)).toBe('');
 });
 
-test.concurrent('test_ttyget_reads_pseudoterminal_settings', async () => {
+test.concurrent('TTYGET reads pseudoterminal settings', async () => {
   const c = nativeCompiler();
   let source = io('ttyget-settings.b');
   const pty = openpty();
@@ -591,7 +591,7 @@ test.concurrent('test_ttyget_reads_pseudoterminal_settings', async () => {
   }
 });
 
-test.concurrent('test_ttyset_round_trip_and_validation', async () => {
+test.concurrent('TTYSET round trip and validation', async () => {
   const c = nativeCompiler();
   const pty = openpty();
   try {
@@ -615,7 +615,7 @@ test.concurrent('test_ttyset_round_trip_and_validation', async () => {
   }
 });
 
-test.concurrent('test_cleardata_discards_the_queue_and_preserves_standard_input', async () => {
+test.concurrent('CLEARDATA discards the queue and preserves standard input', async () => {
   const c = nativeCompiler();
   const source = io('cleardata-queued-input.b');
   const binary = path.join(c.directory, 'cleardata');
@@ -635,7 +635,7 @@ function at(seconds: number, offset: number) {
   return { year: local.getUTCFullYear(), month: local.getUTCMonth(), day: local.getUTCDate() };
 }
 
-test.concurrent('test_date_and_time_in_local_timezone', async () => {
+test.concurrent('date and time in local timezone', async () => {
   const c = nativeCompiler();
   const source = programs('date-and-time.b');
   const binary = path.join(c.directory, 'date');
@@ -686,7 +686,7 @@ time_t test_clock(time_t *out)
 }
 `;
 
-test.concurrent('test_timedate_at_local_midnight', async () => {
+test.concurrent('TIMEDATE at local midnight', async () => {
   const c = nativeCompiler();
   const source = programs('timedate-midnight.b');
   await runOrThrow([...CLI, source, '-o', c.cFile]);
@@ -701,7 +701,7 @@ test.concurrent('test_timedate_at_local_midnight', async () => {
   expect(result.stderrText).toBe('');
 });
 
-test.concurrent('test_timestamp_returns_utc_seconds_at_current_precision', async () => {
+test.concurrent('timestamp returns UTC seconds at current precision', async () => {
   const c = nativeCompiler();
   const source = programs('timestamp-clock.b');
   const clock = io('timestamp-clock.c');
@@ -713,7 +713,7 @@ test.concurrent('test_timestamp_returns_utc_seconds_at_current_precision', async
   expect(result.stderrText).toBe('');
 });
 
-test.concurrent('test_startup_clock_is_shared_across_midnight', async () => {
+test.concurrent('startup clock is shared across midnight', async () => {
   const c = nativeCompiler();
   const sources = path.join(ROOT, 'tests/routines/startup-clock');
   const main = path.join(sources, 'main.b');
@@ -734,29 +734,33 @@ test.concurrent('test_startup_clock_is_shared_across_midnight', async () => {
   }
 });
 
-for (const [id, fixtureName] of [['cursor-1', 'cursor_1.b']] as const) {
-  test.concurrent(`test_cursor_coordinate_diagnostics[${id}]`, async () => {
-    // A text coordinate is 0 with a warning, as in TAFC PB201214.
-    const source = io(path.join('cursor-coordinate-diagnostics', fixtureName));
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status, result.stderrText).toBe(0);
-    contains(result.stderr, 'warning: Non-numeric value -- ZERO USED');
-  });
-}
+describe('cursor coordinate diagnostics', () => {
+  for (const [id, fixtureName] of [['cursor-1', 'cursor_1.b']] as const) {
+    test.concurrent(id, async () => {
+      // A text coordinate is 0 with a warning, as in TAFC PB201214.
+      const source = io(path.join('cursor-coordinate-diagnostics', fixtureName));
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status, result.stderrText).toBe(0);
+      contains(result.stderr, 'warning: Non-numeric value -- ZERO USED');
+    });
+  }
+});
 
-for (const [id, fixtureName, output] of [
-  ['cursor-2', 'cursor_2.b', '\x1b[H\x1b[J\n'],
-  ['cursor-3', 'cursor_3.b', '\r\n'],
-] as const) {
-  test.concurrent(`test_negative_cursor_coordinate_is_the_one_argument_code[${id}]`, async () => {
-    // TAFC: @(-1,0) is @(-1) and @(0,-1) is @(0) (tests/tafc/cursor-negative.b).
-    const source = io(path.join('cursor-coordinate-diagnostics', fixtureName));
-    const result = await nativeCompiler().compileAndRun(source);
-    expect([result.status, latin1(result.stdout)]).toEqual([0, output]);
-  });
-}
+describe('negative cursor coordinate is the one argument code', () => {
+  for (const [id, fixtureName, output] of [
+    ['cursor-2', 'cursor_2.b', '\x1b[H\x1b[J\n'],
+    ['cursor-3', 'cursor_3.b', '\r\n'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      // TAFC: @(-1,0) is @(-1) and @(0,-1) is @(0) (tests/tafc/cursor-negative.b).
+      const source = io(path.join('cursor-coordinate-diagnostics', fixtureName));
+      const result = await nativeCompiler().compileAndRun(source);
+      expect([result.status, latin1(result.stdout)]).toEqual([0, output]);
+    });
+  }
+});
 
-test.concurrent('test_input_from_pipe', async () => {
+test.concurrent('input from pipe', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'input');
   await runOrThrow([...CLI, '--exe', io('input.b'), '-o', binary]);
@@ -771,7 +775,7 @@ test.concurrent('test_input_from_pipe', async () => {
   expect([result.status, latin1(result.stdout.subarray(0, 5))], result.stderrText).toEqual([6, '"a\x00b"']);
 });
 
-test.concurrent('test_positioned_input_from_pipe_writes_no_cursor', async () => {
+test.concurrent('positioned input from pipe writes no cursor', async () => {
   // Without a terminal INPUT writes neither the prompt nor the cursor
   // move (TAFC PB201214, tests/tafc/runtime-errors-input.b).
   const c = nativeCompiler();
@@ -782,7 +786,7 @@ test.concurrent('test_positioned_input_from_pipe_writes_no_cursor', async () => 
   expect(triple(result)).toEqual([0, '[first]\n[second]\n', '']);
 });
 
-test.concurrent('test_length_limited_input_from_pipe', async () => {
+test.concurrent('length limited input from pipe', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'input');
   await runOrThrow([...CLI, '--exe', io('input-limit.b'), '-o', binary]);
@@ -791,7 +795,7 @@ test.concurrent('test_length_limited_input_from_pipe', async () => {
   expect(latin1(result.stdout)).toBe(latin1(expectedBytes('length-limited-input-from-pipe.stdout')));
 });
 
-test.concurrent('test_inputclear_discards_only_terminal_typeahead', async () => {
+test.concurrent('INPUTCLEAR discards only terminal typeahead', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'input');
   const ptys: Pty[] = [];
@@ -832,7 +836,7 @@ test.concurrent('test_inputclear_discards_only_terminal_typeahead', async () => 
   }
 });
 
-test.concurrent('test_input_underscore_discards_excess_in_queue_and_pipe', async () => {
+test.concurrent('input underscore discards excess in queue and pipe', async () => {
   const c = nativeCompiler();
   const source = io('input-underscore-discards-excess-in-queue-and-pipe.b');
   const binary = path.join(c.directory, 'input');
@@ -845,7 +849,7 @@ test.concurrent('test_input_underscore_discards_excess_in_queue_and_pipe', async
   expect(latin1(result.stderr)).toBe('');
 });
 
-test.concurrent('test_input_underscore_rings_bell_and_waits_for_enter', async () => {
+test.concurrent('input underscore rings bell and waits for enter', async () => {
   const c = nativeCompiler();
   const source = io('input-underscore-rings-bell-and-waits-for-enter.b');
   const binary = path.join(c.directory, 'input');
@@ -871,7 +875,7 @@ test.concurrent('test_input_underscore_rings_bell_and_waits_for_enter', async ()
   }
 });
 
-test.concurrent('test_sleep_duration_and_default', async () => {
+test.concurrent('sleep duration and default', async () => {
   const c = nativeCompiler();
   const source = programs('sleep.b');
   const binary = path.join(c.directory, 'pause');
@@ -899,7 +903,7 @@ test.concurrent('test_sleep_duration_and_default', async () => {
   }
 });
 
-test.concurrent('test_msleep_milliseconds_and_default', async () => {
+test.concurrent('MSLEEP milliseconds and default', async () => {
   const c = nativeCompiler();
   const source = programs('msleep.b');
   const binary = path.join(c.directory, 'mpause');
@@ -923,7 +927,7 @@ test.concurrent('test_msleep_milliseconds_and_default', async () => {
   }
 });
 
-test.concurrent('test_keyin_shares_queued_and_piped_input', async () => {
+test.concurrent('KEYIN shares queued and piped input', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'keyin');
   const source = io('keyin-shares-queued-and-piped-input.b');
@@ -932,7 +936,7 @@ test.concurrent('test_keyin_shares_queued_and_piped_input', async () => {
   expect(triple(result)).toEqual([0, latin1(expectedBytes('keyin-shares-queued-and-piped-input.stdout')), '']);
 });
 
-test.concurrent('test_keyin_reads_unedited_terminal_byte_and_restores_mode', async () => {
+test.concurrent('KEYIN reads unedited terminal byte and restores mode', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'keyin');
   const source = io('keyin-reads-unedited-terminal-byte-and-restores-mode.b');
@@ -980,20 +984,22 @@ test.concurrent('test_keyin_reads_unedited_terminal_byte_and_restores_mode', asy
   }
 });
 
-for (const [id, caseNumber, fn] of [
-  ['keyin', 1, 'KEYIN'],
-  ['in', 2, 'IN'],
-] as const) {
-  test.concurrent(`test_keyin_function_diagnostics[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = io(path.join('keyin-function-diagnostics', `keyin_${caseNumber}.b`));
-    const result = await run([...CLI, source, '-o', c.cFile]);
-    expect(result.status).not.toBe(0);
-    contains(result.stderr, expectedText('keyin-function-diagnostics.stderr', { source, function: fn }));
-  });
-}
+describe('KEYIN function diagnostics', () => {
+  for (const [id, caseNumber, fn] of [
+    ['keyin', 1, 'KEYIN'],
+    ['in', 2, 'IN'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const source = io(path.join('keyin-function-diagnostics', `keyin_${caseNumber}.b`));
+      const result = await run([...CLI, source, '-o', c.cFile]);
+      expect(result.status).not.toBe(0);
+      contains(result.stderr, expectedText('keyin-function-diagnostics.stderr', { source, function: fn }));
+    });
+  }
+});
 
-test.concurrent('test_timed_input_restarts_after_each_byte', async () => {
+test.concurrent('timed input restarts after each byte', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'input');
   await runOrThrow([...CLI, '--exe', io('input-timeout.b'), '-o', binary]);
@@ -1018,7 +1024,7 @@ test.concurrent('test_timed_input_restarts_after_each_byte', async () => {
   }
 });
 
-test.concurrent('test_timed_input_diagnostics', async () => {
+test.concurrent('timed input diagnostics', async () => {
   const c = nativeCompiler();
   let source = io('timed-input-diagnostics/input.b');
   let result = await run([...CLI, source, '-o', c.cFile]);
@@ -1030,7 +1036,7 @@ test.concurrent('test_timed_input_diagnostics', async () => {
   contains(result.stderr, expectedText('timed-input-diagnostics_2.stderr', { source }));
 });
 
-test.concurrent('test_input_negative_one_polls_without_consuming_bytes', async () => {
+test.concurrent('input negative one polls without consuming bytes', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'input-poll');
   const source = io('input-negative-one-polls-without-consuming-bytes.b');
@@ -1049,7 +1055,7 @@ test.concurrent('test_input_negative_one_polls_without_consuming_bytes', async (
   ]);
 });
 
-test.concurrent('test_input_negative_one_polls_an_empty_open_pipe', async () => {
+test.concurrent('input negative one polls an empty open pipe', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'input-poll');
   const source = io('input-negative-one-polls-an-empty-open-pipe.b');
@@ -1066,7 +1072,7 @@ test.concurrent('test_input_negative_one_polls_an_empty_open_pipe', async () => 
   }
 });
 
-test.concurrent('test_input_negative_one_detects_terminal_typeahead', async () => {
+test.concurrent('input negative one detects terminal typeahead', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'input-poll');
   const source = io('input-negative-one-detects-terminal-typeahead.b');
@@ -1098,7 +1104,7 @@ test.concurrent('test_input_negative_one_detects_terminal_typeahead', async () =
   }
 });
 
-test.concurrent('test_input_text_length_continues', async () => {
+test.concurrent('input text length continues', async () => {
   // TAFC PB201214 carries on after INPUT X, 'x'.
   const source = io('input-length-diagnostics/input_2.b');
   const result = await nativeCompiler().compileAndRun(source);
@@ -1106,19 +1112,21 @@ test.concurrent('test_input_text_length_continues', async () => {
   contains(result.stderr, 'warning: Non-numeric value -- ZERO USED');
 });
 
-for (const [id, fixtureName, messageFixture] of [
-  ['input-1', 'input_1.b', 'input-length-diagnostics.stderr'],
-] as const) {
-  test.concurrent(`test_input_length_diagnostics[${id}]`, async () => {
-    const message = expectedText(messageFixture);
-    const source = io(path.join('input-length-diagnostics', fixtureName));
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    contains(result.stderr, expectedText('input-length-diagnostics_3.stderr', { source, message }));
-  });
-}
+describe('input length diagnostics', () => {
+  for (const [id, fixtureName, messageFixture] of [
+    ['input-1', 'input_1.b', 'input-length-diagnostics.stderr'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const message = expectedText(messageFixture);
+      const source = io(path.join('input-length-diagnostics', fixtureName));
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      contains(result.stderr, expectedText('input-length-diagnostics_3.stderr', { source, message }));
+    });
+  }
+});
 
-test.concurrent('test_hush_nonnumeric_operand', async () => {
+test.concurrent('HUSH nonnumeric operand', async () => {
   const source = io('hush-nonnumeric-operand.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(result.status).not.toBe(0);
@@ -1147,7 +1155,7 @@ throw new Error('execv failed');
   return launcher;
 }
 
-test.concurrent('test_break_key_controls_terminal_interrupts', async () => {
+test.concurrent('break key controls terminal interrupts', async () => {
   const c = nativeCompiler();
   const source = io('break-key-controls-terminal-interrupts.b');
   const binary = path.join(c.directory, 'break-key');
@@ -1187,7 +1195,7 @@ test.concurrent('test_break_key_controls_terminal_interrupts', async () => {
   }
 });
 
-test.concurrent('test_echo_controls_terminal_input_and_system24', async () => {
+test.concurrent('ECHO controls terminal input and SYSTEM(24)', async () => {
   const c = nativeCompiler();
   const source = io('echo-controls-terminal-input-and-system24.b');
   const binary = path.join(c.directory, 'echo');
@@ -1215,7 +1223,7 @@ test.concurrent('test_echo_controls_terminal_input_and_system24', async () => {
   }
 });
 
-test.concurrent('test_hush_terminal_input_and_printer', async () => {
+test.concurrent('HUSH terminal input and printer', async () => {
   const c = nativeCompiler();
   const source = io('hush-terminal-input-and-printer.b');
   const binary = path.join(c.directory, 'hush');
@@ -1246,7 +1254,7 @@ test.concurrent('test_hush_terminal_input_and_printer', async () => {
   expect(globBytes(c.directory, 'unit-1-')).toEqual(['job\n']);
 });
 
-test.concurrent('test_input_terminal_echo', async () => {
+test.concurrent('input terminal ECHO', async () => {
   const c = nativeCompiler();
   const source = io('input-terminal-echo.b');
   const binary = path.join(c.directory, 'input');
@@ -1295,7 +1303,7 @@ test.concurrent('test_input_terminal_echo', async () => {
   }
 });
 
-test.concurrent('test_banner', async () => {
+test.concurrent('banner', async () => {
   const c = nativeCompiler();
   const source = programs('banner.b');
   const binary = path.join(c.directory, 'banner');
@@ -1338,7 +1346,7 @@ function outputLines(data: Buffer): Buffer[] {
   return lines.map((line) => Buffer.from(line, 'latin1'));
 }
 
-test.concurrent('test_snake', async () => {
+test.concurrent('snake', async () => {
   const c = nativeCompiler();
   const source = programs('snake.b');
   const binary = path.join(c.directory, 'snake');
@@ -1381,7 +1389,7 @@ test.concurrent('test_snake', async () => {
   expect(board[1]).toContain('@>');
 });
 
-test.concurrent('test_life', async () => {
+test.concurrent('life', async () => {
   const c = nativeCompiler();
   const source = programs('life.b');
   const binary = path.join(c.directory, 'life');
@@ -1435,7 +1443,7 @@ test.concurrent('test_life', async () => {
   expect(latin1(frames.subarray(0, expected.length))).toBe(expected);
 });
 
-test.concurrent('test_system14_input_queue', async () => {
+test.concurrent('SYSTEM(14) input queue', async () => {
   const c = nativeCompiler();
   const source = io('system14-input-queue.b');
   const binary = path.join(c.directory, 'pending');
@@ -1457,7 +1465,7 @@ test.concurrent('test_system14_input_queue', async () => {
   }
 });
 
-test.concurrent('test_tty_name_with_terminal_and_redirected_input', async () => {
+test.concurrent('TTY name with terminal and redirected input', async () => {
   const c = nativeCompiler();
   const source = programs('tty-name-with-terminal-and-redirected-input.b');
   const binary = path.join(c.directory, 'tty');

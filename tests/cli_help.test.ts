@@ -23,7 +23,7 @@ function described(text: string, option: string): boolean {
   return new RegExp(`^ {2}(?:-\\w, )?${escapeRegExp(option)}\\b.*\\n {8}\\S`, 'm').test(text);
 }
 
-test.concurrent('test_jbcc_help_describes_every_option', async () => {
+test.concurrent('jbcc help describes every option', async () => {
   const text = await helpText(CLI);
   expect(text.split('\n')[0]).toContain('[-- ARGUMENT ...]');
   for (const heading of ['input:', 'output and build:', 'diagnostics:', 'environment:']) {
@@ -36,7 +36,7 @@ test.concurrent('test_jbcc_help_describes_every_option', async () => {
   for (const option of options) expect(described(text, option), option).toBe(true);
 });
 
-test.concurrent('test_check_corpus_help_describes_every_option', async () => {
+test.concurrent('check corpus help describes every option', async () => {
   const text = await helpText(['bun', path.join(ROOT, 'tools/check_corpus.ts')]);
   for (const heading of [
     'general:',

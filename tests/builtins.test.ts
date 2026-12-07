@@ -1,6 +1,6 @@
 // A port of tests/test_builtins.py: built-in functions and statements,
 // their diagnostics, and element-wise operations as TAFC PB201214 runs them.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -47,7 +47,7 @@ function outputLines(data: Buffer): Buffer[] {
 
 const EXE_ENV = withEnv({ CC_FLAGS: '-Wall -Wextra -Werror -pedantic' });
 
-test.concurrent('test_ins_diagnostics', async () => {
+test.concurrent('INS diagnostics', async () => {
   const c = nativeCompiler();
   for (const [name, diagnostic] of [
     ['ins_1.b', expectedText('ins-diagnostics.stderr')],
@@ -66,7 +66,7 @@ test.concurrent('test_ins_diagnostics', async () => {
   expect(contains(result.stderr, 'warning: Non-numeric value -- ZERO USED')).toBe(true);
 });
 
-test.concurrent('test_insert_diagnostics', async () => {
+test.concurrent('insert diagnostics', async () => {
   const c = nativeCompiler();
   for (const [name, message] of [
     ['insert_1.b', expectedText('insert-diagnostics.stderr')],
@@ -83,7 +83,7 @@ test.concurrent('test_insert_diagnostics', async () => {
   expect(contains(result.stderr, 'warning: Non-numeric value -- ZERO USED')).toBe(true);
 });
 
-test.concurrent('test_delete_function_takes_text_index_as_zero', async () => {
+test.concurrent('delete function takes text index as zero', async () => {
   // Text that is not a number is position 0, as in TAFC
   // (tests/tafc/text-operands.b).
   const source = path.join(PROGRAMS, 'array-diagnostics/delete-nonnumeric-index.b');
@@ -92,7 +92,7 @@ test.concurrent('test_delete_function_takes_text_index_as_zero', async () => {
   expectBytes(result.stdout, 'a\n');
 });
 
-test.concurrent('test_extract_text_index_selects_nothing', async () => {
+test.concurrent('extract text index selects nothing', async () => {
   // TAFC PB201214 gives '' (tests/tafc/fuzz-batch-1.b).
   const source = path.join(PROGRAMS, 'array-diagnostics/extract-nonnumeric-index.b');
   const result = await nativeCompiler().compileAndRun(source);
@@ -100,7 +100,7 @@ test.concurrent('test_extract_text_index_selects_nothing', async () => {
   expectBytes(result.stdout, '\n');
 });
 
-test.concurrent('test_del_diagnostics', async () => {
+test.concurrent('DEL diagnostics', async () => {
   const c = nativeCompiler();
   for (const [name, diagnostic] of [
     ['del_1.b', expectedText('del-diagnostics.stderr')],
@@ -119,7 +119,7 @@ test.concurrent('test_del_diagnostics', async () => {
   expectBytes(result.stdout, '1\n');
 });
 
-test.concurrent('test_precision_call_scope', async () => {
+test.concurrent('precision call scope', async () => {
   const sources = path.join(ROOT, 'tests/routines/precision-scope');
   const result = await nativeCompiler().compileAndRun([
     path.join(sources, 'main.b'),
@@ -130,21 +130,25 @@ test.concurrent('test_precision_call_scope', async () => {
   expectBytes(result.stdout, expectedBytes('precision-call-scope.stdout'));
 });
 
-for (const [id, fixtureName] of [
-  ['bad-1', 'bad_1.b'],
-  ['bad-2', 'bad_2.b'],
-  ['bad-3', 'bad_3.b'],
-  ['bad-4', 'bad_4.b'],
-]) {
-  test.concurrent(`test_invalid_precision[${id}]`, async () => {
-    const source = path.join(PROGRAMS, 'invalid-precision', fixtureName!);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    expect(contains(result.stderr, expectedText('invalid-precision.stderr', { source })), result.stderrText).toBe(true);
-  });
-}
+describe('invalid precision', () => {
+  for (const [id, fixtureName] of [
+    ['bad-1', 'bad_1.b'],
+    ['bad-2', 'bad_2.b'],
+    ['bad-3', 'bad_3.b'],
+    ['bad-4', 'bad_4.b'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const source = path.join(PROGRAMS, 'invalid-precision', fixtureName!);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      expect(contains(result.stderr, expectedText('invalid-precision.stderr', { source })), result.stderrText).toBe(
+        true,
+      );
+    });
+  }
+});
 
-test.concurrent('test_locate_starts_from_one', async () => {
+test.concurrent('locate starts from one', async () => {
   // TAFC searches from 1 when the start is 0, and truncates 1.5
   // (tests/tafc/locate-starts.b).
   const c = nativeCompiler();
@@ -156,7 +160,7 @@ test.concurrent('test_locate_starts_from_one', async () => {
   }
 });
 
-test.concurrent('test_locate_subvalue_start_diagnostics', async () => {
+test.concurrent('locate subvalue start diagnostics', async () => {
   // TAFC drops a trailing zero coordinate, so <1,1,0> searches as <1,1>
   // (observed reference run, tests/tafc/locate-forms-*.b).
   const c = nativeCompiler();
@@ -172,7 +176,7 @@ test.concurrent('test_locate_subvalue_start_diagnostics', async () => {
   expect(result.stderrText).toContain(expectedText('locate-subvalue-start-diagnostics_2.stderr', { main }));
 });
 
-test.concurrent('test_unique_key_returns_distinct_uuid_strings', async () => {
+test.concurrent('unique key returns distinct UUID strings', async () => {
   const result = await nativeCompiler().compileAndRun(path.join(PROGRAMS, 'unique-key.b'));
   expect(result.status).toBe(0);
   expectBytes(result.stderr, '');
@@ -184,7 +188,7 @@ test.concurrent('test_unique_key_returns_distinct_uuid_strings', async () => {
   }
 });
 
-test.concurrent('test_iconvs_and_oconvs_empty_mask_return_the_value', async () => {
+test.concurrent('ICONVS and OCONVS empty mask return the value', async () => {
   // As ICONV and OCONV do (TAFC PB201214, tests/tafc/fuzz-batch-1.b).
   const c = nativeCompiler();
   for (const name of ['iconvs-empty-mask.b', 'oconvs-empty-mask.b']) {
@@ -194,7 +198,7 @@ test.concurrent('test_iconvs_and_oconvs_empty_mask_return_the_value', async () =
   }
 });
 
-test.concurrent('test_oconv_date_past_9999_keeps_four_year_digits', async () => {
+test.concurrent('OCONV date past 9999 keeps four year digits', async () => {
   // TAFC writes the year's last four digits (tests/tafc/text-operands.b).
   const source = path.join(PROGRAMS, 'oconv-diagnostics/date_7.b');
   const result = await nativeCompiler().compileAndRun(source);
@@ -202,20 +206,24 @@ test.concurrent('test_oconv_date_past_9999_keeps_four_year_digits', async () => 
   expectBytes(outputLines(result.stdout).at(-1)!, '01 JAN 0000');
 });
 
-for (const [id, fixtureName, messageFixture] of [['repeat-2', 'repeat_2.b', 'str-repetition-diagnostics_2.stderr']]) {
-  test.concurrent(`test_str_repetition_diagnostics[${id}]`, async () => {
-    const message = expectedText(messageFixture!);
-    const source = path.join(PROGRAMS, 'str-repetition-diagnostics', fixtureName!);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    expect(
-      contains(result.stderr, expectedText('str-repetition-diagnostics_3.stderr', { source, message })),
-      result.stderrText,
-    ).toBe(true);
-  });
-}
+describe('STR repetition diagnostics', () => {
+  for (const [id, fixtureName, messageFixture] of [
+    ['repeat-2', 'repeat_2.b', 'str-repetition-diagnostics_2.stderr'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const message = expectedText(messageFixture!);
+      const source = path.join(PROGRAMS, 'str-repetition-diagnostics', fixtureName!);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      expect(
+        contains(result.stderr, expectedText('str-repetition-diagnostics_3.stderr', { source, message })),
+        result.stderrText,
+      ).toBe(true);
+    });
+  }
+});
 
-test.concurrent('test_text_counts_are_zero', async () => {
+test.concurrent('text counts are zero', async () => {
   // TAFC PB201214 takes a text count, length or position as 0 with a
   // warning and carries on (tests/tafc/functions-t24.b).
   const c = nativeCompiler();
@@ -236,47 +244,56 @@ test.concurrent('test_text_counts_are_zero', async () => {
   }
 });
 
-for (const [id, fixtureName] of [
-  ['counts-1', 'counts_1.b'],
-  ['counts-2', 'counts_2.b'],
-]) {
-  test.concurrent(`test_counts_requires_two_arguments[${id}]`, async () => {
-    const source = path.join(PROGRAMS, 'counts-requires-two-arguments', fixtureName!);
-    const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(expectedText('counts-requires-two-arguments.stderr', { source }));
-  });
-}
+describe('counts requires two arguments', () => {
+  for (const [id, fixtureName] of [
+    ['counts-1', 'counts_1.b'],
+    ['counts-2', 'counts_2.b'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const source = path.join(PROGRAMS, 'counts-requires-two-arguments', fixtureName!);
+      const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(expectedText('counts-requires-two-arguments.stderr', { source }));
+    });
+  }
+});
 
-for (const [id, caseNumber, name] of [
-  ['col1', 1, 'COL1'],
-  ['col2', 2, 'COL2'],
-] as const) {
-  test.concurrent(`test_col_positions_require_no_arguments[${id}]`, async () => {
-    const source = path.join(PROGRAMS, 'col-positions-require-no-arguments', `field-positions_${caseNumber}.b`);
-    const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(
-      expectedText('col-positions-require-no-arguments.stderr', { source, value_2: name }),
-    );
-  });
-}
+describe('COL positions require no arguments', () => {
+  for (const [id, caseNumber, name] of [
+    ['col1', 1, 'COL1'],
+    ['col2', 2, 'COL2'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const source = path.join(PROGRAMS, 'col-positions-require-no-arguments', `field-positions_${caseNumber}.b`);
+      const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(
+        expectedText('col-positions-require-no-arguments.stderr', { source, value_2: name }),
+      );
+    });
+  }
+});
 
-for (const [id, fixtureName, messageFixture] of [
-  ['fields-3', 'fields_3.b', 'delimited-bracket-assignment-diagnostics_3.stderr'],
-  ['fields-4', 'fields_4.b', 'delimited-bracket-assignment-diagnostics_4.stderr'],
-]) {
-  test.concurrent(`test_delimited_bracket_assignment_diagnostics[${id}]`, async () => {
-    const message = expectedText(messageFixture!);
-    const source = path.join(PROGRAMS, 'delimited-bracket-assignment-diagnostics', fixtureName!);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status).toBe(1);
-    expectBytes(result.stdout, '');
-    expectBytes(result.stderr, expectedText('delimited-bracket-assignment-diagnostics_5.stderr', { source, message }));
-  });
-}
+describe('delimited bracket assignment diagnostics', () => {
+  for (const [id, fixtureName, messageFixture] of [
+    ['fields-3', 'fields_3.b', 'delimited-bracket-assignment-diagnostics_3.stderr'],
+    ['fields-4', 'fields_4.b', 'delimited-bracket-assignment-diagnostics_4.stderr'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const message = expectedText(messageFixture!);
+      const source = path.join(PROGRAMS, 'delimited-bracket-assignment-diagnostics', fixtureName!);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status).toBe(1);
+      expectBytes(result.stdout, '');
+      expectBytes(
+        result.stderr,
+        expectedText('delimited-bracket-assignment-diagnostics_5.stderr', { source, message }),
+      );
+    });
+  }
+});
 
-test.concurrent('test_concatenation_with_an_omitted_right_operand', async () => {
+test.concurrent('concatenation with an omitted right operand', async () => {
   const source = path.join(ROOT, 'tests/routines/concat-omitted-operand/main.b');
   const show = path.join(ROOT, 'tests/routines/concat-omitted-operand/show.b');
   const result = await nativeCompiler().compileAndRun([source, show]);
@@ -285,14 +302,14 @@ test.concurrent('test_concatenation_with_an_omitted_right_operand', async () => 
   expectBytes(result.stderr, '');
 });
 
-test.concurrent('test_concatenation_requires_a_left_operand', async () => {
+test.concurrent('concatenation requires a left operand', async () => {
   const source = path.join(PROGRAMS, 'concat-missing-left.b');
   const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
   expect(result.status).toBe(1);
   expect(result.stderrText).toBe(expectedText('concatenation-requires-a-left-operand.stderr', { source }));
 });
 
-test.concurrent('test_ordered_array_comparisons', async () => {
+test.concurrent('ordered array comparisons', async () => {
   const source = path.join(ROOT, 'tests/routines/ordered-array-comparisons/main.b');
   const bump = path.join(ROOT, 'tests/routines/ordered-array-comparisons/bump.b');
   const result = await nativeCompiler().compileAndRun([source, bump]);
@@ -301,7 +318,7 @@ test.concurrent('test_ordered_array_comparisons', async () => {
   expectBytes(result.stderr, '');
 });
 
-test.concurrent('test_dround_returns_text_as_it_is', async () => {
+test.concurrent('DROUND returns text as it is', async () => {
   // tests/tafc/text-operands.b
   const source = path.join(PROGRAMS, 'dround-diagnostics/dround_1.b');
   const result = await nativeCompiler().compileAndRun(source);
@@ -309,7 +326,7 @@ test.concurrent('test_dround_returns_text_as_it_is', async () => {
   expectBytes(result.stdout, 'text\n');
 });
 
-test.concurrent('test_string_math_nonnumeric_operands_warn', async () => {
+test.concurrent('string math nonnumeric operands warn', async () => {
   // TAFC PB201214 reads a nonnumeric SADD, SSUB, SMUL or SDIV operand as
   // 0 and goes on (tests/tafc/string-math.b).
   const c = nativeCompiler();
@@ -321,7 +338,7 @@ test.concurrent('test_string_math_nonnumeric_operands_warn', async () => {
   expect(occurrences(result.stderr, 'warning: Non-numeric value -- ZERO USED')).toBe(3);
 });
 
-test.concurrent('test_divs_substitutes_zero_for_zero_divisors', async () => {
+test.concurrent('DIVS substitutes zero for zero divisors', async () => {
   const source = path.join(PROGRAMS, 'divs-substitutes-zero-for-zero-divisors.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(result.status, result.stderrText).toBe(0);
@@ -330,30 +347,32 @@ test.concurrent('test_divs_substitutes_zero_for_zero_divisors', async () => {
   expectBytes(result.stderr, '');
 });
 
-for (const [id, fixtureName, column, messageFixture, continues] of [
-  ['power-3', 'power_3.b', 9, 'power-domain-and-diagnostics_3.stderr', true],
-] as const) {
-  test.concurrent(`test_power_domain_and_diagnostics[${id}]`, async () => {
-    const message = expectedText(messageFixture);
-    const source = path.join(PROGRAMS, 'power-domain-and-diagnostics', fixtureName);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status === 0).toBe(continues);
-    expectBytes(result.stdout, continues ? '0\ndone\n' : '');
-    expect(
-      contains(result.stderr, expectedText('power-domain-and-diagnostics_5.stderr', { source, column, message })),
-      result.stderrText,
-    ).toBe(true);
-  });
-}
+describe('power domain and diagnostics', () => {
+  for (const [id, fixtureName, column, messageFixture, continues] of [
+    ['power-3', 'power_3.b', 9, 'power-domain-and-diagnostics_3.stderr', true],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const message = expectedText(messageFixture);
+      const source = path.join(PROGRAMS, 'power-domain-and-diagnostics', fixtureName);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status === 0).toBe(continues);
+      expectBytes(result.stdout, continues ? '0\ndone\n' : '');
+      expect(
+        contains(result.stderr, expectedText('power-domain-and-diagnostics_5.stderr', { source, column, message })),
+        result.stderrText,
+      ).toBe(true);
+    });
+  }
+});
 
-test.concurrent('test_randomize_wrong_argument_count', async () => {
+test.concurrent('randomize wrong argument count', async () => {
   const source = path.join(PROGRAMS, 'randomize-wrong-argument-count.b');
   const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
   expect(result.status).not.toBe(0);
   expect(result.stderrText).toContain(expectedText('randomize-wrong-argument-count.stderr', { source }));
 });
 
-test.concurrent('test_bitxor_diagnostics', async () => {
+test.concurrent('BITXOR diagnostics', async () => {
   // Nonnumeric operands count as 0 (TAFC PB201214; see TAFC_OBSERVED).
   const source = path.join(PROGRAMS, 'bitxor-diagnostics/bitxor-variant-2.b');
   const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
@@ -361,23 +380,25 @@ test.concurrent('test_bitxor_diagnostics', async () => {
   expect(result.stderrText).toContain(expectedText('bitxor-diagnostics_2.stderr', { source }));
 });
 
-for (const [id, fixtureName, output] of [
-  ['mod-1', 'mod_1.b', 'x\n'],
-  ['mod-2', 'mod_2.b', '1\n'],
-  ['mod-3', 'mod_3.b', '1\n'],
-]) {
-  test.concurrent(`test_mod_takes_text_as_zero[${id}]`, async () => {
-    // TAFC takes text that is not a number as 0 (tests/tafc/mod-text.b);
-    // a zero divisor returns the dividend as it is, text included
-    // (tests/tafc/zero-divisors.b).
-    const source = path.join(PROGRAMS, 'mod-requires-numeric-operands', fixtureName!);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status).toBe(0);
-    expectBytes(result.stdout, output!);
-  });
-}
+describe('MOD takes text as zero', () => {
+  for (const [id, fixtureName, output] of [
+    ['mod-1', 'mod_1.b', 'x\n'],
+    ['mod-2', 'mod_2.b', '1\n'],
+    ['mod-3', 'mod_3.b', '1\n'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      // TAFC takes text that is not a number as 0 (tests/tafc/mod-text.b);
+      // a zero divisor returns the dividend as it is, text included
+      // (tests/tafc/zero-divisors.b).
+      const source = path.join(PROGRAMS, 'mod-requires-numeric-operands', fixtureName!);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status).toBe(0);
+      expectBytes(result.stdout, output!);
+    });
+  }
+});
 
-test.concurrent('test_trim_takes_the_first_character', async () => {
+test.concurrent('trim takes the first character', async () => {
   // TAFC trims the first character of a longer string
   // (tests/tafc/trim-string.b).
   const source = path.join(PROGRAMS, 'trim-diagnostics/trim_2.b');
@@ -386,7 +407,7 @@ test.concurrent('test_trim_takes_the_first_character', async () => {
   expectBytes(result.stdout, '[ab][ab]\n');
 });
 
-test.concurrent('test_find_diagnostics', async () => {
+test.concurrent('find diagnostics', async () => {
   const c = nativeCompiler();
   for (const [fixtureName, error] of [
     ['find_1.b', expectedText('find-diagnostics.stderr')],
@@ -410,14 +431,14 @@ test.concurrent('test_find_diagnostics', async () => {
   }
 });
 
-test.concurrent('test_swap_diagnostics', async () => {
+test.concurrent('swap diagnostics', async () => {
   const source = path.join(PROGRAMS, 'swap-diagnostics/swap.b');
   const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
   expect(result.status).not.toBe(0);
   expect(contains(result.stderr, expectedText('swap-diagnostics.stderr', { source })), result.stderrText).toBe(true);
 });
 
-test.concurrent('test_ereplace_diagnostics', async () => {
+test.concurrent('EREPLACE diagnostics', async () => {
   const source = path.join(PROGRAMS, 'ereplace-diagnostics/ereplace.b');
   const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
   expect(result.status).not.toBe(0);
@@ -426,7 +447,7 @@ test.concurrent('test_ereplace_diagnostics', async () => {
   );
 });
 
-test.concurrent('test_change_diagnostics', async () => {
+test.concurrent('change diagnostics', async () => {
   const c = nativeCompiler();
   for (const [fixtureName, error] of [
     ['change_1.b', expectedText('change-diagnostics.stderr')],
@@ -439,44 +460,46 @@ test.concurrent('test_change_diagnostics', async () => {
   }
 });
 
-for (const [id, caseNumber, statement, expectedFixture] of [
-  [
-    'convert-a-to-x-in-value',
-    1,
-    "CONVERT 'a' TO 'x' IN Value",
-    'string-mutations-check-conditionally-assigned-targets.stdout',
-  ],
-  [
-    'change-aa-to-x-in-value-2',
-    2,
-    "CHANGE 'aa' TO 'x' IN Value<2>",
-    'string-mutations-check-conditionally-assigned-targets_2.stdout',
-  ],
-] as const) {
-  test.concurrent(`test_string_mutations_check_conditionally_assigned_targets[${id}]`, async () => {
-    const c = nativeCompiler();
-    const binary = path.join(c.directory, 'mutate');
-    const expected = expectedBytes(expectedFixture);
-    const source = path.join(
-      PROGRAMS,
-      'string-mutations-check-conditionally-assigned-targets',
-      `mutate_${caseNumber}.b`,
-    );
-    await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: EXE_ENV });
-    const found = await run([binary, 'found'], { timeout: 5 });
-    expect(found.status).toBe(0);
-    expectBytes(found.stdout, expected);
-    expectBytes(found.stderr, '');
-    const missing = await run([binary, 'missing'], { timeout: 5 });
-    const column = statement.indexOf('Value') + 1;
-    expectUnassignedWarning(
-      missing,
-      expectedText('string-mutations-check-conditionally-assigned-targets.stderr', { source, column }),
-    );
-  });
-}
+describe('string mutations check conditionally assigned targets', () => {
+  for (const [id, caseNumber, statement, expectedFixture] of [
+    [
+      'convert-a-to-x-in-value',
+      1,
+      "CONVERT 'a' TO 'x' IN Value",
+      'string-mutations-check-conditionally-assigned-targets.stdout',
+    ],
+    [
+      'change-aa-to-x-in-value-2',
+      2,
+      "CHANGE 'aa' TO 'x' IN Value<2>",
+      'string-mutations-check-conditionally-assigned-targets_2.stdout',
+    ],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const binary = path.join(c.directory, 'mutate');
+      const expected = expectedBytes(expectedFixture);
+      const source = path.join(
+        PROGRAMS,
+        'string-mutations-check-conditionally-assigned-targets',
+        `mutate_${caseNumber}.b`,
+      );
+      await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: EXE_ENV });
+      const found = await run([binary, 'found'], { timeout: 5 });
+      expect(found.status).toBe(0);
+      expectBytes(found.stdout, expected);
+      expectBytes(found.stderr, '');
+      const missing = await run([binary, 'missing'], { timeout: 5 });
+      const column = statement.indexOf('Value') + 1;
+      expectUnassignedWarning(
+        missing,
+        expectedText('string-mutations-check-conditionally-assigned-targets.stderr', { source, column }),
+      );
+    });
+  }
+});
 
-test.concurrent('test_neg_substitutes_zero', async () => {
+test.concurrent('NEG substitutes zero', async () => {
   const source = path.join(PROGRAMS, 'neg-substitutes-zero.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(result.status, result.stderrText).toBe(0);
@@ -484,7 +507,7 @@ test.concurrent('test_neg_substitutes_zero', async () => {
   expectBytes(result.stderr, expectedText('neg-substitutes-zero.stderr', { source }));
 });
 
-test.concurrent('test_negs_warns_for_nonnumeric_elements', async () => {
+test.concurrent('NEGS warns for nonnumeric elements', async () => {
   const source = path.join(PROGRAMS, 'negs-warns-for-nonnumeric-elements.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(result.status, result.stderrText).toBe(0);
@@ -493,7 +516,7 @@ test.concurrent('test_negs_warns_for_nonnumeric_elements', async () => {
   expectBytes(result.stderr, warning.repeat(2));
 });
 
-test.concurrent('test_abs_diagnostics', async () => {
+test.concurrent('ABS diagnostics', async () => {
   // ABS of text that is not a number returns it unchanged, as TAFC
   // PB201214 does (tests/tafc/abs-non-numeric.b); a wrong argument count
   // is a compile error.
@@ -503,7 +526,7 @@ test.concurrent('test_abs_diagnostics', async () => {
   expect(result.stderrText).toContain(expectedText('abs-diagnostics_2.stderr', { source }));
 });
 
-test.concurrent('test_implicit_format_reports_uninitialized_mask_at_read', async () => {
+test.concurrent('implicit format reports uninitialized mask at read', async () => {
   const source = path.join(PROGRAMS, 'implicit-format-reports-uninitialized-mask-at-read.b');
   const result = await nativeCompiler().compileAndRun(source);
   expectUnassignedWarning(
@@ -512,14 +535,14 @@ test.concurrent('test_implicit_format_reports_uninitialized_mask_at_read', async
   );
 });
 
-test.concurrent('test_index_diagnostics', async () => {
+test.concurrent('index diagnostics', async () => {
   const source = path.join(PROGRAMS, 'index-diagnostics/index.b');
   const result = await run([...CLI, source, '-o', nativeCompiler().cFile]);
   expect(result.status).not.toBe(0);
   expect(result.stderrText).toContain(expectedText('index-diagnostics.stderr', { source }));
 });
 
-test.concurrent('test_division_by_zero', async () => {
+test.concurrent('division by zero', async () => {
   const source = path.join(PROGRAMS, 'division-by-zero.b');
   const result = await nativeCompiler().compileAndRun(source);
   // TAFC warns and continues (TAFC-CROSSCHECK.md section 3).
@@ -527,20 +550,22 @@ test.concurrent('test_division_by_zero', async () => {
   expect(contains(result.stderr, expectedText('division-by-zero.stderr', { source })), result.stderrText).toBe(true);
 });
 
-for (const fixtureName of ['div_1.b', 'div_2.b', 'div_3.b']) {
-  test.concurrent(`test_div_takes_text_and_zero_divisors_as_zero[${fixtureName}]`, async () => {
-    const source = path.join(PROGRAMS, 'div-requires-nonzero-numeric-operands', fixtureName);
-    const result = await nativeCompiler().compileAndRun(source);
-    // TAFC PB201214 gives 0 for text without a warning
-    // (tests/tafc/zero-positions.b); for DIV(7, 0.0) it prints 0.0inf,
-    // for which jbcc gives 0.
-    expect(result.status).toBe(0);
-    expectBytes(result.stdout, '0\n');
-    expectBytes(result.stderr, '');
-  });
-}
+describe('DIV takes text and zero divisors as zero', () => {
+  for (const fixtureName of ['div_1.b', 'div_2.b', 'div_3.b']) {
+    test.concurrent(fixtureName, async () => {
+      const source = path.join(PROGRAMS, 'div-requires-nonzero-numeric-operands', fixtureName);
+      const result = await nativeCompiler().compileAndRun(source);
+      // TAFC PB201214 gives 0 for text without a warning
+      // (tests/tafc/zero-positions.b); for DIV(7, 0.0) it prints 0.0inf,
+      // for which jbcc gives 0.
+      expect(result.status).toBe(0);
+      expectBytes(result.stdout, '0\n');
+      expectBytes(result.stderr, '');
+    });
+  }
+});
 
-test.concurrent('test_compound_division_by_zero', async () => {
+test.concurrent('compound division by zero', async () => {
   const source = path.join(PROGRAMS, 'compound-division-by-zero.b');
   const result = await nativeCompiler().compileAndRun(source);
   // TAFC warns and continues (TAFC-CROSSCHECK.md section 3).
@@ -550,7 +575,7 @@ test.concurrent('test_compound_division_by_zero', async () => {
   );
 });
 
-test.concurrent('test_insert_locations', async () => {
+test.concurrent('insert locations', async () => {
   const c = nativeCompiler();
   const fixtures = path.join(PROGRAMS, 'insert-locations');
   const source = path.join(fixtures, 'main.b');
@@ -570,7 +595,7 @@ test.concurrent('test_insert_locations', async () => {
   expect(contains(result.stderr, expectedText('insert-locations_3.stderr', { header })), result.stderrText).toBe(true);
 });
 
-test.concurrent('test_remove_shared_cursor', async () => {
+test.concurrent('remove shared cursor', async () => {
   const caller = path.join(PROGRAMS, 'remove-shared-cursor/caller.b');
   const sub = path.join(PROGRAMS, 'remove-shared-cursor/take.b');
   const result = await nativeCompiler().compileAndRun([caller, sub]);
@@ -578,40 +603,44 @@ test.concurrent('test_remove_shared_cursor', async () => {
   expectBytes(result.stdout, expectedBytes('remove-shared-cursor.stdout'));
 });
 
-for (const [id, fixtureName, messageFixture] of [
-  ['bad-1', 'bad_1.b', 'remove-expression-diagnostics.stderr'],
-  ['bad-2', 'bad_2.b', 'remove-expression-diagnostics_2.stderr'],
-]) {
-  test.concurrent(`test_remove_expression_diagnostics[${id}]`, async () => {
-    const message = expectedText(messageFixture!);
-    const source = path.join(PROGRAMS, 'remove-expression-diagnostics', fixtureName!);
-    const result = await run([...CLI, '--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(source + message);
-  });
-}
+describe('remove expression diagnostics', () => {
+  for (const [id, fixtureName, messageFixture] of [
+    ['bad-1', 'bad_1.b', 'remove-expression-diagnostics.stderr'],
+    ['bad-2', 'bad_2.b', 'remove-expression-diagnostics_2.stderr'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const message = expectedText(messageFixture!);
+      const source = path.join(PROGRAMS, 'remove-expression-diagnostics', fixtureName!);
+      const result = await run([...CLI, '--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(source + message);
+    });
+  }
+});
 
-for (const [id, fixtureName, column] of [
-  ['statement-first', 'statement-first.b', 19],
-  ['expression-first', 'expression-first.b', 16],
-] as const) {
-  test.concurrent(`test_remove_checks_conditionally_assigned_source[${id}]`, async () => {
-    const c = nativeCompiler();
-    const binary = path.join(c.directory, 'remove');
-    const fixtures = path.join(PROGRAMS, 'remove-checks-conditionally-assigned-source');
-    const source = path.join(fixtures, fixtureName);
-    await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: EXE_ENV });
-    const hit = await run([binary, 'hit'], { timeout: 5 });
-    expect(hit.status).toBe(0);
-    expectBytes(hit.stdout, expectedBytes('remove-checks-conditionally-assigned-source.stdout'));
-    expectBytes(hit.stderr, '');
-    const miss = await run([binary, 'miss'], { timeout: 5 });
-    expectUnassignedWarning(
-      miss,
-      expectedText('remove-checks-conditionally-assigned-source.stderr', { source, column }),
-    );
-  });
-}
+describe('remove checks conditionally assigned source', () => {
+  for (const [id, fixtureName, column] of [
+    ['statement-first', 'statement-first.b', 19],
+    ['expression-first', 'expression-first.b', 16],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const binary = path.join(c.directory, 'remove');
+      const fixtures = path.join(PROGRAMS, 'remove-checks-conditionally-assigned-source');
+      const source = path.join(fixtures, fixtureName);
+      await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: EXE_ENV });
+      const hit = await run([binary, 'hit'], { timeout: 5 });
+      expect(hit.status).toBe(0);
+      expectBytes(hit.stdout, expectedBytes('remove-checks-conditionally-assigned-source.stdout'));
+      expectBytes(hit.stderr, '');
+      const miss = await run([binary, 'miss'], { timeout: 5 });
+      expectUnassignedWarning(
+        miss,
+        expectedText('remove-checks-conditionally-assigned-source.stderr', { source, column }),
+      );
+    });
+  }
+});
 
 // Element-wise operations, REUSE and integer overflow as TAFC PB201214 runs
 // them under prime (observed reference run; TAFC-CROSSCHECK.md sections 2
@@ -621,16 +650,18 @@ for (const [id, fixtureName, column] of [
 // output without its warning lines, which jbcc writes to stderr. The
 // programs are listed in tests/tafc_observed.ts (tools/probe_coverage.ts
 // reads them too).
-for (const [name, warns] of TAFC_OBSERVED) {
-  test.concurrent(`test_element_operations_follow_tafc[${name}]`, async () => {
-    const source = path.join(PROGRAMS, name);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status, result.stderrText).toBe(0);
-    expectBytes(result.stdout, readFileSync(source.replace(/\.b$/, '.stdout')));
-    if (warns) {
-      expect(contains(result.stderr, 'warning')).toBe(true);
-    } else {
-      expectBytes(result.stderr, '');
-    }
-  });
-}
+describe('element operations follow TAFC', () => {
+  for (const [name, warns] of TAFC_OBSERVED) {
+    test.concurrent(name, async () => {
+      const source = path.join(PROGRAMS, name);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status, result.stderrText).toBe(0);
+      expectBytes(result.stdout, readFileSync(source.replace(/\.b$/, '.stdout')));
+      if (warns) {
+        expect(contains(result.stderr, 'warning')).toBe(true);
+      } else {
+        expectBytes(result.stderr, '');
+      }
+    });
+  }
+});

@@ -1,5 +1,5 @@
 // A port of tests/test_control_flow.py.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -72,7 +72,7 @@ const P = (...parts: string[]): string => path.join(ROOT, ...parts);
 
 // --------------------------------------------------------------- tests
 
-test.concurrent('test_matbuild_diagnostics', async () => {
+test.concurrent('MATBUILD diagnostics', async () => {
   const c = nativeCompiler();
   let source = P('tests/programs/matbuild-missing-array.b');
   const build = await jbcc([source, '-o', c.cFile]);
@@ -89,7 +89,7 @@ test.concurrent('test_matbuild_diagnostics', async () => {
   }
 });
 
-test.concurrent('test_matparse_diagnostics', async () => {
+test.concurrent('MATPARSE diagnostics', async () => {
   const c = nativeCompiler();
   let source = P('tests/programs/matparse-missing-array.b');
   const build = await jbcc([source, '-o', c.cFile]);
@@ -106,34 +106,38 @@ test.concurrent('test_matparse_diagnostics', async () => {
   }
 });
 
-for (const program of ['fibonacci', 'factorial', 'rule110', 'fizzbuzz', 'sieve', 'hanoi', 'polish-calc', 'maze']) {
-  test.concurrent(`test_example_program[${program}]`, async () => {
-    const source = P('tests/programs', `${program}.b`);
-    const result = await nativeCompiler().compileAndRun(source);
-    expectRun(result, 0, expectedBytes(`${program}.stdout`), '');
-  });
-}
+describe('example program', () => {
+  for (const program of ['fibonacci', 'factorial', 'rule110', 'fizzbuzz', 'sieve', 'hanoi', 'polish-calc', 'maze']) {
+    test.concurrent(program, async () => {
+      const source = P('tests/programs', `${program}.b`);
+      const result = await nativeCompiler().compileAndRun(source);
+      expectRun(result, 0, expectedBytes(`${program}.stdout`), '');
+    });
+  }
+});
 
-for (const [args, code, expected] of [
-  [['3', '4', '+', '2', 'x'], 0, '3 4 + 2 x = 14\n'],
-  [['3 4 + 2 *'], 0, '3 4 + 2 * = 14\n'],
-  [['2', '10', '^', '1', '-'], 0, '2 10 ^ 1 - = 1023\n'],
-  [['5', 'dup', 'x', 'neg'], 0, '5 dup x neg = -25\n'],
-  [['1', '2', 'swap', '-'], 0, '1 2 swap - = 1\n'],
-  [['1.5', '2.25', '+'], 0, '1.5 2.25 + = 3.75\n'],
-  [['1', '0', '/'], 1, '1 0 /: division by zero\n'],
-  [['1', '+'], 1, '1 +: + needs 2 numbers, the stack has 1\n'],
-  [['1', '2'], 1, '1 2: 2 numbers left on the stack: 1 2\n'],
-  [['1', 'foo'], 1, '1 foo: unknown token foo\n'],
-] as const) {
-  test.concurrent(`test_polish_calc_takes_its_expression_from_the_command_line[${args.join(' ')}]`, async () => {
-    const source = P('tests/programs/polish-calc.b');
-    const result = await nativeCompiler().compileAndRun(source, { args });
-    expectRun(result, code, expected, '');
-  });
-}
+describe('polish calc takes its expression from the command line', () => {
+  for (const [args, code, expected] of [
+    [['3', '4', '+', '2', 'x'], 0, '3 4 + 2 x = 14\n'],
+    [['3 4 + 2 *'], 0, '3 4 + 2 * = 14\n'],
+    [['2', '10', '^', '1', '-'], 0, '2 10 ^ 1 - = 1023\n'],
+    [['5', 'dup', 'x', 'neg'], 0, '5 dup x neg = -25\n'],
+    [['1', '2', 'swap', '-'], 0, '1 2 swap - = 1\n'],
+    [['1.5', '2.25', '+'], 0, '1.5 2.25 + = 3.75\n'],
+    [['1', '0', '/'], 1, '1 0 /: division by zero\n'],
+    [['1', '+'], 1, '1 +: + needs 2 numbers, the stack has 1\n'],
+    [['1', '2'], 1, '1 2: 2 numbers left on the stack: 1 2\n'],
+    [['1', 'foo'], 1, '1 foo: unknown token foo\n'],
+  ] as const) {
+    test.concurrent(`${args.join(' ')}`, async () => {
+      const source = P('tests/programs/polish-calc.b');
+      const result = await nativeCompiler().compileAndRun(source, { args });
+      expectRun(result, code, expected, '');
+    });
+  }
+});
 
-test.concurrent('test_run_passes_the_arguments_after_double_dash_to_the_program', async () => {
+test.concurrent('run passes the arguments after double dash to the program', async () => {
   // Everything after the first -- goes to the program, a later -- too.
   const c = nativeCompiler();
   const source = P('tests/programs/polish-calc.b');
@@ -153,7 +157,7 @@ test.concurrent('test_run_passes_the_arguments_after_double_dash_to_the_program'
   }
 });
 
-test.concurrent('test_arguments_after_double_dash_need_run', async () => {
+test.concurrent('arguments after double dash need run', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/polish-calc.b');
   const result = await jbcc([source, '-o', c.cFile, '--', '1']);
@@ -172,31 +176,35 @@ const MAZE_5_BY_3_SEED_42 = `\
 +--+--+--+--+  +
 `;
 
-for (const [args, code, expected] of [
-  [['5', '3', '42'], 0, MAZE_5_BY_3_SEED_42],
-  [['1', '1'], 0, '+  +\n|  |\n+  +\n'],
-  [['0'], 1, 'usage: maze [width [height [seed]]]\n'],
-] as const) {
-  test.concurrent(`test_maze_takes_size_and_seed_from_the_command_line[${args.join(' ')}]`, async () => {
-    const source = P('tests/programs/maze.b');
-    const result = await nativeCompiler().compileAndRun(source, { args });
-    expectRun(result, code, expected, '');
-  });
-}
-
-for (const program of ['map-coloring']) {
-  test.concurrent(`test_example_program_with_input[${program}]`, async () => {
-    // A program in its own folder, with NAME.input as standard input and
-    // NAME.output as the exact expected standard output.
-    const folder = P('tests/programs', program);
-    const result = await nativeCompiler().compileAndRun(path.join(folder, `${program}.b`), {
-      stdin: readFileSync(path.join(folder, `${program}.input`)),
+describe('maze takes size and seed from the command line', () => {
+  for (const [args, code, expected] of [
+    [['5', '3', '42'], 0, MAZE_5_BY_3_SEED_42],
+    [['1', '1'], 0, '+  +\n|  |\n+  +\n'],
+    [['0'], 1, 'usage: maze [width [height [seed]]]\n'],
+  ] as const) {
+    test.concurrent(`${args.join(' ')}`, async () => {
+      const source = P('tests/programs/maze.b');
+      const result = await nativeCompiler().compileAndRun(source, { args });
+      expectRun(result, code, expected, '');
     });
-    expectRun(result, 0, readFileSync(path.join(folder, `${program}.output`)), '');
-  });
-}
+  }
+});
 
-test.concurrent('test_exit_status_from_subroutine', async () => {
+describe('example program with input', () => {
+  for (const program of ['map-coloring']) {
+    test.concurrent(program, async () => {
+      // A program in its own folder, with NAME.input as standard input and
+      // NAME.output as the exact expected standard output.
+      const folder = P('tests/programs', program);
+      const result = await nativeCompiler().compileAndRun(path.join(folder, `${program}.b`), {
+        stdin: readFileSync(path.join(folder, `${program}.input`)),
+      });
+      expectRun(result, 0, readFileSync(path.join(folder, `${program}.output`)), '');
+    });
+  }
+});
+
+test.concurrent('exit status from subroutine', async () => {
   const c = nativeCompiler();
   const main = P('tests/routines/exit-status/main.b');
   let sub = P('tests/routines/exit-status/finish.b');
@@ -210,7 +218,7 @@ test.concurrent('test_exit_status_from_subroutine', async () => {
   expectBytesIn(result.stderr, 'warning: Non-numeric value -- ZERO USED');
 });
 
-test.concurrent('test_stop_and_abort_from_main', async () => {
+test.concurrent('STOP and ABORT from main', async () => {
   // TAFC PB201214 (tests/tafc/group1-functions.b): STOP and ABORT end
   // with status 0; a message it knows prints on stdout and ends with its
   // number less 150, and any other is reported on stderr as not found.
@@ -226,19 +234,21 @@ test.concurrent('test_stop_and_abort_from_main', async () => {
   }
 });
 
-for (const [id, fixtureName, status, stdout, stderr] of [
-  ['finish-1', 'finish_1.b', 51, ' ** Error [ 201 ] ** \nUnable to open file data\n', ''],
-  ['finish-2', 'finish_2.b', 0, '', '!!! Error message missing not found !!!\n'],
-] as const) {
-  test.concurrent(`test_stop_and_abort_from_routine[${id}]`, async () => {
-    const main = P('tests/routines/stop-and-abort/main.b');
-    const sub = P('tests/programs/stop-and-abort-from-routine', fixtureName);
-    const result = await nativeCompiler().compileAndRun([main, sub]);
-    expectRun(result, status, stdout, stderr);
-  });
-}
+describe('STOP and ABORT from routine', () => {
+  for (const [id, fixtureName, status, stdout, stderr] of [
+    ['finish-1', 'finish_1.b', 51, ' ** Error [ 201 ] ** \nUnable to open file data\n', ''],
+    ['finish-2', 'finish_2.b', 0, '', '!!! Error message missing not found !!!\n'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const main = P('tests/routines/stop-and-abort/main.b');
+      const sub = P('tests/programs/stop-and-abort-from-routine', fixtureName);
+      const result = await nativeCompiler().compileAndRun([main, sub]);
+      expectRun(result, status, stdout, stderr);
+    });
+  }
+});
 
-test.concurrent('test_stop_missing_message_argument', async () => {
+test.concurrent('STOP missing message argument', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/stop-missing-message-argument.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -246,7 +256,7 @@ test.concurrent('test_stop_missing_message_argument', async () => {
   expect(result.stderrText).toContain(expectedText('stop-missing-message-argument.stderr', { source }));
 });
 
-test.concurrent('test_mismatched_next_counter', async () => {
+test.concurrent('mismatched next counter', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/mismatched-next.b');
   const binary = path.join(c.directory, 'program');
@@ -261,27 +271,29 @@ test.concurrent('test_mismatched_next_counter', async () => {
   expect(latin1(result.stdout)).toBe(latin1(expectedBytes('mismatched-next-counter.stdout')));
 });
 
-for (const [id, caseNumber, keyword] of [
-  ['exit', 1, 'EXIT'],
-  ['break', 2, 'BREAK'],
-] as const) {
-  test.concurrent(`test_loop_exit_control_flow_diagnostics[${id}]`, async () => {
-    const c = nativeCompiler();
-    const binary = path.join(c.directory, 'program');
-    let source = P('tests/programs/loop-exit-control-flow-diagnostics', `exit_${caseNumber}.b`);
-    const result = await c.compileAndRun(source);
-    expectUnassignedWarning(result, expectedText('loop-exit-control-flow-diagnostics.stderr', { source }));
-    source = P('tests/programs/loop-exit-control-flow-diagnostics', `exit-variant-2_${caseNumber}.b`);
-    const build = await jbcc(['--exe', source, '-o', binary]);
-    expect(build.status, build.stderrText).toBe(0);
-    expect(build.stderrText).toContain(
-      expectedText('loop-exit-control-flow-diagnostics_2.stderr', { source, keyword }),
-    );
-    expect(latin1(await stdoutOf([binary]))).toBe(latin1(expectedBytes('loop-exit-control-flow-diagnostics.stdout')));
-  });
-}
+describe('loop exit control flow diagnostics', () => {
+  for (const [id, caseNumber, keyword] of [
+    ['exit', 1, 'EXIT'],
+    ['break', 2, 'BREAK'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const binary = path.join(c.directory, 'program');
+      let source = P('tests/programs/loop-exit-control-flow-diagnostics', `exit_${caseNumber}.b`);
+      const result = await c.compileAndRun(source);
+      expectUnassignedWarning(result, expectedText('loop-exit-control-flow-diagnostics.stderr', { source }));
+      source = P('tests/programs/loop-exit-control-flow-diagnostics', `exit-variant-2_${caseNumber}.b`);
+      const build = await jbcc(['--exe', source, '-o', binary]);
+      expect(build.status, build.stderrText).toBe(0);
+      expect(build.stderrText).toContain(
+        expectedText('loop-exit-control-flow-diagnostics_2.stderr', { source, keyword }),
+      );
+      expect(latin1(await stdoutOf([binary]))).toBe(latin1(expectedBytes('loop-exit-control-flow-diagnostics.stdout')));
+    });
+  }
+});
 
-test.concurrent('test_scalar_reads_after_loop_check_earlier_iterations', async () => {
+test.concurrent('scalar reads after loop check earlier iterations', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/loop-scalar-read.b');
   const binary = path.join(c.directory, 'loop');
@@ -297,7 +309,7 @@ test.concurrent('test_scalar_reads_after_loop_check_earlier_iterations', async (
   }
 });
 
-test.concurrent('test_continue_outside_loop', async () => {
+test.concurrent('continue outside loop', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/continue-outside-loop.b');
   const binary = path.join(c.directory, 'program');
@@ -307,7 +319,7 @@ test.concurrent('test_continue_outside_loop', async () => {
   expect(latin1(await stdoutOf([binary]))).toBe(latin1(expectedBytes('continue-outside-loop.stdout')));
 });
 
-test.concurrent('test_stray_end_after_final_end_warns', async () => {
+test.concurrent('stray end after final end warns', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/stray-end-after-final-end.b');
   const binary = path.join(c.directory, 'program');
@@ -317,7 +329,7 @@ test.concurrent('test_stray_end_after_final_end_warns', async () => {
   expect(latin1(await stdoutOf([binary]))).toBe('ran\n');
 });
 
-test.concurrent('test_text_after_final_end_is_an_error', async () => {
+test.concurrent('text after final end is an error', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/text-after-final-end.b');
   const build = await jbcc([source, '-o', path.join(c.directory, 'program.c')]);
@@ -325,7 +337,7 @@ test.concurrent('test_text_after_final_end_is_an_error', async () => {
   expect(build.stderrText).toContain(`${source}:3:1: unexpected text after final END`);
 });
 
-test.concurrent('test_loop_control_does_not_use_the_gosub_callers_loop', async () => {
+test.concurrent('loop control does not use the GOSUB callers loop', async () => {
   // The 201015.001 reference emits no jump for either statement here.
   const c = nativeCompiler();
   const source = P('tests/programs/gosub-loop-control.b');
@@ -340,7 +352,7 @@ test.concurrent('test_loop_control_does_not_use_the_gosub_callers_loop', async (
   expectRun(result, 0, expectedBytes('loop-control-does-not-use-the-gosub-callers-loop.stdout'), '');
 });
 
-test.concurrent('test_conditional_expression_requires_else', async () => {
+test.concurrent('conditional expression requires else', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/conditional-missing-else.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -348,14 +360,14 @@ test.concurrent('test_conditional_expression_requires_else', async () => {
   expect(result.stderrText).toContain(expectedText('conditional-expression-requires-else.stderr', { source }));
 });
 
-test.concurrent('test_clear_resets_local_storage_and_preserves_shared_slots', async () => {
+test.concurrent('CLEAR resets local storage and preserves shared slots', async () => {
   const main = P('tests/routines/clear-storage/main.b');
   const reset = P('tests/routines/clear-storage/reset.b');
   const result = await nativeCompiler().compileAndRun([main, reset]);
   expectRun(result, 0, expectedBytes('clear-resets-local-storage-and-preserves-shared-slots.stdout'), '');
 });
 
-test.concurrent('test_clear_requires_a_path_that_initializes_the_local', async () => {
+test.concurrent('CLEAR requires a path that initializes the local', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/clear-unassigned-local.b');
   const result = await jbcc(['--reject-unassigned-reads', source, '-o', c.cFile]);
@@ -363,14 +375,14 @@ test.concurrent('test_clear_requires_a_path_that_initializes_the_local', async (
   expect(result.stderrText).toBe(expectedText('clear-requires-a-path-that-initializes-the-local.stderr', { source }));
 });
 
-test.concurrent('test_increment_and_decrement_expression_values', async () => {
+test.concurrent('increment and decrement expression values', async () => {
   const source = P('tests/programs/increment-and-decrement-expression-values/step.b');
   const routine = P('tests/programs/increment-and-decrement-expression-values/show-steps.b');
   const result = await nativeCompiler().compileAndRun([source, routine]);
   expectRun(result, 0, expectedBytes('increment-and-decrement-expression-values.stdout'), '');
 });
 
-test.concurrent('test_increment_and_decrement_diagnostics', async () => {
+test.concurrent('increment and decrement diagnostics', async () => {
   const c = nativeCompiler();
   for (const [fixtureName, message] of [
     ['step_1.b', expectedText('increment-and-decrement-diagnostics.stderr')],
@@ -392,7 +404,7 @@ test.concurrent('test_increment_and_decrement_diagnostics', async () => {
   expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
 });
 
-test.concurrent('test_spaced_concatenating_assignment_requires_initial_value', async () => {
+test.concurrent('spaced concatenating assignment requires initial value', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/spaced-concatenating-assignment-requires-initial-value.b');
   const result = await jbcc(['--reject-unassigned-reads', source, '-o', c.cFile]);
@@ -402,28 +414,30 @@ test.concurrent('test_spaced_concatenating_assignment_requires_initial_value', a
   );
 });
 
-for (const [id, fixtureName, expectedFixture] of [
-  ['compound-1', 'compound_1.b', 'compound-assignment-checks-conditionally-assigned-target.stdout'],
-  ['compound-2', 'compound_2.b', 'compound-assignment-checks-conditionally-assigned-target_2.stdout'],
-  ['compound-3', 'compound_3.b', 'compound-assignment-checks-conditionally-assigned-target_3.stdout'],
-] as const) {
-  test.concurrent(`test_compound_assignment_checks_conditionally_assigned_target[${id}]`, async () => {
-    const c = nativeCompiler();
-    const binary = path.join(c.directory, 'compound');
-    const expected = expectedBytes(expectedFixture);
-    const source = P('tests/programs/compound-assignment-checks-conditionally-assigned-target', fixtureName);
-    await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: STRICT_ENV() });
-    const hit = await run([binary, 'hit'], { timeout: 5 });
-    expectRun(hit, 0, expected, '');
-    const miss = await run([binary, 'miss'], { timeout: 5 });
-    expectUnassignedWarning(
-      miss,
-      expectedText('compound-assignment-checks-conditionally-assigned-target.stderr', { source }),
-    );
-  });
-}
+describe('compound assignment checks conditionally assigned target', () => {
+  for (const [id, fixtureName, expectedFixture] of [
+    ['compound-1', 'compound_1.b', 'compound-assignment-checks-conditionally-assigned-target.stdout'],
+    ['compound-2', 'compound_2.b', 'compound-assignment-checks-conditionally-assigned-target_2.stdout'],
+    ['compound-3', 'compound_3.b', 'compound-assignment-checks-conditionally-assigned-target_3.stdout'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const binary = path.join(c.directory, 'compound');
+      const expected = expectedBytes(expectedFixture);
+      const source = P('tests/programs/compound-assignment-checks-conditionally-assigned-target', fixtureName);
+      await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: STRICT_ENV() });
+      const hit = await run([binary, 'hit'], { timeout: 5 });
+      expectRun(hit, 0, expected, '');
+      const miss = await run([binary, 'miss'], { timeout: 5 });
+      expectUnassignedWarning(
+        miss,
+        expectedText('compound-assignment-checks-conditionally-assigned-target.stderr', { source }),
+      );
+    });
+  }
+});
 
-test.concurrent('test_indexed_jump_selector', async () => {
+test.concurrent('indexed jump selector', async () => {
   const c = nativeCompiler();
   const fn = P('tests/programs/indexed-jump-selector/pick.b');
   let source = P('tests/programs/indexed-jump-selector/dispatch.b');
@@ -444,7 +458,7 @@ test.concurrent('test_indexed_jump_selector', async () => {
   }
 });
 
-test.concurrent('test_indexed_jump_range', async () => {
+test.concurrent('indexed jump range', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/indexed-jump-range.b');
   let result = await c.compileAndRun(source);
@@ -462,7 +476,7 @@ test.concurrent('test_indexed_jump_range', async () => {
   expect(latin1(result.stderr)).toBe('');
 });
 
-test.concurrent('test_jump_discards_step_when_reentering_a_completed_for', async () => {
+test.concurrent('jump discards step when reentering a completed for', async () => {
   const source = P('tests/programs/jump-discards-step-when-reentering-a-completed-for.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(result.status).toBe(1);
@@ -474,7 +488,7 @@ test.concurrent('test_jump_discards_step_when_reentering_a_completed_for', async
   );
 });
 
-test.concurrent('test_next_after_jump_requires_assigned_counter', async () => {
+test.concurrent('next after jump requires assigned counter', async () => {
   const source = P('tests/programs/next-after-jump-requires-assigned-counter.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(
@@ -485,7 +499,7 @@ test.concurrent('test_next_after_jump_requires_assigned_counter', async () => {
   expectUnassignedWarning(result, expectedText('next-after-jump-requires-assigned-counter.stderr', { source }));
 });
 
-test.concurrent('test_return_to_unwinds_subroutine', async () => {
+test.concurrent('return to unwinds subroutine', async () => {
   const main = P('tests/programs/return-to-unwinds-subroutine/main.b');
   const sub = P('tests/programs/return-to-unwinds-subroutine/sub.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
@@ -493,14 +507,14 @@ test.concurrent('test_return_to_unwinds_subroutine', async () => {
   expect(latin1(result.stdout)).toBe(latin1(expectedBytes('return-to-unwinds-subroutine.stdout')));
 });
 
-test.concurrent('test_return_to_without_caller', async () => {
+test.concurrent('return to without caller', async () => {
   const main = P('tests/programs/return-to-without-caller.b');
   const result = await nativeCompiler().compileAndRun(main);
   expect(result.status).not.toBe(0);
   expectBytesIn(result.stderr, expectedText('return-to-without-caller.stderr', { main }));
 });
 
-test.concurrent('test_return_to_bypasses_for_header_with_explicit_step', async () => {
+test.concurrent('return to bypasses for header with explicit step', async () => {
   const main = P('tests/programs/return-to-bypasses-for-header-with-explicit-step.b');
   const result = await nativeCompiler().compileAndRun(main);
   expectRun(
@@ -511,7 +525,7 @@ test.concurrent('test_return_to_bypasses_for_header_with_explicit_step', async (
   );
 });
 
-test.concurrent('test_deferred_convert_target_fails_only_when_reached', async () => {
+test.concurrent('deferred convert target fails only when reached', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/deferred-convert-target.b');
   const binary = path.join(c.directory, 'program');
@@ -531,7 +545,7 @@ test.concurrent('test_deferred_convert_target_fails_only_when_reached', async ()
   expectBytesIn(reached.stderr, "warning: unassigned variable 'Display' -- NULL USED");
 });
 
-test.concurrent('test_deferred_scalar_read_warns_and_fails_only_when_reached', async () => {
+test.concurrent('deferred scalar read warns and fails only when reached', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/deferred-scalar-read-warns-and-fails-only-when-reached.b');
   const binary = path.join(c.directory, 'program');
@@ -557,7 +571,7 @@ test.concurrent('test_deferred_scalar_read_warns_and_fails_only_when_reached', a
   }
 });
 
-test.concurrent('test_deferred_compound_assignment_checks_previous_value_when_reached', async () => {
+test.concurrent('deferred compound assignment checks previous value when reached', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/deferred-compound-assignment.b');
   const binary = path.join(c.directory, 'program');
@@ -588,7 +602,7 @@ test.concurrent('test_deferred_compound_assignment_checks_previous_value_when_re
   }
 });
 
-test.concurrent('test_deferred_reads_still_reject_unknown_functions', async () => {
+test.concurrent('deferred reads still reject unknown functions', async () => {
   const c = nativeCompiler();
   const source = P('tests/programs/deferred-reads-still-reject-unknown-functions.b');
   const result = await jbcc(['--defer-unassigned-reads', source, '-o', c.cFile]);
@@ -596,7 +610,7 @@ test.concurrent('test_deferred_reads_still_reject_unknown_functions', async () =
   expect(result.stderrText).toBe(expectedText('deferred-reads-still-reject-unknown-functions.stderr', { source }));
 });
 
-test.concurrent('test_common_storage', async () => {
+test.concurrent('COMMON storage', async () => {
   const c = nativeCompiler();
   const caller = P('tests/routines/common-storage/caller.b');
   let sub = P('tests/routines/common-storage/sub.b');
@@ -610,27 +624,26 @@ test.concurrent('test_common_storage', async () => {
   expectRun(result, 0, 'caller\tmatrix\t0\t0\n', '');
 });
 
-for (const fixtureName of ['conflict_1.b', 'conflict_2.b', 'conflict_3.b', 'conflict_4.b']) {
-  test.concurrent(
-    `test_conflicting_common_declarations[${fixtureName.replace('_', '-').replace('.b', '')}]`,
-    async () => {
+describe('conflicting COMMON declarations', () => {
+  for (const fixtureName of ['conflict_1.b', 'conflict_2.b', 'conflict_3.b', 'conflict_4.b']) {
+    test.concurrent(`${fixtureName.replace('_', '-').replace('.b', '')}`, async () => {
       const c = nativeCompiler();
       const source = P('tests/routines/conflicting-common-declarations', fixtureName);
       const result = await jbcc([source, '-o', c.cFile]);
       expect(result.status).not.toBe(0);
       expect(result.stderrText).toContain(expectedText('conflicting-common-declarations.stderr', { source }));
-    },
-  );
-}
+    });
+  }
+});
 
-test.concurrent('test_common_member_keeps_first_slot_when_dimensioned_later', async () => {
+test.concurrent('COMMON member keeps first slot when dimensioned later', async () => {
   const main = P('tests/routines/common-member-keeps-first-slot-when-dimensioned-later/main.b');
   const sub = P('tests/routines/common-member-keeps-first-slot-when-dimensioned-later/update.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
   expectRun(result, 0, expectedBytes('common-member-keeps-first-slot-when-dimensioned-later.stdout'), '');
 });
 
-test.concurrent('test_repeated_include_reuses_common_matrix_slots', async () => {
+test.concurrent('repeated include reuses COMMON matrix slots', async () => {
   const main = P('tests/routines/repeated-include-reuses-common-matrix-slots/main.b');
   const sub = P('tests/routines/repeated-include-reuses-common-matrix-slots/check.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
@@ -639,17 +652,19 @@ test.concurrent('test_repeated_include_reuses_common_matrix_slots', async () => 
   expect(latin1(result.stderr)).toBe('');
 });
 
-for (const fixtureName of ['bad.b', 'bad-variant-2_1.b', 'bad-variant-2_2.b']) {
-  test.concurrent(`test_repeated_common_matrix_keeps_first_dimensions[${fixtureName}]`, async () => {
-    // TAFC keeps the dimensions a COMMON matrix was first given
-    // (tests/tafc/common-dims.b).
-    const source = P('tests/routines/repeated-common-matrix-keeps-first-dimensions', fixtureName);
-    const result = await nativeCompiler().compileAndRun(source);
-    expectRun(result, 0, '', '');
-  });
-}
+describe('repeated COMMON matrix keeps first dimensions', () => {
+  for (const fixtureName of ['bad.b', 'bad-variant-2_1.b', 'bad-variant-2_2.b']) {
+    test.concurrent(fixtureName, async () => {
+      // TAFC keeps the dimensions a COMMON matrix was first given
+      // (tests/tafc/common-dims.b).
+      const source = P('tests/routines/repeated-common-matrix-keeps-first-dimensions', fixtureName);
+      const result = await nativeCompiler().compileAndRun(source);
+      expectRun(result, 0, '', '');
+    });
+  }
+});
 
-test.concurrent('test_dim_reuses_named_and_unnamed_common_matrix_slots', async () => {
+test.concurrent('DIM reuses named and unnamed COMMON matrix slots', async () => {
   const main = P('tests/routines/dim-reuses-named-and-unnamed-common-matrix-slots/main.b');
   const sub = P('tests/routines/dim-reuses-named-and-unnamed-common-matrix-slots/update.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
@@ -658,7 +673,7 @@ test.concurrent('test_dim_reuses_named_and_unnamed_common_matrix_slots', async (
   expect(latin1(result.stderr)).toBe('');
 });
 
-test.concurrent('test_dim_rejects_a_common_matrix_rank_change', async () => {
+test.concurrent('DIM rejects a COMMON matrix rank change', async () => {
   const c = nativeCompiler();
   const source = P('tests/routines/dim-rejects-a-common-matrix-rank-change.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -666,32 +681,36 @@ test.concurrent('test_dim_rejects_a_common_matrix_rank_change', async () => {
   expect(result.stderrText).toBe(expectedText('dim-rejects-a-common-matrix-rank-change.stderr', { source }));
 });
 
-for (const [id, fixtureName] of [
-  ['subscripts-1', 'subscripts_1.b'],
-  ['subscripts-2', 'subscripts_2.b'],
-] as const) {
-  test.concurrent(`test_common_matrix_subscript_mismatches_report_when_reached[${id}]`, async () => {
-    const source = P('tests/routines/common-matrix-subscript-mismatches-report-when-reached', fixtureName);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect([result.status, latin1(result.stdout)]).toEqual([
-      1,
-      latin1(expectedBytes('common-matrix-subscript-mismatches-report-when-reached.stdout')),
-    ]);
-    expect(latin1(result.stderr)).toBe(
-      latin1(expectedText('common-matrix-subscript-mismatches-report-when-reached.stderr', { source })),
-    );
-  });
-}
+describe('COMMON matrix subscript mismatches report when reached', () => {
+  for (const [id, fixtureName] of [
+    ['subscripts-1', 'subscripts_1.b'],
+    ['subscripts-2', 'subscripts_2.b'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const source = P('tests/routines/common-matrix-subscript-mismatches-report-when-reached', fixtureName);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect([result.status, latin1(result.stdout)]).toEqual([
+        1,
+        latin1(expectedBytes('common-matrix-subscript-mismatches-report-when-reached.stdout')),
+      ]);
+      expect(latin1(result.stderr)).toBe(
+        latin1(expectedText('common-matrix-subscript-mismatches-report-when-reached.stderr', { source })),
+      );
+    });
+  }
+});
 
-for (const n of [1, 2, 3, 4, 5]) {
-  test.concurrent(`test_dim_keeps_common_matrix_dimensions[shape-${n}]`, async () => {
-    const source = P('tests/routines/dim-keeps-common-matrix-dimensions', `shape_${n}.b`);
-    const result = await nativeCompiler().compileAndRun(source);
-    expectRun(result, 0, '', '');
-  });
-}
+describe('DIM keeps COMMON matrix dimensions', () => {
+  for (const n of [1, 2, 3, 4, 5]) {
+    test.concurrent(`shape-${n}`, async () => {
+      const source = P('tests/routines/dim-keeps-common-matrix-dimensions', `shape_${n}.b`);
+      const result = await nativeCompiler().compileAndRun(source);
+      expectRun(result, 0, '', '');
+    });
+  }
+});
 
-test.concurrent('test_runtime_common_dimensions', async () => {
+test.concurrent('runtime COMMON dimensions', async () => {
   const main = P('tests/routines/runtime-common-dimensions/main.b');
   const sub = P('tests/routines/runtime-common-dimensions/change.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
@@ -699,7 +718,7 @@ test.concurrent('test_runtime_common_dimensions', async () => {
   expect(latin1(result.stdout)).toBe(latin1(expectedBytes('runtime-common-dimensions.stdout')));
 });
 
-test.concurrent('test_local_dimensions_per_invocation', async () => {
+test.concurrent('local dimensions per invocation', async () => {
   const main = P('tests/routines/local-dimensions-per-invocation/main.b');
   const routine = P('tests/routines/local-dimensions-per-invocation/nested.b');
   const bump = P('tests/routines/local-dimensions-per-invocation/bump.b');
@@ -708,14 +727,14 @@ test.concurrent('test_local_dimensions_per_invocation', async () => {
   expect(latin1(result.stdout)).toBe(latin1(expectedBytes('local-dimensions-per-invocation.stdout')));
 });
 
-test.concurrent('test_forward_matrix_declarations_follow_execution_order', async () => {
+test.concurrent('forward matrix declarations follow execution order', async () => {
   const main = P('tests/routines/forward-matrix-declarations-follow-execution-order/main.b');
   const routine = P('tests/routines/forward-matrix-declarations-follow-execution-order/check.b');
   const result = await nativeCompiler().compileAndRun([main, routine]);
   expectRun(result, 0, expectedBytes('forward-matrix-declarations-follow-execution-order.stdout'), '');
 });
 
-test.concurrent('test_scalar_can_be_used_before_a_later_local_dim', async () => {
+test.concurrent('scalar can be used before a later local DIM', async () => {
   const c = nativeCompiler();
   let main = P('tests/routines/scalar-can-be-used-before-a-later-local-dim/main.b');
   const routine = P('tests/routines/scalar-can-be-used-before-a-later-local-dim/append.b');
@@ -728,7 +747,7 @@ test.concurrent('test_scalar_can_be_used_before_a_later_local_dim', async () => 
   expect(result.stderrText).toContain(expectedText('scalar-can-be-used-before-a-later-local-dim.stderr', { main }));
 });
 
-test.concurrent('test_forward_matrix_errors_use_reference_location', async () => {
+test.concurrent('forward matrix errors use reference location', async () => {
   const c = nativeCompiler();
   let source = P('tests/routines/forward-matrix-errors-use-reference-location/forward.b');
   let result = await c.compileAndRun(source);
@@ -743,7 +762,7 @@ test.concurrent('test_forward_matrix_errors_use_reference_location', async () =>
   expect(result.stderrText).toBe(expectedText('forward-matrix-errors-use-reference-location_2.stderr', { source }));
 });
 
-test.concurrent('test_repeated_local_dim_reuses_storage_from_either_path', async () => {
+test.concurrent('repeated local DIM reuses storage from either path', async () => {
   const caller = P('tests/routines/repeated-local-dim-reuses-storage-from-either-path/main.b');
   const routine = P('tests/routines/repeated-local-dim-reuses-storage-from-either-path/store.b');
   const result = await nativeCompiler().compileAndRun([caller, routine]);
@@ -754,7 +773,7 @@ test.concurrent('test_repeated_local_dim_reuses_storage_from_either_path', async
   expect(latin1(result.stderr)).toBe('');
 });
 
-test.concurrent('test_repeated_local_dim_changes_rank', async () => {
+test.concurrent('repeated local DIM changes rank', async () => {
   // TAFC PB201214 takes DIM A(11) after DIM A(2,3)
   // (tests/tafc/matrix-shapes.b).
   const source = P('tests/routines/repeated-local-dim-changes-rank.b');
@@ -762,61 +781,69 @@ test.concurrent('test_repeated_local_dim_changes_rank', async () => {
   expect([result.status, latin1(result.stdout)]).toEqual([0, '']);
 });
 
-for (const n of [1, 2, 3]) {
-  test.concurrent(`test_repeated_local_dim_resizes[shape-${n}]`, async () => {
-    // TAFC resizes a local matrix whose DIM runs again (tests/tafc/dim-again.b).
-    const source = P('tests/routines/repeated-local-dim-resizes', `shape_${n}.b`);
-    const result = await nativeCompiler().compileAndRun(source);
-    expectRun(result, 0, expectedBytes('repeated-local-dim-resizes.stdout'), '');
-  });
-}
+describe('repeated local DIM resizes', () => {
+  for (const n of [1, 2, 3]) {
+    test.concurrent(`shape-${n}`, async () => {
+      // TAFC resizes a local matrix whose DIM runs again (tests/tafc/dim-again.b).
+      const source = P('tests/routines/repeated-local-dim-resizes', `shape_${n}.b`);
+      const result = await nativeCompiler().compileAndRun(source);
+      expectRun(result, 0, expectedBytes('repeated-local-dim-resizes.stdout'), '');
+    });
+  }
+});
 
-for (const [id, caseNumber, locationFixture] of [
-  ['n-1.5-dim-a-n', 1, 'local-dimension-errors.stderr'],
-  ['n-50000-dim-a-n-n', 2, 'local-dimension-errors_2.stderr'],
-  ['n-2-if-0-then-dim-a-n-mat-a-0', 3, 'local-dimension-errors_3.stderr'],
-  ['n-2-dim-a-n-n-3-a-n-1', 5, 'local-dimension-errors_5.stderr'],
-] as const) {
-  test.concurrent(`test_local_dimension_errors[${id}]`, async () => {
-    const location = expectedText(locationFixture);
-    const source = P('tests/routines/local-dimension-errors', `bad_${caseNumber}.b`);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    expectBytesIn(result.stderr, source + location);
-  });
-}
+describe('local dimension errors', () => {
+  for (const [id, caseNumber, locationFixture] of [
+    ['n-1.5-dim-a-n', 1, 'local-dimension-errors.stderr'],
+    ['n-50000-dim-a-n-n', 2, 'local-dimension-errors_2.stderr'],
+    ['n-2-if-0-then-dim-a-n-mat-a-0', 3, 'local-dimension-errors_3.stderr'],
+    ['n-2-dim-a-n-n-3-a-n-1', 5, 'local-dimension-errors_5.stderr'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const location = expectedText(locationFixture);
+      const source = P('tests/routines/local-dimension-errors', `bad_${caseNumber}.b`);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      expectBytesIn(result.stderr, source + location);
+    });
+  }
+});
 
-for (const [id, caseNumber, locationFixture] of [
-  ['n-1.5-common-a-n', 1, 'runtime-common-dimension-errors.stderr'],
-  ['n-50000-common-a-n-n', 2, 'runtime-common-dimension-errors_2.stderr'],
-  ['n-2-if-0-then-common-a-n-mat-a-0', 3, 'runtime-common-dimension-errors_3.stderr'],
-] as const) {
-  test.concurrent(`test_runtime_common_dimension_errors[${id}]`, async () => {
-    const location = expectedText(locationFixture);
-    const source = P('tests/routines/runtime-common-dimension-errors', `bad_${caseNumber}.b`);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    expectBytesIn(result.stderr, source + location);
-  });
-}
+describe('runtime COMMON dimension errors', () => {
+  for (const [id, caseNumber, locationFixture] of [
+    ['n-1.5-common-a-n', 1, 'runtime-common-dimension-errors.stderr'],
+    ['n-50000-common-a-n-n', 2, 'runtime-common-dimension-errors_2.stderr'],
+    ['n-2-if-0-then-common-a-n-mat-a-0', 3, 'runtime-common-dimension-errors_3.stderr'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const location = expectedText(locationFixture);
+      const source = P('tests/routines/runtime-common-dimension-errors', `bad_${caseNumber}.b`);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      expectBytesIn(result.stderr, source + location);
+    });
+  }
+});
 
-test.concurrent('test_common_runtime_shape_across_routines', async () => {
+test.concurrent('COMMON runtime shape across routines', async () => {
   const main = P('tests/routines/common-runtime-shape-across-routines/main.b');
   const sub = P('tests/routines/common-runtime-shape-across-routines/sub.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
   expectRun(result, 0, '', '');
 });
 
-for (const directory of ['local-dimension-errors', 'runtime-common-dimension-errors']) {
-  test.concurrent(`test_dimension_run_again_in_a_loop[${directory}]`, async () => {
-    // A local DIM resizes and a COMMON matrix keeps its first dimensions.
-    const source = P('tests/routines', directory, 'bad_4.b');
-    const result = await nativeCompiler().compileAndRun(source);
-    expectRun(result, 0, '', '');
-  });
-}
+describe('dimension run again in a loop', () => {
+  for (const directory of ['local-dimension-errors', 'runtime-common-dimension-errors']) {
+    test.concurrent(directory, async () => {
+      // A local DIM resizes and a COMMON matrix keeps its first dimensions.
+      const source = P('tests/routines', directory, 'bad_4.b');
+      const result = await nativeCompiler().compileAndRun(source);
+      expectRun(result, 0, '', '');
+    });
+  }
+});
 
-test.concurrent('test_assignment_predicates_on_arguments', async () => {
+test.concurrent('assignment predicates on arguments', async () => {
   const caller = P('tests/programs/assignment-predicates-on-arguments/caller.b');
   const sub = P('tests/programs/assignment-predicates-on-arguments/init.b');
   const result = await nativeCompiler().compileAndRun([caller, sub]);
@@ -824,7 +851,7 @@ test.concurrent('test_assignment_predicates_on_arguments', async () => {
   expect(latin1(result.stdout)).toBe(latin1(expectedBytes('assignment-predicates-on-arguments.stdout')));
 });
 
-test.concurrent('test_expression_reads_after_conditional_assignment_are_checked_at_runtime', async () => {
+test.concurrent('expression reads after conditional assignment are checked at runtime', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'guard');
   const source = P('tests/programs/expression-reads-after-conditional-assignment-are-checked-at-runtime.b');
@@ -840,7 +867,7 @@ test.concurrent('test_expression_reads_after_conditional_assignment_are_checked_
   }
 });
 
-test.concurrent('test_scalar_reads_after_case_are_checked_at_runtime', async () => {
+test.concurrent('scalar reads after case are checked at runtime', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'case');
   const source = P('tests/programs/scalar-reads-after-case-are-checked-at-runtime.b');
@@ -862,18 +889,20 @@ test.concurrent('test_scalar_reads_after_case_are_checked_at_runtime', async () 
   }
 });
 
-for (const n of [1, 2, 3]) {
-  test.concurrent(`test_case_assignment_diagnostics_exclude_unreachable_and_sibling_arms[case-${n}]`, async () => {
-    const name = 'case-assignment-diagnostics-exclude-unreachable-and-sibling-arms';
-    const location = expectedText(n === 1 ? `${name}.stderr` : `${name}_${n}.stderr`);
-    const source = P('tests/programs', name, `case_${n}.b`);
-    const result = await jbcc(['--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(expectedText(`${name}_4.stderr`, { source, location }));
-  });
-}
+describe('case assignment diagnostics exclude unreachable and sibling arms', () => {
+  for (const n of [1, 2, 3]) {
+    test.concurrent(`case-${n}`, async () => {
+      const name = 'case-assignment-diagnostics-exclude-unreachable-and-sibling-arms';
+      const location = expectedText(n === 1 ? `${name}.stderr` : `${name}_${n}.stderr`);
+      const source = P('tests/programs', name, `case_${n}.b`);
+      const result = await jbcc(['--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(expectedText(`${name}_4.stderr`, { source, location }));
+    });
+  }
+});
 
-test.concurrent('test_scalar_reads_after_for_are_checked_at_runtime', async () => {
+test.concurrent('scalar reads after for are checked at runtime', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'for-loop');
   const source = P('tests/programs/scalar-reads-after-for-are-checked-at-runtime.b');
@@ -895,58 +924,64 @@ test.concurrent('test_scalar_reads_after_for_are_checked_at_runtime', async () =
   }
 });
 
-for (const [id, caseNumber, branch] of [
-  ['if-i-1-then-value-first-else-value-i', 1, "IF I = 1 THEN Value = 'first' ELSE Value := ':' : I"],
-  ['if-i-1-then-value-i-else-value-first', 2, "IF I # 1 THEN Value := ':' : I ELSE Value = 'first'"],
-] as const) {
-  test.concurrent(`test_for_reads_check_values_from_earlier_iterations[${id}]`, async () => {
-    const c = nativeCompiler();
-    const binary = path.join(c.directory, 'iteration');
-    const source = P('tests/programs/for-reads-check-values-from-earlier-iterations', `iteration_${caseNumber}.b`);
-    await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: STRICT_ENV() });
-    const hit = await run([binary, '1'], { timeout: 5 });
-    expectRun(hit, 0, expectedBytes('for-reads-check-values-from-earlier-iterations.stdout'), '');
-    const miss = await run([binary, '2'], { timeout: 5 });
-    const index = branch.indexOf('Value :=');
-    if (index < 0) throw new Error('ValueError: substring not found');
-    const column = index + 1;
-    expectUnassignedWarning(
-      miss,
-      expectedText('for-reads-check-values-from-earlier-iterations.stderr', { source, column }),
-    );
-  });
-}
+describe('for reads check values from earlier iterations', () => {
+  for (const [id, caseNumber, branch] of [
+    ['if-i-1-then-value-first-else-value-i', 1, "IF I = 1 THEN Value = 'first' ELSE Value := ':' : I"],
+    ['if-i-1-then-value-i-else-value-first', 2, "IF I # 1 THEN Value := ':' : I ELSE Value = 'first'"],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const binary = path.join(c.directory, 'iteration');
+      const source = P('tests/programs/for-reads-check-values-from-earlier-iterations', `iteration_${caseNumber}.b`);
+      await runOrThrow([...CLI, '--exe', source, '-o', binary], { env: STRICT_ENV() });
+      const hit = await run([binary, '1'], { timeout: 5 });
+      expectRun(hit, 0, expectedBytes('for-reads-check-values-from-earlier-iterations.stdout'), '');
+      const miss = await run([binary, '2'], { timeout: 5 });
+      const index = branch.indexOf('Value :=');
+      if (index < 0) throw new Error('ValueError: substring not found');
+      const column = index + 1;
+      expectUnassignedWarning(
+        miss,
+        expectedText('for-reads-check-values-from-earlier-iterations.stderr', { source, column }),
+      );
+    });
+  }
+});
 
-for (const [id, fixtureName, column] of [
-  ['iteration-1', 'iteration_1.b', 5],
-  ['iteration-2', 'iteration_2.b', 1],
-  ['iteration-3', 'iteration_3.b', 9],
-] as const) {
-  test.concurrent(`test_for_reads_without_an_initializer_are_compile_errors[${id}]`, async () => {
-    const source = P('tests/programs/for-reads-without-an-initializer-are-compile-errors', fixtureName);
-    const result = await jbcc(['--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(
-      expectedText('for-reads-without-an-initializer-are-compile-errors.stderr', { source, column }),
-    );
-    expect(result.stderrText).toContain(expectedText('for-reads-without-an-initializer-are-compile-errors_2.stderr'));
-  });
-}
+describe('for reads without an initializer are compile errors', () => {
+  for (const [id, fixtureName, column] of [
+    ['iteration-1', 'iteration_1.b', 5],
+    ['iteration-2', 'iteration_2.b', 1],
+    ['iteration-3', 'iteration_3.b', 9],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const source = P('tests/programs/for-reads-without-an-initializer-are-compile-errors', fixtureName);
+      const result = await jbcc(['--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(
+        expectedText('for-reads-without-an-initializer-are-compile-errors.stderr', { source, column }),
+      );
+      expect(result.stderrText).toContain(expectedText('for-reads-without-an-initializer-are-compile-errors_2.stderr'));
+    });
+  }
+});
 
-for (const [id, fixtureName, locationFixture] of [
-  ['probe-1', 'probe_1.b', 'assignment-probe-does-not-initialize.stderr'],
-  ['probe-3', 'probe_3.b', 'assignment-probe-does-not-initialize_3.stderr'],
-] as const) {
-  test.concurrent(`test_assignment_probe_does_not_initialize[${id}]`, async () => {
-    const location = expectedText(locationFixture);
-    const source = P('tests/programs/assignment-probe-does-not-initialize', fixtureName);
-    const result = await jbcc(['--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(source + location);
-  });
-}
+describe('assignment probe does not initialize', () => {
+  for (const [id, fixtureName, locationFixture] of [
+    ['probe-1', 'probe_1.b', 'assignment-probe-does-not-initialize.stderr'],
+    ['probe-3', 'probe_3.b', 'assignment-probe-does-not-initialize_3.stderr'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const location = expectedText(locationFixture);
+      const source = P('tests/programs/assignment-probe-does-not-initialize', fixtureName);
+      const result = await jbcc(['--reject-unassigned-reads', source, '-o', nativeCompiler().cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(source + location);
+    });
+  }
+});
 
-test.concurrent('test_matrix_assignment_diagnostics', async () => {
+test.concurrent('matrix assignment diagnostics', async () => {
   // An unassigned element copies as unassigned, as in TAFC
   // (tests/tafc/unassigned-matrix.b).
   const c = nativeCompiler();
@@ -958,7 +993,7 @@ test.concurrent('test_matrix_assignment_diagnostics', async () => {
   expect([result.status, latin1(result.stdout)]).toEqual([0, '']);
 });
 
-test.concurrent('test_matrix_fill_evaluates_expression_once', async () => {
+test.concurrent('matrix fill evaluates expression once', async () => {
   const source = P('tests/routines/matrix-fill-evaluates-expression-once/main.b');
   const fn = P('tests/routines/matrix-fill-evaluates-expression-once/BUMP');
   const result = await nativeCompiler().compileAndRun([source, fn]);
@@ -966,7 +1001,7 @@ test.concurrent('test_matrix_fill_evaluates_expression_once', async () => {
   expect(latin1(result.stdout)).toBe(latin1(expectedBytes('matrix-fill-evaluates-expression-once.stdout')));
 });
 
-test.concurrent('test_matrix_element_argument_and_bounds', async () => {
+test.concurrent('matrix element argument and bounds', async () => {
   const c = nativeCompiler();
   let main = P('tests/routines/matrix-element-argument-and-bounds/main.b');
   const callee = P('tests/routines/matrix-element-argument-and-bounds/put.b');

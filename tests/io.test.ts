@@ -1,6 +1,6 @@
 // A port of tests/test_io.py: sequential, OS, record, list, printer and
 // tape I/O statements.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { dlopen, FFIType } from 'bun:ffi';
 import {
   chmodSync,
@@ -88,7 +88,7 @@ const io = (name: string): string => path.join(ROOT, 'tests/io', name);
 
 // ------------------------------------------------------------------ tests
 
-test.concurrent('test_display_alias_uses_screen_and_crt_formatting', async () => {
+test.concurrent('display alias uses screen and CRT formatting', async () => {
   const c = nativeCompiler();
   let source = io('display-screen-formatting.b');
   const result = await c.compileAndRun(source, { env: withEnv({ JBCC_PRINT_DIR: c.directory }) });
@@ -103,7 +103,7 @@ test.concurrent('test_display_alias_uses_screen_and_crt_formatting', async () =>
   );
 });
 
-test.concurrent('test_footing_reserves_rows_and_closes_printer_page', async () => {
+test.concurrent('FOOTING reserves rows and closes printer page', async () => {
   const c = nativeCompiler();
   const source = io('footing-printer-page.b');
   const run = await c.compileAndRun(source, { env: withEnv({ JBCC_PRINT_DIR: c.directory }) });
@@ -115,7 +115,7 @@ test.concurrent('test_footing_reserves_rows_and_closes_printer_page', async () =
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_sequential_block_io', async () => {
+test.concurrent('sequential block I/O', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'input'), b('a\r\n\xfeend'));
   writeFileSync(path.join(c.directory, 'binary'), b('x\0yz'));
@@ -127,23 +127,25 @@ test.concurrent('test_sequential_block_io', async () => {
   expectBytes(readFileSync(path.join(c.directory, 'input')), b('a\r\n\xfeend'));
 });
 
-for (const [fixtureName, messageFixture, id] of [
-  ['invalid_1.b', 'block-io-operand-diagnostics.stderr', 'invalid-1'],
-  ['invalid_2.b', 'block-io-operand-diagnostics_2.stderr', 'invalid-2'],
-  ['invalid_3.b', 'block-io-operand-diagnostics_2.stderr', 'invalid-3'],
-  ['invalid_4.b', 'block-io-operand-diagnostics_3.stderr', 'invalid-4'],
-] as const) {
-  test.concurrent(`test_block_io_operand_diagnostics[${id}]`, async () => {
-    const c = nativeCompiler();
-    const message = expectedText(messageFixture);
-    const source = path.join(ROOT, 'tests/io/block-io-operand-diagnostics', fixtureName);
-    const result = await c.compileAndRun(source, { cwd: c.directory });
-    expect(result.status).not.toBe(0);
-    expectContains(result.stderr, expectedText('block-io-operand-diagnostics_4.stderr', { source, message }));
-  });
-}
+describe('block I/O operand diagnostics', () => {
+  for (const [fixtureName, messageFixture, id] of [
+    ['invalid_1.b', 'block-io-operand-diagnostics.stderr', 'invalid-1'],
+    ['invalid_2.b', 'block-io-operand-diagnostics_2.stderr', 'invalid-2'],
+    ['invalid_3.b', 'block-io-operand-diagnostics_2.stderr', 'invalid-3'],
+    ['invalid_4.b', 'block-io-operand-diagnostics_3.stderr', 'invalid-4'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const message = expectedText(messageFixture);
+      const source = path.join(ROOT, 'tests/io/block-io-operand-diagnostics', fixtureName);
+      const result = await c.compileAndRun(source, { cwd: c.directory });
+      expect(result.status).not.toBe(0);
+      expectContains(result.stderr, expectedText('block-io-operand-diagnostics_4.stderr', { source, message }));
+    });
+  }
+});
 
-test.concurrent('test_sequential_create_and_truncate', async () => {
+test.concurrent('sequential create and truncate', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'zero'), b('old content'));
   writeFileSync(path.join(c.directory, 'input'), b('keep\n' + 'discard\n'.repeat(2000)));
@@ -156,13 +158,13 @@ test.concurrent('test_sequential_create_and_truncate', async () => {
   expectBytes(readFileSync(path.join(c.directory, 'zero')), b(''));
 });
 
-test.concurrent('test_create_null_handle', async () => {
+test.concurrent('create null handle', async () => {
   const c = nativeCompiler();
   const result = await c.compileAndRun(io('create-null-handle.b'), { cwd: c.directory });
   expectRun(result, 0, b('failed\n'), b(''));
 });
 
-test.concurrent('test_flush_sequential_file', async () => {
+test.concurrent('flush sequential file', async () => {
   const c = nativeCompiler();
   const result = await c.compileAndRun(io('flush-sequential-file.b'), { cwd: c.directory });
   expect(result.status, result.stderrText).toBe(0);
@@ -170,7 +172,7 @@ test.concurrent('test_flush_sequential_file', async () => {
   expectBytes(result.stderr, b(''));
 });
 
-test.concurrent('test_osopen_access_modes_and_osclose_aliases', async () => {
+test.concurrent('OSOPEN access modes and OSCLOSE aliases', async () => {
   const c = nativeCompiler();
   const directory = path.join(c.directory, 'search');
   mkdirSync(directory);
@@ -185,7 +187,7 @@ test.concurrent('test_osopen_access_modes_and_osclose_aliases', async () => {
   expect(existsSync(path.join(c.directory, 'missing'))).toBe(false);
 });
 
-test.concurrent('test_osclose_invalid_handle_reports_location', async () => {
+test.concurrent('OSCLOSE invalid handle reports location', async () => {
   const c = nativeCompiler();
   const source = io('osclose-invalid-handle.b');
   const result = await c.compileAndRun(source, { cwd: c.directory });
@@ -193,14 +195,14 @@ test.concurrent('test_osclose_invalid_handle_reports_location', async () => {
   expectContains(result.stderr, expectedText('osclose-invalid-handle-reports-location.stderr', { source }));
 });
 
-test.concurrent('test_osbread_offsets_short_reads_and_nul_conversion', async () => {
+test.concurrent('OSBREAD offsets short reads and NUL conversion', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'data'), b('X\0Y\nline\nz'));
   const result = await c.compileAndRun(io('osbread-offsets.b'), { cwd: c.directory });
   expectRun(result, 0, expectedBytes('osbread-offsets-short-reads-and-nul-conversion.stdout'), b(''));
 });
 
-test.concurrent('test_osbread_error_arms_and_diagnostic', async () => {
+test.concurrent('OSBREAD error arms and diagnostic', async () => {
   const c = nativeCompiler();
   touch(path.join(c.directory, 'data'));
   const source = io('osbread-errors.b');
@@ -210,7 +212,7 @@ test.concurrent('test_osbread_error_arms_and_diagnostic', async () => {
   expectContains(result.stderr, expectedText('osbread-error-arms-and-diagnostic.stderr', { source }));
 });
 
-test.concurrent('test_osbwrite_round_trips_bytes_and_advances_cursor', async () => {
+test.concurrent('OSBWRITE round trips bytes and advances cursor', async () => {
   const c = nativeCompiler();
   const data = path.join(c.directory, 'data');
   writeFileSync(data, b('0123456789'));
@@ -219,7 +221,7 @@ test.concurrent('test_osbwrite_round_trips_bytes_and_advances_cursor', async () 
   expectBytes(readFileSync(data), b('01A\x00BC6Z89\x00\x00Q'));
 });
 
-test.concurrent('test_osbwrite_error_arms_and_diagnostic', async () => {
+test.concurrent('OSBWRITE error arms and diagnostic', async () => {
   const c = nativeCompiler();
   const data = path.join(c.directory, 'data');
   writeFileSync(data, b('unchanged'));
@@ -231,7 +233,7 @@ test.concurrent('test_osbwrite_error_arms_and_diagnostic', async () => {
   expectBytes(readFileSync(data), b('unchanged'));
 });
 
-test.concurrent('test_oswrite_replaces_appends_and_creates_regular_files', async () => {
+test.concurrent('OSWRITE replaces appends and creates regular files', async () => {
   const c = nativeCompiler();
   const directory = path.join(c.directory, 'search');
   mkdirSync(directory);
@@ -249,7 +251,7 @@ test.concurrent('test_oswrite_replaces_appends_and_creates_regular_files', async
   expect(existsSync(path.join(c.directory, 'payload'))).toBe(false);
 });
 
-test.concurrent('test_oswrite_reports_errors_before_truncating_a_locked_file', async () => {
+test.concurrent('OSWRITE reports errors before truncating a locked file', async () => {
   const c = nativeCompiler();
   const data = path.join(c.directory, 'data');
   writeFileSync(data, b('unchanged'));
@@ -264,7 +266,7 @@ test.concurrent('test_oswrite_reports_errors_before_truncating_a_locked_file', a
   expectBytes(readFileSync(data), b('unchanged'));
 });
 
-test.concurrent('test_osdelete_path_resolution_and_status', async () => {
+test.concurrent('OSDELETE path resolution and status', async () => {
   const c = nativeCompiler();
   const directory = path.join(c.directory, 'search');
   mkdirSync(directory);
@@ -288,7 +290,7 @@ test.concurrent('test_osdelete_path_resolution_and_status', async () => {
   expectBytes(readFileSync(path.join(directory, 'search')), b('data'));
 });
 
-test.concurrent('test_osdelete_missing_file_and_diagnostics', async () => {
+test.concurrent('OSDELETE missing file and diagnostics', async () => {
   const c = nativeCompiler();
   let source = io('osdelete-missing.b');
   const result = await c.compileAndRun(source, { cwd: c.directory, env: withEnv({ JEDIFILEPATH: '' }) });
@@ -300,7 +302,7 @@ test.concurrent('test_osdelete_missing_file_and_diagnostics', async () => {
   expect(compiled.stderrText).toContain(expectedText('osdelete-missing-file-and-diagnostics_2.stderr', { source }));
 });
 
-test.concurrent('test_deleteseq_removes_files_and_reports_status', async () => {
+test.concurrent('DELETESEQ removes files and reports status', async () => {
   const c = nativeCompiler();
   const readonly = path.join(c.directory, 'ro');
   mkdirSync(readonly);
@@ -318,7 +320,7 @@ test.concurrent('test_deleteseq_removes_files_and_reports_status', async () => {
   expect(existsSync(path.join(c.directory, 'b.txt'))).toBe(false);
 });
 
-test.concurrent('test_chdir_changes_the_working_directory', async () => {
+test.concurrent('chdir changes the working directory', async () => {
   const c = nativeCompiler();
   mkdirSync(path.join(c.directory, 'sub'));
   const result = await c.compileAndRun(io('chdir.b'), { cwd: c.directory });
@@ -327,7 +329,7 @@ test.concurrent('test_chdir_changes_the_working_directory', async () => {
   expect(readFileSync(path.join(c.directory, 'top'), 'utf8')).toBe('y\n');
 });
 
-test.concurrent('test_osread_regular_file_and_error_arms', async () => {
+test.concurrent('OSREAD regular file and error arms', async () => {
   const c = nativeCompiler();
   const directory = path.join(c.directory, 'search');
   mkdirSync(directory);
@@ -342,7 +344,7 @@ test.concurrent('test_osread_regular_file_and_error_arms', async () => {
   expectRun(result, 0, expectedBytes('osread-regular-file-and-error-arms.stdout'), b(''));
 });
 
-test.concurrent('test_osread_fatal_error_requires_handler', async () => {
+test.concurrent('OSREAD fatal error requires handler', async () => {
   const c = nativeCompiler();
   const source = io('osread-unhandled-error.b');
   const result = await c.compileAndRun(source, { cwd: c.directory });
@@ -405,7 +407,7 @@ class LineReader {
   }
 }
 
-test.concurrent('test_nobuf_uses_unbuffered_sequential_io', async () => {
+test.concurrent('NOBUF uses unbuffered sequential I/O', async () => {
   const c = nativeCompiler();
   const data = path.join(c.directory, 'data');
   writeFileSync(data, b('first\nold\n'));
@@ -444,7 +446,7 @@ test.concurrent('test_nobuf_uses_unbuffered_sequential_io', async () => {
   }
 });
 
-test.concurrent('test_nobuf_failure_status_and_diagnostic', async () => {
+test.concurrent('NOBUF failure status and diagnostic', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'data'), b('line\n'));
   const source = io('nobuf-errors.b');
@@ -454,7 +456,7 @@ test.concurrent('test_nobuf_failure_status_and_diagnostic', async () => {
   expectContains(result.stderr, expectedText('nobuf-failure-status-and-diagnostic.stderr', { source }));
 });
 
-test.concurrent('test_timeout_on_regular_sequential_file', async () => {
+test.concurrent('timeout on regular sequential file', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'data'), b('line\nblock'));
   const result = await c.compileAndRun(io('timeout-sequential-file.b'), { cwd: c.directory });
@@ -463,47 +465,51 @@ test.concurrent('test_timeout_on_regular_sequential_file', async () => {
   expectBytes(result.stderr, b(''));
 });
 
-for (const [fixtureName, line] of [
-  ['timeout_1.b', 1],
-  ['timeout_3.b', 3],
-] as const) {
-  test.concurrent(`test_timeout_without_a_file[${fixtureName}-${line}]`, async () => {
-    // TAFC PB201214 stops with NOT_FILE_VAR (tests/tafc/runtime-errors*.b).
-    const c = nativeCompiler();
-    writeFileSync(path.join(c.directory, 'data'), b('line\n'));
-    const source = path.join(ROOT, 'tests/io/timeout-diagnostics', fixtureName);
-    const result = await c.compileAndRun(source, { cwd: c.directory });
-    expect(result.status).toBe(99);
-    const tail = b(
-      ' ** Error [ NOT_FILE_VAR ] **\nVariable is not an opened file descriptor , Line ' +
-        String(line).padStart(5) +
-        ' , Source ' +
-        fixtureName +
-        '\n',
-    );
-    expect(latin1(result.stdout).endsWith(latin1(tail)), result.stdoutText).toBe(true);
-  });
-}
+describe('timeout without a file', () => {
+  for (const [fixtureName, line] of [
+    ['timeout_1.b', 1],
+    ['timeout_3.b', 3],
+  ] as const) {
+    test.concurrent(`${fixtureName}-${line}`, async () => {
+      // TAFC PB201214 stops with NOT_FILE_VAR (tests/tafc/runtime-errors*.b).
+      const c = nativeCompiler();
+      writeFileSync(path.join(c.directory, 'data'), b('line\n'));
+      const source = path.join(ROOT, 'tests/io/timeout-diagnostics', fixtureName);
+      const result = await c.compileAndRun(source, { cwd: c.directory });
+      expect(result.status).toBe(99);
+      const tail = b(
+        ' ** Error [ NOT_FILE_VAR ] **\nVariable is not an opened file descriptor , Line ' +
+          String(line).padStart(5) +
+          ' , Source ' +
+          fixtureName +
+          '\n',
+      );
+      expect(latin1(result.stdout).endsWith(latin1(tail)), result.stdoutText).toBe(true);
+    });
+  }
+});
 
-for (const [fixtureName, line, messageFixture, id] of [
-  ['timeout_2.b', 2, 'timeout-diagnostics.stderr', 'timeout-2'],
-  ['timeout_4.b', 2, 'timeout-diagnostics_2.stderr', 'timeout-4'],
-  ['timeout_5.b', 2, 'timeout-diagnostics_2.stderr', 'timeout-5'],
-  ['timeout_6.b', 2, 'timeout-diagnostics_2.stderr', 'timeout-6'],
-] as const) {
-  test.concurrent(`test_timeout_diagnostics[${id}]`, async () => {
-    const c = nativeCompiler();
-    writeFileSync(path.join(c.directory, 'data'), b('line\n'));
-    const fixtures = path.join(ROOT, 'tests/io/timeout-diagnostics');
-    const message = expectedText(messageFixture);
-    const source = path.join(fixtures, fixtureName);
-    const result = await c.compileAndRun(source, { cwd: c.directory });
-    expect(result.status).not.toBe(0);
-    expectContains(result.stderr, expectedText('timeout-diagnostics_3.stderr', { source, line, message }));
-  });
-}
+describe('timeout diagnostics', () => {
+  for (const [fixtureName, line, messageFixture, id] of [
+    ['timeout_2.b', 2, 'timeout-diagnostics.stderr', 'timeout-2'],
+    ['timeout_4.b', 2, 'timeout-diagnostics_2.stderr', 'timeout-4'],
+    ['timeout_5.b', 2, 'timeout-diagnostics_2.stderr', 'timeout-5'],
+    ['timeout_6.b', 2, 'timeout-diagnostics_2.stderr', 'timeout-6'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      writeFileSync(path.join(c.directory, 'data'), b('line\n'));
+      const fixtures = path.join(ROOT, 'tests/io/timeout-diagnostics');
+      const message = expectedText(messageFixture);
+      const source = path.join(fixtures, fixtureName);
+      const result = await c.compileAndRun(source, { cwd: c.directory });
+      expect(result.status).not.toBe(0);
+      expectContains(result.stderr, expectedText('timeout-diagnostics_3.stderr', { source, line, message }));
+    });
+  }
+});
 
-test.concurrent('test_flush_null_handle', async () => {
+test.concurrent('flush null handle', async () => {
   const c = nativeCompiler();
   const source = io('flush-null-handle.b');
   const result = await c.compileAndRun(source);
@@ -511,7 +517,7 @@ test.concurrent('test_flush_null_handle', async () => {
   expectContains(result.stderr, expectedText('flush-null-handle.stderr', { source }));
 });
 
-test.concurrent('test_fileinfo_memory_handle', async () => {
+test.concurrent('FILEINFO memory handle', async () => {
   const c = nativeCompiler();
   const run = await c.compileAndRun(io('fileinfo-memory-handle.b'), { options: ['--memory-file', 'customers'] });
   expect(run.status, run.stderrText).toBe(0);
@@ -519,7 +525,7 @@ test.concurrent('test_fileinfo_memory_handle', async () => {
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_fileinfo_sequential_handle', async () => {
+test.concurrent('FILEINFO sequential handle', async () => {
   const c = nativeCompiler();
   const run = await c.compileAndRun(io('fileinfo-sequential-handle.b'), { cwd: c.directory });
   expect(run.status, run.stderrText).toBe(0);
@@ -535,7 +541,7 @@ test.concurrent('test_fileinfo_sequential_handle', async () => {
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_fileinfo_of_a_variable_without_a_file', async () => {
+test.concurrent('FILEINFO of a variable without a file', async () => {
   const c = nativeCompiler();
   const source = io('fileinfo-unsupported-key.b');
   const run = await c.compileAndRun(source);
@@ -543,13 +549,13 @@ test.concurrent('test_fileinfo_of_a_variable_without_a_file', async () => {
   expectContains(run.stderr, expectedText('fileinfo-unsupported-key.stderr', { source }));
 });
 
-test.concurrent('test_ioctl_filename_returns_text_and_writes_on_success', async () => {
+test.concurrent('ioctl filename returns text and writes on success', async () => {
   const c = nativeCompiler();
   const run = await c.compileAndRun(io('ioctl-memory-filename.b'), { options: ['--memory-file', 'customers'] });
   expectRun(run, 0, expectedBytes('ioctl-filename-returns-text-and-writes-on-success.stdout'), b(''));
 });
 
-test.concurrent('test_ioctl_filename_for_sequential_handle', async () => {
+test.concurrent('ioctl filename for sequential handle', async () => {
   const c = nativeCompiler();
   const source = io('ioctl-sequential-filename.b');
   touch(path.join(c.directory, 'report'));
@@ -565,7 +571,7 @@ test.concurrent('test_ioctl_filename_for_sequential_handle', async () => {
   );
 });
 
-test.concurrent('test_ioctl_unsupported_command', async () => {
+test.concurrent('ioctl unsupported command', async () => {
   // A command jbcc has no backend for gives 0, with TAFC PB201214's tape
   // warning for a variable that holds no file (tests/tafc/os-files.b).
   const c = nativeCompiler();
@@ -576,7 +582,7 @@ test.concurrent('test_ioctl_unsupported_command', async () => {
   ]);
 });
 
-test.concurrent('test_sequential_seek', async () => {
+test.concurrent('sequential SEEK', async () => {
   const c = nativeCompiler();
   const file = path.join(c.directory, 'data');
   writeFileSync(file, b('abc\n12345\nlast\n'));
@@ -587,22 +593,24 @@ test.concurrent('test_sequential_seek', async () => {
   expect(existsSync(path.join(c.directory, 'absent'))).toBe(false);
 });
 
-for (const [fixtureName, id] of [
-  ['invalid_1.b', 'invalid-1'],
-  ['invalid_2.b', 'invalid-2'],
-  ['invalid_3.b', 'invalid-3'],
-] as const) {
-  test.concurrent(`test_seek_empty_operands[${id}]`, async () => {
-    const c = nativeCompiler();
-    touch(path.join(c.directory, 'data'));
-    const source = path.join(ROOT, 'tests/io/seek-empty-operands', fixtureName);
-    const result = await c.compileAndRun(source, { cwd: c.directory });
-    expect(result.status).not.toBe(0);
-    expectContains(result.stderr, expectedText('seek-empty-operands.stderr', { source }));
-  });
-}
+describe('SEEK empty operands', () => {
+  for (const [fixtureName, id] of [
+    ['invalid_1.b', 'invalid-1'],
+    ['invalid_2.b', 'invalid-2'],
+    ['invalid_3.b', 'invalid-3'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      touch(path.join(c.directory, 'data'));
+      const source = path.join(ROOT, 'tests/io/seek-empty-operands', fixtureName);
+      const result = await c.compileAndRun(source, { cwd: c.directory });
+      expect(result.status).not.toBe(0);
+      expectContains(result.stderr, expectedText('seek-empty-operands.stderr', { source }));
+    });
+  }
+});
 
-test.concurrent('test_sequential_files', async () => {
+test.concurrent('sequential files', async () => {
   const c = nativeCompiler();
   const data = b('first\n\n' + 'x'.repeat(1100) + '\nlast');
   writeFileSync(path.join(c.directory, 'input'), data);
@@ -613,7 +621,7 @@ test.concurrent('test_sequential_files', async () => {
   expectBytes(readFileSync(path.join(c.directory, 'new')), b('one\nTWO\nlast\nend\n'));
 });
 
-test.concurrent('test_sequential_external_lock_and_fifo', async () => {
+test.concurrent('sequential external lock and FIFO', async () => {
   const c = nativeCompiler();
   const source = io('openseq-external-lock-and-fifo.b');
   await mkfifo(path.join(c.directory, 'pipe'));
@@ -624,7 +632,7 @@ test.concurrent('test_sequential_external_lock_and_fifo', async () => {
   expectBytes(result.stdout, expectedBytes('sequential-external-lock-and-fifo.stdout'));
 });
 
-test.concurrent('test_opendev_regular_file_and_missing_file', async () => {
+test.concurrent('OPENDEV regular file and missing file', async () => {
   const c = nativeCompiler();
   const data = path.join(c.directory, 'data');
   writeFileSync(data, b('first\nsecond\n'));
@@ -634,7 +642,7 @@ test.concurrent('test_opendev_regular_file_and_missing_file', async () => {
   expect(existsSync(path.join(c.directory, 'missing'))).toBe(false);
 });
 
-test.concurrent('test_opendev_lock_fallback_and_fifo', async () => {
+test.concurrent('OPENDEV lock fallback and FIFO', async () => {
   const c = nativeCompiler();
   const data = path.join(c.directory, 'data');
   touch(data);
@@ -649,7 +657,7 @@ test.concurrent('test_opendev_lock_fallback_and_fifo', async () => {
   expect(compiled.stderrText).toContain(expectedText('opendev-lock-fallback-and-fifo.stderr', { source }));
 });
 
-test.concurrent('test_ttyget_failure_arms_and_diagnostic', async () => {
+test.concurrent('TTYGET failure arms and diagnostic', async () => {
   const c = nativeCompiler();
   touch(path.join(c.directory, 'data'));
   let source = io('ttyget-errors.b');
@@ -662,7 +670,7 @@ test.concurrent('test_ttyget_failure_arms_and_diagnostic', async () => {
   expect(compiled.stderrText).toContain(expectedText('ttyget-failure-arms-and-diagnostic.stderr', { source }));
 });
 
-test.concurrent('test_ttyset_failure_arms_and_diagnostic', async () => {
+test.concurrent('TTYSET failure arms and diagnostic', async () => {
   const c = nativeCompiler();
   touch(path.join(c.directory, 'data'));
   let source = io('ttyset-errors.b');
@@ -675,7 +683,7 @@ test.concurrent('test_ttyset_failure_arms_and_diagnostic', async () => {
   expect(compiled.stderrText).toContain(expectedText('ttyset-failure-arms-and-diagnostic.stderr', { source }));
 });
 
-test.concurrent('test_sequential_routine_lifetime', async () => {
+test.concurrent('sequential routine lifetime', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'input'), b('hello\n'));
   const source = path.join(ROOT, 'tests/routines/sequential-lifetime/main.b');
@@ -685,7 +693,7 @@ test.concurrent('test_sequential_routine_lifetime', async () => {
   expectBytes(result.stdout, expectedBytes('sequential-routine-lifetime.stdout'));
 });
 
-test.concurrent('test_saved_lists_across_executables', async () => {
+test.concurrent('saved lists across executables', async () => {
   const c = nativeCompiler();
   const directory = path.join(c.directory, 'lists');
   mkdirSync(directory);
@@ -704,7 +712,7 @@ test.concurrent('test_saved_lists_across_executables', async () => {
   expectRun(after, 0, expectedBytes('saved-lists-across-executables_4.stdout'), b(''));
 });
 
-test.concurrent('test_selected_tracks_default_external_list_across_calls', async () => {
+test.concurrent('selected tracks default external list across calls', async () => {
   const c = nativeCompiler();
   const main = path.join(ROOT, 'tests/routines/selected-list/main.b');
   const routine = path.join(ROOT, 'tests/routines/selected-list/replace-list.b');
@@ -714,7 +722,7 @@ test.concurrent('test_selected_tracks_default_external_list_across_calls', async
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_record_id_survives_loop_collection_and_return', async () => {
+test.concurrent('record id survives loop collection and return', async () => {
   const c = nativeCompiler();
   const main = path.join(ROOT, 'tests/routines/record-id/main.b');
   const routine = path.join(ROOT, 'tests/routines/record-id/select-id.b');
@@ -724,7 +732,7 @@ test.concurrent('test_record_id_survives_loop_collection_and_return', async () =
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_filename_is_shared_and_independent_of_other_record_context', async () => {
+test.concurrent('filename is shared and independent of other record context', async () => {
   const c = nativeCompiler();
   const main = path.join(ROOT, 'tests/routines/record-filename/main.b');
   const routine = path.join(ROOT, 'tests/routines/record-filename/set-filename.b');
@@ -732,7 +740,7 @@ test.concurrent('test_filename_is_shared_and_independent_of_other_record_context
   expectRun(result, 0, expectedBytes('filename-is-shared-and-independent-of-other-record-context.stdout'), b(''));
 });
 
-test.concurrent('test_record_context_survives_collection_and_changes_only_on_explicit_writes', async () => {
+test.concurrent('record context survives collection and changes only on explicit writes', async () => {
   const c = nativeCompiler();
   const main = path.join(ROOT, 'tests/routines/record-context/main.b');
   const routine = path.join(ROOT, 'tests/routines/record-context/seed.b');
@@ -745,7 +753,7 @@ test.concurrent('test_record_context_survives_collection_and_changes_only_on_exp
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_deletelist_requires_named_store', async () => {
+test.concurrent('DELETELIST requires named store', async () => {
   const c = nativeCompiler();
   const source = io('deletelist-missing-store.b');
   const result = await c.compileAndRun(source, { env: withEnv({ JBCC_LIST_DIR: '' }) });
@@ -753,14 +761,14 @@ test.concurrent('test_deletelist_requires_named_store', async () => {
   expectContains(result.stderr, expectedText('deletelist-requires-named-store.stderr', { source }));
 });
 
-test.concurrent('test_saved_list_write_failure', async () => {
+test.concurrent('saved list write failure', async () => {
   const c = nativeCompiler();
   const source = io('writelist-missing-directory.b');
   const result = await c.compileAndRun(source, { env: withEnv({ JBCC_LIST_DIR: path.join(c.directory, 'missing') }) });
   expectRun(result, 0, expectedBytes('saved-list-write-failure.stdout'), b(''));
 });
 
-test.concurrent('test_print_units', async () => {
+test.concurrent('print units', async () => {
   const c = nativeCompiler();
   const result = await c.compileAndRun(io('print-units.b'), { env: withEnv({ JBCC_PRINT_DIR: c.directory }) });
   expect(result.status, result.stderrText).toBe(0);
@@ -777,90 +785,100 @@ test.concurrent('test_print_units', async () => {
   ]);
 });
 
-for (const [fixtureName, messageFixture, id] of [
-  ['report_1.b', 'report-diagnostics.stderr', 'report-1'],
-  ['report_2.b', 'report-diagnostics.stderr', 'report-2'],
-  ['report_3.b', 'report-diagnostics_2.stderr', 'report-3'],
-  ['report_4.b', 'report-diagnostics.stderr', 'report-4'],
-  ['report_6.b', 'report-diagnostics_4.stderr', 'report-6'],
-] as const) {
-  test.concurrent(`test_report_diagnostics[${id}]`, async () => {
-    const c = nativeCompiler();
-    const message = expectedText(messageFixture);
-    const source = path.join(ROOT, 'tests/io/report-diagnostics', fixtureName);
-    const result = await c.compileAndRun(source, { env: withEnv({ JBCC_PRINT_DIR: '' }) });
-    expect(result.status).not.toBe(0);
-    expectContains(result.stderr, expectedText('report-diagnostics_5.stderr', { source, message }));
-  });
-}
+describe('report diagnostics', () => {
+  for (const [fixtureName, messageFixture, id] of [
+    ['report_1.b', 'report-diagnostics.stderr', 'report-1'],
+    ['report_2.b', 'report-diagnostics.stderr', 'report-2'],
+    ['report_3.b', 'report-diagnostics_2.stderr', 'report-3'],
+    ['report_4.b', 'report-diagnostics.stderr', 'report-4'],
+    ['report_6.b', 'report-diagnostics_4.stderr', 'report-6'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const message = expectedText(messageFixture);
+      const source = path.join(ROOT, 'tests/io/report-diagnostics', fixtureName);
+      const result = await c.compileAndRun(source, { env: withEnv({ JBCC_PRINT_DIR: '' }) });
+      expect(result.status).not.toBe(0);
+      expectContains(result.stderr, expectedText('report-diagnostics_5.stderr', { source, message }));
+    });
+  }
+});
 
-for (const [fixtureName, id] of [
-  ['rewind_1.b', 'rewind-1'],
-  ['rewind_2.b', 'rewind-2'],
-  ['rewind_3.b', 'rewind-3'],
-  ['rewind_4.b', 'rewind-4'],
-] as const) {
-  test.concurrent(`test_rewind_invalid_channel[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = path.join(ROOT, 'tests/io/rewind-invalid-channel', fixtureName);
-    const result = await c.compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    expectBytes(result.stdout, b(''));
-    expectContains(result.stderr, expectedText('rewind-invalid-channel.stderr', { source }));
-  });
-}
+describe('REWIND invalid channel', () => {
+  for (const [fixtureName, id] of [
+    ['rewind_1.b', 'rewind-1'],
+    ['rewind_2.b', 'rewind-2'],
+    ['rewind_3.b', 'rewind-3'],
+    ['rewind_4.b', 'rewind-4'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const source = path.join(ROOT, 'tests/io/rewind-invalid-channel', fixtureName);
+      const result = await c.compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      expectBytes(result.stdout, b(''));
+      expectContains(result.stderr, expectedText('rewind-invalid-channel.stderr', { source }));
+    });
+  }
+});
 
-for (const [fixtureName, id] of [
-  ['readt_1.b', 'readt-1'],
-  ['readt_2.b', 'readt-2'],
-] as const) {
-  test.concurrent(`test_readt_invalid_channel[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = path.join(ROOT, 'tests/io/readt-invalid-channel', fixtureName);
-    const result = await c.compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    expectBytes(result.stdout, b(''));
-    expectContains(result.stderr, expectedText('readt-invalid-channel.stderr', { source }));
-  });
-}
+describe('READT invalid channel', () => {
+  for (const [fixtureName, id] of [
+    ['readt_1.b', 'readt-1'],
+    ['readt_2.b', 'readt-2'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const source = path.join(ROOT, 'tests/io/readt-invalid-channel', fixtureName);
+      const result = await c.compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      expectBytes(result.stdout, b(''));
+      expectContains(result.stderr, expectedText('readt-invalid-channel.stderr', { source }));
+    });
+  }
+});
 
-for (const [fixtureName, diagnosticFixture, id] of [
-  ['writet_1.b', 'writet-diagnostics.stderr', 'writet-1'],
-  ['writet_2.b', 'writet-diagnostics.stderr', 'writet-2'],
-] as const) {
-  test.concurrent(`test_writet_diagnostics[${id}]`, async () => {
-    const c = nativeCompiler();
-    const diagnostic = expectedText(diagnosticFixture);
-    const source = path.join(ROOT, 'tests/io/writet-diagnostics', fixtureName);
-    const result = await c.compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    expectBytes(result.stdout, b(''));
-    expectContains(result.stderr, source + diagnostic);
-  });
-}
+describe('WRITET diagnostics', () => {
+  for (const [fixtureName, diagnosticFixture, id] of [
+    ['writet_1.b', 'writet-diagnostics.stderr', 'writet-1'],
+    ['writet_2.b', 'writet-diagnostics.stderr', 'writet-2'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const diagnostic = expectedText(diagnosticFixture);
+      const source = path.join(ROOT, 'tests/io/writet-diagnostics', fixtureName);
+      const result = await c.compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      expectBytes(result.stdout, b(''));
+      expectContains(result.stderr, source + diagnostic);
+    });
+  }
+});
 
-for (const [fixtureName, id] of [
-  ['weof_1.b', 'weof-1'],
-  ['weof_2.b', 'weof-2'],
-  ['weof_3.b', 'weof-3'],
-] as const) {
-  test.concurrent(`test_weof_invalid_channel[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = path.join(ROOT, 'tests/io/weof-invalid-channel', fixtureName);
-    const result = await c.compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    expectBytes(result.stdout, b(''));
-    expectContains(result.stderr, expectedText('weof-invalid-channel.stderr', { source }));
-  });
-}
+describe('WEOF invalid channel', () => {
+  for (const [fixtureName, id] of [
+    ['weof_1.b', 'weof-1'],
+    ['weof_2.b', 'weof-2'],
+    ['weof_3.b', 'weof-3'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const source = path.join(ROOT, 'tests/io/weof-invalid-channel', fixtureName);
+      const result = await c.compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      expectBytes(result.stdout, b(''));
+      expectContains(result.stderr, expectedText('weof-invalid-channel.stderr', { source }));
+    });
+  }
+});
 
-test.concurrent('test_memory_files', async () => {
+test.concurrent('memory files', async () => {
   const run = await nativeCompiler().compileAndRun(io('records.b'), { options: ['--memory-file', 'CUSTOMERS'] });
   expect(run.status, run.stderrText).toBe(0);
   expectBytes(run.stdout, expectedBytes('memory-files.stdout'));
 });
 
-test.concurrent('test_last_file_status', async () => {
+test.concurrent('last file status', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'input'), b('abc'));
   const result = await c.compileAndRun([io('last-file-status.b'), io('file-status-probe.b')], {
@@ -872,7 +890,7 @@ test.concurrent('test_last_file_status', async () => {
   expectBytes(result.stdout, expectedBytes('last-file-status.stdout'));
 });
 
-test.concurrent('test_status_wrong_argument_count', async () => {
+test.concurrent('status wrong argument count', async () => {
   const c = nativeCompiler();
   const source = io('status-wrong-argument-count.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -880,7 +898,7 @@ test.concurrent('test_status_wrong_argument_count', async () => {
   expect(result.stderrText).toContain(expectedText('status-wrong-argument-count.stderr', { source }));
 });
 
-test.concurrent('test_record_file_status', async () => {
+test.concurrent('record file status', async () => {
   const result = await nativeCompiler().compileAndRun(io('file-status.b'), {
     options: ['--memory-file', 'data/customers'],
   });
@@ -888,14 +906,14 @@ test.concurrent('test_record_file_status', async () => {
   expectBytes(result.stdout, expectedBytes('record-file-status.stdout'));
 });
 
-test.concurrent('test_status_empty_descriptor', async () => {
+test.concurrent('status empty descriptor', async () => {
   const source = io('status-empty-descriptor.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(result.status).not.toBe(0);
   expectContains(result.stderr, expectedText('status-empty-descriptor.stderr', { source }));
 });
 
-test.concurrent('test_sequential_file_status', async () => {
+test.concurrent('sequential file status', async () => {
   const c = nativeCompiler();
   const file = path.join(c.directory, 'data');
   writeFileSync(file, b('one\ntwo\n'));
@@ -924,7 +942,7 @@ test.concurrent('test_sequential_file_status', async () => {
   ]);
 });
 
-test.concurrent('test_openpath', async () => {
+test.concurrent('OPENPATH', async () => {
   const result = await nativeCompiler().compileAndRun(io('openpath.b'), {
     options: ['--memory-file', 'data/customers', '--memory-file', '/records/customers'],
   });
@@ -932,7 +950,7 @@ test.concurrent('test_openpath', async () => {
   expectBytes(result.stdout, expectedBytes('openpath.stdout'));
 });
 
-test.concurrent('test_record_file_close', async () => {
+test.concurrent('record file close', async () => {
   const result = await nativeCompiler().compileAndRun(io('close.b'), {
     options: ['--memory-file', 'F', '--memory-file', 'G', '--memory-lock', 'F', 'foreign'],
   });
@@ -940,7 +958,7 @@ test.concurrent('test_record_file_close', async () => {
   expectBytes(result.stdout, expectedBytes('record-file-close.stdout'));
 });
 
-test.concurrent('test_close_by_reference_retires_local_cleanup', async () => {
+test.concurrent('close by reference retires local cleanup', async () => {
   const main = io('close-by-reference-retires-local-cleanup/main.b');
   const opener = io('close-by-reference-retires-local-cleanup/opener.b');
   const closer = io('close-by-reference-retires-local-cleanup/closer.b');
@@ -949,7 +967,7 @@ test.concurrent('test_close_by_reference_retires_local_cleanup', async () => {
   expectBytes(result.stdout, expectedBytes('close-by-reference-retires-local-cleanup.stdout'));
 });
 
-test.concurrent('test_open_sections', async () => {
+test.concurrent('open sections', async () => {
   const run = await nativeCompiler().compileAndRun(io('open-sections.b'), {
     options: [
       '--memory-file',
@@ -967,7 +985,7 @@ test.concurrent('test_open_sections', async () => {
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_delete_records', async () => {
+test.concurrent('delete records', async () => {
   const c = nativeCompiler();
   let run = await c.compileAndRun(io('delete.b'), {
     options: ['--memory-file', 'CUSTOMERS', '--memory-file', 'OTHER'],
@@ -982,20 +1000,20 @@ test.concurrent('test_delete_records', async () => {
   expectContains(run.stderr, expectedText('delete-records.stderr', { source }));
 });
 
-test.concurrent('test_delete_locked_dispatch', async () => {
+test.concurrent('delete locked dispatch', async () => {
   const run = await nativeCompiler().compileAndRun(io('delete-locked.b'), {
     options: ['--memory-file', 'Records', '--memory-lock', 'Records', 'busy'],
   });
   expectRun(run, 0, expectedBytes('delete-locked-dispatch.stdout'), b(''));
 });
 
-test.concurrent('test_file_lock_and_unlock', async () => {
+test.concurrent('file lock and unlock', async () => {
   const options = ['--memory-file', 'Free', '--memory-file', 'Busy', '--memory-lock', 'Busy', 'held'];
   const run = await nativeCompiler().compileAndRun(io('file-lock.b'), { options });
   expectRun(run, 0, expectedBytes('file-lock-and-unlock.stdout'), b(''));
 });
 
-test.concurrent('test_clearfile', async () => {
+test.concurrent('CLEARFILE', async () => {
   const c = nativeCompiler();
   let run = await c.compileAndRun(io('clearfile.b'), {
     options: ['--memory-file', 'CUSTOMERS', '--memory-file', 'OTHER'],
@@ -1010,34 +1028,36 @@ test.concurrent('test_clearfile', async () => {
   expectContains(run.stderr, expectedText('clearfile.stderr', { source }));
 });
 
-test.concurrent('test_clearfile_locked_dispatch_preserves_records', async () => {
+test.concurrent('CLEARFILE locked dispatch preserves records', async () => {
   const result = await nativeCompiler().compileAndRun(io('clearfile-locked-dispatch-preserves-records.b'), {
     options: ['--memory-file', 'Busy', '--memory-file', 'Free', '--memory-lock', 'Busy', 'held'],
   });
   expectRun(result, 0, expectedBytes('clearfile-locked-dispatch-preserves-records.stdout'), b(''));
 });
 
-test.concurrent('test_read_setting_uses_record_status_and_branch_order', async () => {
+test.concurrent('read setting uses record status and branch order', async () => {
   const source = io('read-setting-uses-record-status-and-branch-order.b');
   const result = await nativeCompiler().compileAndRun(source, { options: ['--memory-file', 'Sample'] });
   expectRun(result, 0, expectedBytes('read-setting-uses-record-status-and-branch-order.stdout'), b(''));
 });
 
-for (const [fixtureName, diagnosticFixture, id] of [
-  ['read-setting_1.b', 'read-setting-requires-destination-and-conditional-arm.stderr', 'read-setting-1'],
-  ['read-setting_2.b', 'read-setting-requires-destination-and-conditional-arm_2.stderr', 'read-setting-2'],
-] as const) {
-  test.concurrent(`test_read_setting_requires_destination_and_conditional_arm[${id}]`, async () => {
-    const c = nativeCompiler();
-    const diagnostic = expectedText(diagnosticFixture);
-    const source = io(`read-setting-requires-destination-and-conditional-arm/${fixtureName}`);
-    const result = await jbcc([source, '-o', c.cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(`${source}${diagnostic}`);
-  });
-}
+describe('read setting requires destination and conditional arm', () => {
+  for (const [fixtureName, diagnosticFixture, id] of [
+    ['read-setting_1.b', 'read-setting-requires-destination-and-conditional-arm.stderr', 'read-setting-1'],
+    ['read-setting_2.b', 'read-setting-requires-destination-and-conditional-arm_2.stderr', 'read-setting-2'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const diagnostic = expectedText(diagnosticFixture);
+      const source = io(`read-setting-requires-destination-and-conditional-arm/${fixtureName}`);
+      const result = await jbcc([source, '-o', c.cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(`${source}${diagnostic}`);
+    });
+  }
+});
 
-test.concurrent('test_readu', async () => {
+test.concurrent('READU', async () => {
   const run = await nativeCompiler().compileAndRun([io('readu.b'), io('reopen.b')], {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
   });
@@ -1046,7 +1066,7 @@ test.concurrent('test_readu', async () => {
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_readu_unhandled_fixture_conflict', async () => {
+test.concurrent('READU unhandled fixture conflict', async () => {
   const source = io('readu-unhandled-fixture-conflict.b');
   const run = await nativeCompiler().compileAndRun(source, {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
@@ -1055,7 +1075,7 @@ test.concurrent('test_readu_unhandled_fixture_conflict', async () => {
   expectContains(run.stderr, expectedText('readu-unhandled-fixture-conflict.stderr', { source }));
 });
 
-test.concurrent('test_recordlocku_reserves_key_and_reports_contention', async () => {
+test.concurrent('RECORDLOCKU reserves key and reports contention', async () => {
   const source = io('recordlocku-reserves-key-and-reports-contention.b');
   const run = await nativeCompiler().compileAndRun(source, {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
@@ -1065,7 +1085,7 @@ test.concurrent('test_recordlocku_reserves_key_and_reports_contention', async ()
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_recordlocku_unhandled_contention_reports_call_site', async () => {
+test.concurrent('RECORDLOCKU unhandled contention reports call site', async () => {
   const source = io('recordlocku-unhandled-contention-reports-call-site.b');
   const run = await nativeCompiler().compileAndRun(source, {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
@@ -1074,7 +1094,7 @@ test.concurrent('test_recordlocku_unhandled_contention_reports_call_site', async
   expectContains(run.stderr, expectedText('recordlocku-unhandled-contention-reports-call-site.stderr', { source }));
 });
 
-test.concurrent('test_release_on_error_reports_invalid_files_and_preserves_foreign_locks', async () => {
+test.concurrent('release on error reports invalid files and preserves foreign locks', async () => {
   const source = io('release-on-error-reports-invalid-files-and-preserves-foreign-locks.b');
   const result = await nativeCompiler().compileAndRun(source, {
     options: ['--memory-file', 'F', '--memory-file', 'G', '--memory-lock', 'F', 'busy'],
@@ -1087,7 +1107,7 @@ test.concurrent('test_release_on_error_reports_invalid_files_and_preserves_forei
   );
 });
 
-test.concurrent('test_assign_system_resets_blocked_record_lock_counter', async () => {
+test.concurrent('assign system resets blocked record lock counter', async () => {
   const source = io('assign-system-resets-blocked-record-lock-counter.b');
   const run = await nativeCompiler().compileAndRun(source, {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
@@ -1097,19 +1117,21 @@ test.concurrent('test_assign_system_resets_blocked_record_lock_counter', async (
   expectBytes(run.stderr, b(''));
 });
 
-for (const [fixtureName, diagnosticFixture, id] of [
-  ['assign-system_1.b', 'assign-system-diagnostics.stderr', 'assign-system-1'],
-] as const) {
-  test.concurrent(`test_assign_system_diagnostics[${id}]`, async () => {
-    const diagnostic = expectedText(diagnosticFixture);
-    const source = io(`assign-system-diagnostics/${fixtureName}`);
-    const run = await nativeCompiler().compileAndRun(source);
-    expect(run.status).not.toBe(0);
-    expectContains(run.stderr, expectedText('assign-system-diagnostics_4.stderr', { source, diagnostic }));
-  });
-}
+describe('assign system diagnostics', () => {
+  for (const [fixtureName, diagnosticFixture, id] of [
+    ['assign-system_1.b', 'assign-system-diagnostics.stderr', 'assign-system-1'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const diagnostic = expectedText(diagnosticFixture);
+      const source = io(`assign-system-diagnostics/${fixtureName}`);
+      const run = await nativeCompiler().compileAndRun(source);
+      expect(run.status).not.toBe(0);
+      expectContains(run.stderr, expectedText('assign-system-diagnostics_4.stderr', { source, diagnostic }));
+    });
+  }
+});
 
-test.concurrent('test_readv', async () => {
+test.concurrent('READV', async () => {
   const c = nativeCompiler();
   let run = await c.compileAndRun(io('readv.b'), { options: ['--memory-file', 'CUSTOMERS'] });
   expect(run.status, run.stderrText).toBe(0);
@@ -1122,7 +1144,7 @@ test.concurrent('test_readv', async () => {
   expectContains(run.stderr, expectedText('readv.stderr', { source }));
 });
 
-test.concurrent('test_readvu', async () => {
+test.concurrent('READVU', async () => {
   const run = await nativeCompiler().compileAndRun(io('readvu.b'), {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
   });
@@ -1131,22 +1153,24 @@ test.concurrent('test_readvu', async () => {
   expectBytes(run.stderr, b(''));
 });
 
-for (const [fixtureName, diagnosticFixture, id] of [
-  ['readvu_1.b', 'readvu-diagnostics.stderr', 'readvu-1'],
-  ['readvu_2.b', 'readvu-diagnostics_2.stderr', 'readvu-2'],
-] as const) {
-  test.concurrent(`test_readvu_diagnostics[${id}]`, async () => {
-    const diagnostic = expectedText(diagnosticFixture);
-    const source = io(`readvu-diagnostics/${fixtureName}`);
-    const run = await nativeCompiler().compileAndRun(source, {
-      options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
+describe('READVU diagnostics', () => {
+  for (const [fixtureName, diagnosticFixture, id] of [
+    ['readvu_1.b', 'readvu-diagnostics.stderr', 'readvu-1'],
+    ['readvu_2.b', 'readvu-diagnostics_2.stderr', 'readvu-2'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const diagnostic = expectedText(diagnosticFixture);
+      const source = io(`readvu-diagnostics/${fixtureName}`);
+      const run = await nativeCompiler().compileAndRun(source, {
+        options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
+      });
+      expect(run.status).not.toBe(0);
+      expectContains(run.stderr, expectedText('readvu-diagnostics_3.stderr', { source, diagnostic }));
     });
-    expect(run.status).not.toBe(0);
-    expectContains(run.stderr, expectedText('readvu-diagnostics_3.stderr', { source, diagnostic }));
-  });
-}
+  }
+});
 
-test.concurrent('test_write_setting_and_on_error', async () => {
+test.concurrent('write setting and on error', async () => {
   const result = await nativeCompiler().compileAndRun(io('write-error.b'), {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
   });
@@ -1155,7 +1179,7 @@ test.concurrent('test_write_setting_and_on_error', async () => {
   expectBytes(result.stdout, expectedBytes('write-setting-and-on-error.stdout'));
 });
 
-test.concurrent('test_write_on_error_diagnostics', async () => {
+test.concurrent('write on error diagnostics', async () => {
   const c = nativeCompiler();
   let source = io('write-on-error-diagnostics/write.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -1167,7 +1191,7 @@ test.concurrent('test_write_on_error_diagnostics', async () => {
   expectContains(run.stderr, expectedText('write-on-error-diagnostics_2.stderr', { source }));
 });
 
-test.concurrent('test_writeu', async () => {
+test.concurrent('WRITEU', async () => {
   const result = await nativeCompiler().compileAndRun(io('writeu.b'), {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
   });
@@ -1176,14 +1200,14 @@ test.concurrent('test_writeu', async () => {
   expectBytes(result.stdout, expectedBytes('writeu.stdout'));
 });
 
-test.concurrent('test_writeu_unhandled_failure', async () => {
+test.concurrent('WRITEU unhandled failure', async () => {
   const source = io('writeu-unhandled-failure.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(result.status).not.toBe(0);
   expectContains(result.stderr, expectedText('writeu-unhandled-failure.stderr', { source }));
 });
 
-test.concurrent('test_writev_and_writevu', async () => {
+test.concurrent('WRITEV and WRITEVU', async () => {
   const result = await nativeCompiler().compileAndRun(io('writev.b'), {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
   });
@@ -1192,21 +1216,23 @@ test.concurrent('test_writev_and_writevu', async () => {
   expectBytes(result.stdout, expectedBytes('writev-and-writevu.stdout'));
 });
 
-for (const [fixtureName, op, id] of [
-  ['writev_1.b', 'WRITEV', 'writev-1'],
-  ['writev_2.b', 'WRITEVU', 'writev-2'],
-  ['writev_3.b', 'WRITEV', 'writev-3'],
-  ['writev_4.b', 'WRITEVU', 'writev-4'],
-] as const) {
-  test.concurrent(`test_writev_field_number_diagnostics[${id}]`, async () => {
-    const source = io(`writev-field-number-diagnostics/${fixtureName}`);
-    const result = await nativeCompiler().compileAndRun(source);
-    expect(result.status).not.toBe(0);
-    expectContains(result.stderr, expectedText('writev-field-number-diagnostics.stderr', { source, op }));
-  });
-}
+describe('WRITEV field number diagnostics', () => {
+  for (const [fixtureName, op, id] of [
+    ['writev_1.b', 'WRITEV', 'writev-1'],
+    ['writev_2.b', 'WRITEVU', 'writev-2'],
+    ['writev_3.b', 'WRITEV', 'writev-3'],
+    ['writev_4.b', 'WRITEVU', 'writev-4'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const source = io(`writev-field-number-diagnostics/${fixtureName}`);
+      const result = await nativeCompiler().compileAndRun(source);
+      expect(result.status).not.toBe(0);
+      expectContains(result.stderr, expectedText('writev-field-number-diagnostics.stderr', { source, op }));
+    });
+  }
+});
 
-test.concurrent('test_inmat_dimensions_and_latest_load', async () => {
+test.concurrent('INMAT dimensions and latest load', async () => {
   const result = await nativeCompiler().compileAndRun([io('inmat.b'), io('inmat-shape.b')], {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
   });
@@ -1215,14 +1241,14 @@ test.concurrent('test_inmat_dimensions_and_latest_load', async () => {
   expectBytes(result.stdout, expectedBytes('inmat-dimensions-and-latest-load.stdout'));
 });
 
-test.concurrent('test_inmat_requires_a_matrix_argument', async () => {
+test.concurrent('INMAT requires a matrix argument', async () => {
   const source = io('inmat-requires-a-matrix-argument.b');
   const result = await jbcc([source, '-o', nativeCompiler().cFile]);
   expect(result.status).not.toBe(0);
   expect(result.stderrText).toContain(expectedText('inmat-requires-a-matrix-argument.stderr', { source }));
 });
 
-test.concurrent('test_matread', async () => {
+test.concurrent('MATREAD', async () => {
   const c = nativeCompiler();
   let run = await c.compileAndRun(io('matread.b'), { options: ['--memory-file', 'CUSTOMERS'] });
   expect(run.status, run.stderrText).toBe(0);
@@ -1242,7 +1268,7 @@ test.concurrent('test_matread', async () => {
   expect(latin1(run.stdout).startsWith(' ** Error [ NOT_FILE_VAR ] **'), run.stdoutText).toBe(true);
 });
 
-test.concurrent('test_matreadu', async () => {
+test.concurrent('MATREADU', async () => {
   const run = await nativeCompiler().compileAndRun(io('matreadu.b'), {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'busy'],
   });
@@ -1251,7 +1277,7 @@ test.concurrent('test_matreadu', async () => {
   expectBytes(run.stderr, b(''));
 });
 
-test.concurrent('test_matwrite', async () => {
+test.concurrent('MATWRITE', async () => {
   const c = nativeCompiler();
   let run = await c.compileAndRun(io('matwrite.b'), {
     options: ['--memory-file', 'EXPLICIT', '--memory-file', 'DEFAULT'],
@@ -1265,14 +1291,14 @@ test.concurrent('test_matwrite', async () => {
   expect([run.status, latin1(run.stderr)]).toEqual([0, '']);
 });
 
-test.concurrent('test_formlist_takes_a_list_number_past_10', async () => {
+test.concurrent('FORMLIST takes a list number past 10', async () => {
   // TAFC PB201214 compiles it and warns AMEND_CONSTANT at runtime.
   const source = path.join(ROOT, 'tests/programs/formlist-invalid-number.b');
   const run = await nativeCompiler().compileAndRun(source);
   expect([run.status, latin1(run.stdout)]).toEqual([0, '']);
 });
 
-test.concurrent('test_file_select', async () => {
+test.concurrent('file select', async () => {
   const c = nativeCompiler();
   let run = await c.compileAndRun(io('select.b'), { options: ['--memory-file', 'F'] });
   expect(run.status, run.stderrText).toBe(0);
@@ -1283,14 +1309,14 @@ test.concurrent('test_file_select', async () => {
   expectBytes(run.stdout, b(''));
 });
 
-test.concurrent('test_sselect_file', async () => {
+test.concurrent('SSELECT file', async () => {
   const result = await nativeCompiler().compileAndRun(io('sselect.b'), { options: ['--memory-file', 'F'] });
   expect(result.status, result.stderrText).toBe(0);
   expectBytes(result.stderr, b(''));
   expectBytes(result.stdout, expectedBytes('sselect-file.stdout'));
 });
 
-test.concurrent('test_sselect_diagnostics', async () => {
+test.concurrent('SSELECT diagnostics', async () => {
   const c = nativeCompiler();
   let source = io('sselect-diagnostics/sselect.b');
   let run = await c.compileAndRun(source);
@@ -1301,7 +1327,7 @@ test.concurrent('test_sselect_diagnostics', async () => {
   expectContains(run.stderr, expectedText('sselect-diagnostics_2.stderr', { source }));
 });
 
-test.concurrent('test_clearselect', async () => {
+test.concurrent('CLEARSELECT', async () => {
   const c = nativeCompiler();
   let run = await c.compileAndRun(io('clearselect.b'), { options: ['--memory-file', 'F'] });
   expect(run.status, run.stderrText).toBe(0);

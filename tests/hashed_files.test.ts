@@ -13,7 +13,7 @@
 // creates or replays, and the records it reads back, go through it (the
 // `jfiles` bridge below), so the fixtures are the same bytes the pytest
 // twin (tests/test_hashed_files.py) uses.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -187,40 +187,44 @@ function sortPairs(pairs: [Buffer, Buffer][]): [string, string][] {
 
 // --------------------------------------------------------------- scenarios
 
-for (const [kind, name] of SCENARIOS) {
-  test.concurrent(`test_scenario_matches_tafc[${kind}-${name}]`, async () => {
-    const binaries = await programs();
-    const tmp = temporaryDirectory();
-    const scenario = path.join(HASHED, kind, name + '.ops');
-    const lines = readFileSync(scenario, 'utf8').split(/\r\n|\r|\n/);
-    if (lines.at(-1) === '') lines.pop();
-    const [, params, method] = lines[0]!.trim().split(/\s+/);
-    const mine = path.join(tmp, 'mine');
-    const model = path.join(tmp, 'model');
-    await create(kind, mine, params, method);
-    await create(kind, model, params, method);
-    const result = await run([binaries.ops, mine, scenario], { env: ENV });
-    await replay(kind, lines.slice(1), model);
-    expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
-    expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(HASHED, kind, name + '.list'))));
-    expect(readFileSync(mine).equals(readFileSync(model))).toBe(true);
-  });
-}
-
-for (const name of ['threshold', 'regrow']) {
-  for (const kind of KINDS) {
-    test.concurrent(`test_reads_file_made_by_tafc[${kind}-${name}]`, async () => {
+describe('scenario matches TAFC', () => {
+  for (const [kind, name] of SCENARIOS) {
+    test.concurrent(`${kind}-${name}`, async () => {
       const binaries = await programs();
       const tmp = temporaryDirectory();
-      const fixtures = path.join(ROOT, 'jfiles/tests/fixtures', kind);
-      const empty = path.join(tmp, 'none.ops');
-      writeFileSync(empty, '');
-      const result = await run([binaries.ops, path.join(fixtures, name), empty], { env: ENV });
+      const scenario = path.join(HASHED, kind, name + '.ops');
+      const lines = readFileSync(scenario, 'utf8').split(/\r\n|\r|\n/);
+      if (lines.at(-1) === '') lines.pop();
+      const [, params, method] = lines[0]!.trim().split(/\s+/);
+      const mine = path.join(tmp, 'mine');
+      const model = path.join(tmp, 'model');
+      await create(kind, mine, params, method);
+      await create(kind, model, params, method);
+      const result = await run([binaries.ops, mine, scenario], { env: ENV });
+      await replay(kind, lines.slice(1), model);
       expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
-      expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(fixtures, name + '.list'))));
+      expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(HASHED, kind, name + '.list'))));
+      expect(readFileSync(mine).equals(readFileSync(model))).toBe(true);
     });
   }
-}
+});
+
+describe('reads file made by TAFC', () => {
+  for (const name of ['threshold', 'regrow']) {
+    for (const kind of KINDS) {
+      test.concurrent(`${kind}-${name}`, async () => {
+        const binaries = await programs();
+        const tmp = temporaryDirectory();
+        const fixtures = path.join(ROOT, 'jfiles/tests/fixtures', kind);
+        const empty = path.join(tmp, 'none.ops');
+        writeFileSync(empty, '');
+        const result = await run([binaries.ops, path.join(fixtures, name), empty], { env: ENV });
+        expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
+        expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(fixtures, name + '.list'))));
+      });
+    }
+  }
+});
 
 const STATEMENTS = `missing 2
 Ada^London^3
@@ -241,75 +245,83 @@ empty
 Bob^Rome
 `;
 
-for (const search of [false, true]) {
+describe('record statements', () => {
+  for (const search of [false, true]) {
+    for (const kind of KINDS) {
+      // With search, the file is found through JEDIFILEPATH.
+      test.concurrent(`${kind}-${search}`, async () => {
+        const binaries = await programs();
+        const tmp = temporaryDirectory();
+        const home = path.join(tmp, 'files');
+        mkdirSync(home);
+        await create(kind, path.join(home, 'CUSTOMERS'));
+        await create(kind, path.join(home, 'CUSTOMERS]D'));
+        const elsewhere = path.join(tmp, 'elsewhere');
+        mkdirSync(elsewhere);
+        const env = search ? { ...ENV, JEDIFILEPATH: '/nowhere:' + home } : ENV;
+        const result = await run([binaries.statements], { env, cwd: search ? elsewhere : home });
+        expect([result.status, result.stderrText]).toEqual([0, '']);
+        expect(result.stdoutText).toBe(fillTemplate(STATEMENTS, { type: kind.toUpperCase() }));
+        expect(sortPairs(await records(kind, path.join(home, 'CUSTOMERS')))).toEqual(
+          sortPairs([
+            [Buffer.from('2'), Buffer.from('Bob\xfeRome', 'latin1')],
+            [Buffer.from('big'), Buffer.from('x'.repeat(9000))],
+          ]),
+        );
+        expect(await keys(kind, path.join(home, 'CUSTOMERS]D'))).toEqual([]);
+      });
+    }
+  }
+});
+
+describe('file that cannot be written', () => {
   for (const kind of KINDS) {
-    // With search, the file is found through JEDIFILEPATH.
-    test.concurrent(`test_record_statements[${kind}-${search}]`, async () => {
+    test.concurrent(kind, async () => {
       const binaries = await programs();
-      const tmp = temporaryDirectory();
-      const home = path.join(tmp, 'files');
-      mkdirSync(home);
-      await create(kind, path.join(home, 'CUSTOMERS'));
-      await create(kind, path.join(home, 'CUSTOMERS]D'));
-      const elsewhere = path.join(tmp, 'elsewhere');
-      mkdirSync(elsewhere);
-      const env = search ? { ...ENV, JEDIFILEPATH: '/nowhere:' + home } : ENV;
-      const result = await run([binaries.statements], { env, cwd: search ? elsewhere : home });
+      const file = path.join(temporaryDirectory(), 'LOCKED');
+      await create(kind, file);
+      chmodSync(file, 0o444);
+      const result = await run([binaries.failures, file], { env: ENV });
       expect([result.status, result.stderrText]).toEqual([0, '']);
-      expect(result.stdoutText).toBe(fillTemplate(STATEMENTS, { type: kind.toUpperCase() }));
-      expect(sortPairs(await records(kind, path.join(home, 'CUSTOMERS')))).toEqual(
-        sortPairs([
-          [Buffer.from('2'), Buffer.from('Bob\xfeRome', 'latin1')],
-          [Buffer.from('big'), Buffer.from('x'.repeat(9000))],
-        ]),
-      );
-      expect(await keys(kind, path.join(home, 'CUSTOMERS]D'))).toEqual([]);
+      expect(result.stdoutText).toBe('write error 24576 13\nno record 128\nselect 0\n');
     });
   }
-}
+});
 
-for (const kind of KINDS) {
-  test.concurrent(`test_file_that_cannot_be_written[${kind}]`, async () => {
-    const binaries = await programs();
-    const file = path.join(temporaryDirectory(), 'LOCKED');
-    await create(kind, file);
-    chmodSync(file, 0o444);
-    const result = await run([binaries.failures, file], { env: ENV });
-    expect([result.status, result.stderrText]).toEqual([0, '']);
-    expect(result.stdoutText).toBe('write error 24576 13\nno record 128\nselect 0\n');
-  });
-}
+describe('damaged file', () => {
+  for (const kind of KINDS) {
+    test.concurrent(kind, async () => {
+      const binaries = await programs();
+      const file = path.join(temporaryDirectory(), 'DAMAGED');
+      await create(kind, file);
+      await replay(kind, ['W 1 65 10'], file);
+      truncateSync(file, FRAME[kind] + 100);
+      const result = await run([binaries.failures, file], { env: ENV });
+      expect([result.status, result.stderrText]).toEqual([0, '']);
+      expect(result.stdoutText).toBe('write error 32768 22\nread error 32768 22\nselect 32768\n');
+    });
+  }
+});
 
-for (const kind of KINDS) {
-  test.concurrent(`test_damaged_file[${kind}]`, async () => {
-    const binaries = await programs();
-    const file = path.join(temporaryDirectory(), 'DAMAGED');
-    await create(kind, file);
-    await replay(kind, ['W 1 65 10'], file);
-    truncateSync(file, FRAME[kind] + 100);
-    const result = await run([binaries.failures, file], { env: ENV });
-    expect([result.status, result.stderrText]).toEqual([0, '']);
-    expect(result.stdoutText).toBe('write error 32768 22\nread error 32768 22\nselect 32768\n');
-  });
-}
+describe('file with a damaged group', () => {
+  for (const kind of KINDS) {
+    test.concurrent(kind, async () => {
+      const binaries = await programs();
+      const file = path.join(temporaryDirectory(), 'DAMAGED');
+      await create(kind, file);
+      await replay(kind, ['W 1 65 10', 'W 2 65 10'], file);
+      const data = readFileSync(file);
+      const at = data.indexOf(Buffer.from('1\xff' + 'A'.repeat(10), 'latin1'));
+      expect(at).not.toBe(-1); // bytes.index raises when it is missing
+      writeFileSync(file, Buffer.concat([data.subarray(0, at + 1), Buffer.from('A'), data.subarray(at + 2)]));
+      const result = await run([binaries.failures, file], { env: ENV });
+      expect([result.status, result.stderrText]).toEqual([0, '']);
+      expect(result.stdoutText).toBe('write error 32768 2007\nread error 32768 2007\nselect 32768\n');
+    });
+  }
+});
 
-for (const kind of KINDS) {
-  test.concurrent(`test_file_with_a_damaged_group[${kind}]`, async () => {
-    const binaries = await programs();
-    const file = path.join(temporaryDirectory(), 'DAMAGED');
-    await create(kind, file);
-    await replay(kind, ['W 1 65 10', 'W 2 65 10'], file);
-    const data = readFileSync(file);
-    const at = data.indexOf(Buffer.from('1\xff' + 'A'.repeat(10), 'latin1'));
-    expect(at).not.toBe(-1); // bytes.index raises when it is missing
-    writeFileSync(file, Buffer.concat([data.subarray(0, at + 1), Buffer.from('A'), data.subarray(at + 2)]));
-    const result = await run([binaries.failures, file], { env: ENV });
-    expect([result.status, result.stderrText]).toEqual([0, '']);
-    expect(result.stdoutText).toBe('write error 32768 2007\nread error 32768 2007\nselect 32768\n');
-  });
-}
-
-test.concurrent('test_short_jr_file_is_not_opened', async () => {
+test.concurrent('short JR file is not opened', async () => {
   const binaries = await programs();
   const file = path.join(temporaryDirectory(), 'SHORT');
   await create('jr', file);
@@ -318,7 +330,7 @@ test.concurrent('test_short_jr_file_is_not_opened', async () => {
   expect([result.status, result.stdoutText]).toEqual([0, 'no file\n']);
 });
 
-test.concurrent('test_other_files_are_not_opened', async () => {
+test.concurrent('other files are not opened', async () => {
   const binaries = await programs();
   const tmp = temporaryDirectory();
   writeFileSync(path.join(tmp, 'TEXT'), 'JBC__HS4 is not all a file needs\n');
@@ -347,25 +359,27 @@ function filesMade(directory: string): string[] {
   return lines.sort();
 }
 
-for (const name of ['create', 'ud']) {
-  // The output and the files of TAFC PB201214 for the same program
-  // (observed reference runs: `just tafc-files --record`). `create` runs
-  // the CREATE-FILE, CLEAR-FILE and DELETE-FILE commands of
-  // create.commands, and `ud` the record statements on a UD file.
-  test.concurrent(`test_program_matches_tafc[${name}]`, async () => {
-    const binaries = await programs();
-    const tmp = temporaryDirectory();
-    const args = name === 'create' ? [path.join(HASHED, 'create.commands')] : [];
-    const result = await run([binaries[name as 'create' | 'ud'], ...args], { env: ENV, cwd: tmp });
-    expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
-    expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(HASHED, name + '.tafc.stdout'))));
-    const expected = readFileSync(path.join(HASHED, name + '.tafc.files'), 'utf8').split(/\r\n|\r|\n/);
-    if (expected.at(-1) === '') expected.pop();
-    expect(filesMade(tmp)).toEqual(expected.sort());
-  });
-}
+describe('program matches TAFC', () => {
+  for (const name of ['create', 'ud']) {
+    // The output and the files of TAFC PB201214 for the same program
+    // (observed reference runs: `just tafc-files --record`). `create` runs
+    // the CREATE-FILE, CLEAR-FILE and DELETE-FILE commands of
+    // create.commands, and `ud` the record statements on a UD file.
+    test.concurrent(name, async () => {
+      const binaries = await programs();
+      const tmp = temporaryDirectory();
+      const args = name === 'create' ? [path.join(HASHED, 'create.commands')] : [];
+      const result = await run([binaries[name as 'create' | 'ud'], ...args], { env: ENV, cwd: tmp });
+      expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
+      expect(latin1(result.stdout)).toBe(latin1(readFileSync(path.join(HASHED, name + '.tafc.stdout'))));
+      const expected = readFileSync(path.join(HASHED, name + '.tafc.files'), 'utf8').split(/\r\n|\r|\n/);
+      if (expected.at(-1) === '') expected.pop();
+      expect(filesMade(tmp)).toEqual(expected.sort());
+    });
+  }
+});
 
-test.concurrent('test_ud_record_is_a_text_file', async () => {
+test.concurrent('UD record is a text file', async () => {
   // Line feeds are field marks and one at the end is dropped; a directory
   // without `.jbase_header` is a UD file too (TAFC PB201214, observed
   // 2026-12-03 in the tafc-106034 image).
@@ -392,7 +406,7 @@ test.concurrent('test_ud_record_is_a_text_file', async () => {
   expect(result.stdoutText).toBe('a=78FE79\nb=FEFE71FE\nc/d=736C617368\n');
 });
 
-test.concurrent('test_q_pointer_opens_another_file', async () => {
+test.concurrent('q pointer opens another file', async () => {
   // A name without a data section opens through the dictionary record of
   // that name: the dictionary itself for "Q", and the file named in the
   // third field when there is one (TAFC PB201214, observed 2026-12-03).
@@ -421,7 +435,7 @@ test.concurrent('test_q_pointer_opens_another_file', async () => {
   expect(result.stdoutText).toBe('Q\nnuts\nno alias\n');
 });
 
-test.concurrent('test_recursive_delete_leaves_a_directory', async () => {
+test.concurrent('recursive delete leaves a directory', async () => {
   // DELETE-FILE -r of a directory: TAFC PB201214 walks into it and does
   // not come back (observed 2026-12-04; its loop over the entries skips `.`
   // without reading on). jbcc's own decision: the directory and what is in
@@ -451,13 +465,14 @@ test.concurrent('test_recursive_delete_leaves_a_directory', async () => {
   );
 });
 
-for (const type of ['J4', 'JR', 'J3', 'JP', 'UD']) {
-  test.concurrent(`test_created_file_takes_records[${type}]`, async () => {
-    const c = nativeCompiler();
-    const source = path.join(c.directory, 'made.b');
-    writeFileSync(
-      source,
-      `    EXECUTE "CREATE-FILE STOCK 1 3 TYPE=${type}"
+describe('created file takes records', () => {
+  for (const type of ['J4', 'JR', 'J3', 'JP', 'UD']) {
+    test.concurrent(type, async () => {
+      const c = nativeCompiler();
+      const source = path.join(c.directory, 'made.b');
+      writeFileSync(
+        source,
+        `    EXECUTE "CREATE-FILE STOCK 1 3 TYPE=${type}"
     OPEN "STOCK" TO F ELSE CRT "no file" ; STOP
     OPEN "DICT", "STOCK" TO D ELSE CRT "no dictionary" ; STOP
     WRITE "nuts" TO F, "7"
@@ -466,16 +481,17 @@ for (const type of ['J4', 'JR', 'J3', 'JP', 'UD']) {
     SELECT D
     READNEXT K THEN CRT "dictionary holds ":K ELSE CRT "empty dictionary"
 `,
-    );
-    const result = await c.compileAndRun(source, { cwd: c.directory, env: ENV });
-    expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
-    expect(result.stdoutText).toBe(
-      `[ 417 ] File STOCK]D created , type = ${type}\n` +
-        `[ 417 ] File STOCK created , type = ${type}\n` +
-        'nuts\nempty dictionary\n',
-    );
-  });
-}
+      );
+      const result = await c.compileAndRun(source, { cwd: c.directory, env: ENV });
+      expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
+      expect(result.stdoutText).toBe(
+        `[ 417 ] File STOCK]D created , type = ${type}\n` +
+          `[ 417 ] File STOCK created , type = ${type}\n` +
+          'nuts\nempty dictionary\n',
+      );
+    });
+  }
+});
 
 // ----------------------------------------------------- locks between processes
 // What TAFC PB201214 gives in these cases was observed on 2026-12-03;
@@ -583,54 +599,58 @@ async function letGo(holder: Process): Promise<void> {
   expect(holder.status).toBe(0);
 }
 
-for (const mode of Object.keys(LOCKED)) {
-  for (const kind of KINDS) {
-    test.concurrent(`test_lock_of_another_process[${mode}-${kind}]`, async () => {
-      const binaries = await programs();
-      const file = path.join(temporaryDirectory(), 'SHARED');
-      await create(kind, file);
-      const holder = await hold(binaries, mode, file);
-      let result;
-      try {
-        result = await run([binaries.locked, file], { env: ENV, timeout: 30 });
-      } finally {
-        await letGo(holder);
-      }
-      expect([result.status, result.stderrText]).toEqual([0, '']);
-      expect(result.stdoutText).toBe(LOCKED[mode]!);
-    });
+describe('lock of another process', () => {
+  for (const mode of Object.keys(LOCKED)) {
+    for (const kind of KINDS) {
+      test.concurrent(`${mode}-${kind}`, async () => {
+        const binaries = await programs();
+        const file = path.join(temporaryDirectory(), 'SHARED');
+        await create(kind, file);
+        const holder = await hold(binaries, mode, file);
+        let result;
+        try {
+          result = await run([binaries.locked, file], { env: ENV, timeout: 30 });
+        } finally {
+          await letGo(holder);
+        }
+        expect([result.status, result.stderrText]).toEqual([0, '']);
+        expect(result.stdoutText).toBe(LOCKED[mode]!);
+      });
+    }
   }
-}
+});
 
-for (const [held, wanted] of ['UU', 'LU', 'FU', 'UF', 'FF', 'FW'].map((pair) => [pair[0]!, pair[1]!])) {
-  for (const kind of KINDS) {
-    test.concurrent(`test_statement_waits_for_another_process[${held}-${wanted}-${kind}]`, async () => {
-      const binaries = await programs();
-      const file = path.join(temporaryDirectory(), 'SHARED');
-      await create(kind, file);
-      // FILELOCK holds up a write to a group that has a frame. The first
-      // write to an empty JR file locks nothing in FILELOCK's range.
-      await replay(kind, ['W k1 65 10'], file);
-      const holder = await hold(binaries, held!, file);
-      const waiter = new Process([binaries.wait, wanted!, file]);
-      try {
-        // The waiter is still waiting half a second later.
-        const finished = await Promise.race([
-          waiter.child.exited.then(() => true),
-          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
-        ]);
-        expect(finished).toBe(false);
-      } finally {
-        await letGo(holder);
-      }
-      const [out] = await waiter.communicate(null, 30);
-      expect(waiter.status).toBe(0);
-      expect(out).toBe('waiting\ndone ' + { U: '2', F: '3', W: '0' }[wanted as 'U' | 'F' | 'W'] + '\n');
-    });
+describe('statement waits for another process', () => {
+  for (const [held, wanted] of ['UU', 'LU', 'FU', 'UF', 'FF', 'FW'].map((pair) => [pair[0]!, pair[1]!])) {
+    for (const kind of KINDS) {
+      test.concurrent(`${held}-${wanted}-${kind}`, async () => {
+        const binaries = await programs();
+        const file = path.join(temporaryDirectory(), 'SHARED');
+        await create(kind, file);
+        // FILELOCK holds up a write to a group that has a frame. The first
+        // write to an empty JR file locks nothing in FILELOCK's range.
+        await replay(kind, ['W k1 65 10'], file);
+        const holder = await hold(binaries, held!, file);
+        const waiter = new Process([binaries.wait, wanted!, file]);
+        try {
+          // The waiter is still waiting half a second later.
+          const finished = await Promise.race([
+            waiter.child.exited.then(() => true),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
+          ]);
+          expect(finished).toBe(false);
+        } finally {
+          await letGo(holder);
+        }
+        const [out] = await waiter.communicate(null, 30);
+        expect(waiter.status).toBe(0);
+        expect(out).toBe('waiting\ndone ' + { U: '2', F: '3', W: '0' }[wanted as 'U' | 'F' | 'W'] + '\n');
+      });
+    }
   }
-}
+});
 
-test.concurrent('test_write_does_not_wait_for_a_record_lock', async () => {
+test.concurrent('write does not wait for a record lock', async () => {
   const binaries = await programs();
   const file = path.join(temporaryDirectory(), 'SHARED');
   await create('j4', file);
@@ -644,44 +664,46 @@ test.concurrent('test_write_does_not_wait_for_a_record_lock', async () => {
   expect(result.stdoutText).toBe('waiting\ndone -2\n');
 });
 
-for (const params of ['small', 'large']) {
-  for (const kind of KINDS) {
-    // Four processes write, delete and read their own keys of one file.
-    test.concurrent(`test_processes_share_a_file[${params}-${kind}]`, async () => {
-      const binaries = await programs();
-      const file = path.join(temporaryDirectory(), 'BUSY');
-      const sizes: Record<Kind, string> = { j4: '3', jr: '-', j3: '3,4', jp: '3' };
-      await create(kind, file, params === 'small' ? sizes[kind] : '-');
-      const count = 150;
-      const names = ['a', 'b', 'c', 'd'];
-      const running = names.map((name) => new Process([binaries.busy, file, name, String(count)], { stderr: true }));
-      for (const [i, name] of names.entries()) {
-        const process = running[i]!;
-        const [out, err] = await process.communicate(null, 300);
-        expect([process.status, out, err]).toEqual([0, `finished ${name}\n`, '']);
-      }
-      const expected = new Map<string, string>();
-      for (const name of names) {
-        for (let i = 1; i <= count; i++) {
-          expected.set(
-            Buffer.from(`${name}-${i}`).toString('hex'),
-            Buffer.from(name.repeat(20 + ((i * 37) % 3000))).toString('hex'),
-          );
+describe('processes share a file', () => {
+  for (const params of ['small', 'large']) {
+    for (const kind of KINDS) {
+      // Four processes write, delete and read their own keys of one file.
+      test.concurrent(`${params}-${kind}`, async () => {
+        const binaries = await programs();
+        const file = path.join(temporaryDirectory(), 'BUSY');
+        const sizes: Record<Kind, string> = { j4: '3', jr: '-', j3: '3,4', jp: '3' };
+        await create(kind, file, params === 'small' ? sizes[kind] : '-');
+        const count = 150;
+        const names = ['a', 'b', 'c', 'd'];
+        const running = names.map((name) => new Process([binaries.busy, file, name, String(count)], { stderr: true }));
+        for (const [i, name] of names.entries()) {
+          const process = running[i]!;
+          const [out, err] = await process.communicate(null, 300);
+          expect([process.status, out, err]).toEqual([0, `finished ${name}\n`, '']);
         }
-        for (let i = 5; i <= count; i += 5) {
-          // del raises KeyError when the key is missing.
-          expect(expected.delete(Buffer.from(`${name}-${i - 3}`).toString('hex'))).toBe(true);
+        const expected = new Map<string, string>();
+        for (const name of names) {
+          for (let i = 1; i <= count; i++) {
+            expected.set(
+              Buffer.from(`${name}-${i}`).toString('hex'),
+              Buffer.from(name.repeat(20 + ((i * 37) % 3000))).toString('hex'),
+            );
+          }
+          for (let i = 5; i <= count; i += 5) {
+            // del raises KeyError when the key is missing.
+            expect(expected.delete(Buffer.from(`${name}-${i - 3}`).toString('hex'))).toBe(true);
+          }
         }
-      }
-      const found = new Map((await records(kind, file)).map(([k, b]) => [k.toString('hex'), b.toString('hex')]));
-      expect([...found.entries()].sort()).toEqual([...expected.entries()].sort());
-      const result = await run([binaries.busy, file, 'CHECK', String(count)], { env: ENV });
-      expect(result.stdoutText).toBe(`checked ${expected.size} selected ${expected.size} bad 0\n`);
-    });
+        const found = new Map((await records(kind, file)).map(([k, b]) => [k.toString('hex'), b.toString('hex')]));
+        expect([...found.entries()].sort()).toEqual([...expected.entries()].sort());
+        const result = await run([binaries.busy, file, 'CHECK', String(count)], { env: ENV });
+        expect(result.stdoutText).toBe(`checked ${expected.size} selected ${expected.size} bad 0\n`);
+      });
+    }
   }
-}
+});
 
-test.concurrent('test_status_of_a_file', async () => {
+test.concurrent('status of a file', async () => {
   const binaries = await programs();
   const tmp = temporaryDirectory();
   for (const [kind, params] of [
@@ -724,17 +746,20 @@ test.concurrent('test_status_of_a_file', async () => {
   expect(shown.empty).toBe('[]');
 });
 
-for (const kind of KINDS) {
-  test.concurrent(`test_deleted_file_stays_open[${kind}]`, async () => {
-    const binaries = await programs();
-    const tmp = temporaryDirectory();
-    await create(kind, path.join(tmp, 'GONE'));
-    await create(kind, path.join(tmp, 'GONE]D'));
-    const result = await run([binaries.deleted], { env: ENV, cwd: tmp });
-    expect([result.status, result.stderrText]).toEqual([0, '']);
-    expect(result.stdoutText).toBe(
-      'before one\nopenpath 1\nsystem 0\nafter one\nwritten two\nkeys 2\n' + 'opens again 0\nopenpath missing 128 2\n',
-    );
-    expect(existsSync(path.join(tmp, 'GONE'))).toBe(false);
-  });
-}
+describe('deleted file stays open', () => {
+  for (const kind of KINDS) {
+    test.concurrent(kind, async () => {
+      const binaries = await programs();
+      const tmp = temporaryDirectory();
+      await create(kind, path.join(tmp, 'GONE'));
+      await create(kind, path.join(tmp, 'GONE]D'));
+      const result = await run([binaries.deleted], { env: ENV, cwd: tmp });
+      expect([result.status, result.stderrText]).toEqual([0, '']);
+      expect(result.stdoutText).toBe(
+        'before one\nopenpath 1\nsystem 0\nafter one\nwritten two\nkeys 2\n' +
+          'opens again 0\nopenpath missing 128 2\n',
+      );
+      expect(existsSync(path.join(tmp, 'GONE'))).toBe(false);
+    });
+  }
+});

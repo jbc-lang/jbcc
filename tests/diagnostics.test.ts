@@ -1,6 +1,6 @@
 // A port of tests/test_diagnostics.py: compile-time and runtime diagnostics,
 // the preprocessor, source encodings and byte conversions.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -152,50 +152,56 @@ const PRESERVE_CASES: [string, string, string][] = [
   ['invalid_106.b', 'diagnostics-preserve-existing-output_24.stderr', 'invalid-106-if-0-then-x-1'],
 ];
 
-for (const [fixtureName, locationFixture, id] of PRESERVE_CASES) {
-  test.concurrent(`test_diagnostics_preserve_existing_output[${id}]`, async () => {
-    const c = nativeCompiler();
-    const location = expectedText(locationFixture);
-    const source = path.join(ROOT, 'tests/programs/diagnostics-preserve-existing-output', fixtureName);
-    writeFileSync(c.cFile, 'previous output');
-    const result = await jbcc([...headerOptions([source]), '--reject-unassigned-reads', source, '-o', c.cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(source + location);
-    expect(readFileSync(c.cFile, 'utf8')).toBe('previous output');
-  });
-}
+describe('diagnostics preserve existing output', () => {
+  for (const [fixtureName, locationFixture, id] of PRESERVE_CASES) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const location = expectedText(locationFixture);
+      const source = path.join(ROOT, 'tests/programs/diagnostics-preserve-existing-output', fixtureName);
+      writeFileSync(c.cFile, 'previous output');
+      const result = await jbcc([...headerOptions([source]), '--reject-unassigned-reads', source, '-o', c.cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(source + location);
+      expect(readFileSync(c.cFile, 'utf8')).toBe('previous output');
+    });
+  }
+});
 
-for (const [fixtureName, locationFixture, id] of [
-  ['period_1.b', 'period-label-diagnostics.stderr', 'period-1'],
-  ['period_2.b', 'period-label-diagnostics_2.stderr', 'period-2'],
-] as const) {
-  test.concurrent(`test_period_label_diagnostics[${id}]`, async () => {
-    const c = nativeCompiler();
-    const location = expectedText(locationFixture);
-    const source = path.join(ROOT, 'tests/programs/period-label-diagnostics', fixtureName);
-    const result = await jbcc([source, '-o', c.cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(source + location);
-  });
-}
+describe('period label diagnostics', () => {
+  for (const [fixtureName, locationFixture, id] of [
+    ['period_1.b', 'period-label-diagnostics.stderr', 'period-1'],
+    ['period_2.b', 'period-label-diagnostics_2.stderr', 'period-2'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const location = expectedText(locationFixture);
+      const source = path.join(ROOT, 'tests/programs/period-label-diagnostics', fixtureName);
+      const result = await jbcc([source, '-o', c.cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(source + location);
+    });
+  }
+});
 
-for (const [fixtureName, column, id] of [
-  ['compare_1.b', 7, 'compare-1'],
-  ['compare_2.b', 9, 'compare-2'],
-  ['compare_3.b', 9, 'compare-3'],
-] as const) {
-  test.concurrent(`test_comparison_signs_keep_reference_spacing_rules[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = path.join(ROOT, 'tests/programs/comparison-signs-keep-reference-spacing-rules', fixtureName);
-    const result = await jbcc([source, '-o', c.cFile]);
-    expect(result.status).toBe(1);
-    expect(result.stderrText).toBe(
-      expectedText('comparison-signs-keep-reference-spacing-rules.stderr', { source, column }),
-    );
-  });
-}
+describe('comparison signs keep reference spacing rules', () => {
+  for (const [fixtureName, column, id] of [
+    ['compare_1.b', 7, 'compare-1'],
+    ['compare_2.b', 9, 'compare-2'],
+    ['compare_3.b', 9, 'compare-3'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const source = path.join(ROOT, 'tests/programs/comparison-signs-keep-reference-spacing-rules', fixtureName);
+      const result = await jbcc([source, '-o', c.cFile]);
+      expect(result.status).toBe(1);
+      expect(result.stderrText).toBe(
+        expectedText('comparison-signs-keep-reference-spacing-rules.stderr', { source, column }),
+      );
+    });
+  }
+});
 
-test.concurrent('test_cipher_diagnostics', async () => {
+test.concurrent('cipher diagnostics', async () => {
   const c = nativeCompiler();
   const fixtures = path.join(ROOT, 'tests/programs/cipher-diagnostics');
   for (const [index, fn] of ['ENCRYPT', 'DECRYPT'].entries()) {
@@ -220,7 +226,7 @@ test.concurrent('test_cipher_diagnostics', async () => {
   }
 });
 
-test.concurrent('test_hexadecimal_conversion_diagnostics', async () => {
+test.concurrent('hexadecimal conversion diagnostics', async () => {
   const c = nativeCompiler();
   for (const [fixtureName, fn] of [
     ['hex-variant-2_1.b', 'DTX'],
@@ -235,7 +241,7 @@ test.concurrent('test_hexadecimal_conversion_diagnostics', async () => {
   }
 });
 
-test.concurrent('test_lit_equates_expand_quoted_source', async () => {
+test.concurrent('lit equates expand quoted source', async () => {
   const c = nativeCompiler();
   const main = path.join(ROOT, 'tests/programs/lit-equates-expand-quoted-source/main.b');
   const show = path.join(ROOT, 'tests/programs/lit-equates-expand-quoted-source/show.b');
@@ -243,7 +249,7 @@ test.concurrent('test_lit_equates_expand_quoted_source', async () => {
   expectRun(result, 0, expectedBytes('lit-equates-expand-quoted-source.stdout'), EMPTY);
 });
 
-test.concurrent('test_lit_equate_diagnostic_points_inside_definition', async () => {
+test.concurrent('lit equate diagnostic points inside definition', async () => {
   const c = nativeCompiler();
   const definition = 'EQUATE BROKEN LIT "CRT MISSING"';
   const include = path.join(ROOT, 'tests/programs/lit-equate-diagnostic-points-inside-definition/I_INVALID');
@@ -263,33 +269,35 @@ test.concurrent('test_lit_equate_diagnostic_points_inside_definition', async () 
   ).toBe(true);
 });
 
-test.concurrent('test_preprocessor_conditionals_and_include_guards', async () => {
+test.concurrent('preprocessor conditionals and include guards', async () => {
   const c = nativeCompiler();
   const source = path.join(ROOT, 'tests/programs/preprocessor-conditionals-and-include-guards/guarded.b');
   const result = await c.compileAndRun(source);
   expectRun(result, 0, expectedBytes('preprocessor-conditionals-and-include-guards.stdout'), EMPTY);
 });
 
-for (const [variant, locationFixture] of [
-  ['1', 'preprocessor-conditional-diagnostics.stderr'],
-  ['2', 'preprocessor-conditional-diagnostics_2.stderr'],
-  ['3', 'preprocessor-conditional-diagnostics_3.stderr'],
-  ['4', 'preprocessor-conditional-diagnostics_4.stderr'],
-  ['5', 'preprocessor-conditional-diagnostics_5.stderr'],
-] as const) {
-  test.concurrent(`test_preprocessor_conditional_diagnostics[${variant}]`, async () => {
-    const c = nativeCompiler();
-    const fixtures = path.join(ROOT, 'tests/programs/preprocessor-conditional-diagnostics');
-    const source = path.join(fixtures, 'main.b');
-    const location = expectedText(locationFixture);
-    const include = path.join(fixtures, variant, 'I_BAD');
-    const result = await jbcc(['-I', path.dirname(include), source, '-o', c.cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(include + location);
-  });
-}
+describe('preprocessor conditional diagnostics', () => {
+  for (const [variant, locationFixture] of [
+    ['1', 'preprocessor-conditional-diagnostics.stderr'],
+    ['2', 'preprocessor-conditional-diagnostics_2.stderr'],
+    ['3', 'preprocessor-conditional-diagnostics_3.stderr'],
+    ['4', 'preprocessor-conditional-diagnostics_4.stderr'],
+    ['5', 'preprocessor-conditional-diagnostics_5.stderr'],
+  ] as const) {
+    test.concurrent(variant, async () => {
+      const c = nativeCompiler();
+      const fixtures = path.join(ROOT, 'tests/programs/preprocessor-conditional-diagnostics');
+      const source = path.join(fixtures, 'main.b');
+      const location = expectedText(locationFixture);
+      const include = path.join(fixtures, variant, 'I_BAD');
+      const result = await jbcc(['-I', path.dirname(include), source, '-o', c.cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(include + location);
+    });
+  }
+});
 
-test.concurrent('test_duplicate_package_keeps_the_first', async () => {
+test.concurrent('duplicate package keeps the first', async () => {
   // jpp takes a second $PACKAGE too (TAFC PB201214).
   const c = nativeCompiler();
   const source = path.join(ROOT, 'tests/programs/duplicate-package.b');
@@ -297,7 +305,7 @@ test.concurrent('test_duplicate_package_keeps_the_first', async () => {
   expect([result.status, result.stdout.toString('latin1')]).toEqual([0, 'unreachable\n']);
 });
 
-test.concurrent('test_source_encoding_preserves_legacy_and_utf8_literal_bytes', async () => {
+test.concurrent('source encoding preserves legacy and UTF-8 literal bytes', async () => {
   const c = nativeCompiler();
   const directory = path.join(ROOT, 'tests/programs/source-encoding-preserves-legacy-and-utf8-literal-bytes');
   const source = path.join(directory, 'main.b');
@@ -306,33 +314,35 @@ test.concurrent('test_source_encoding_preserves_legacy_and_utf8_literal_bytes', 
   expectRun(result, 0, expectedBytes('source-encoding-preserves-legacy-and-utf8-literal-bytes.stdout'), EMPTY);
 });
 
-test.concurrent('test_source_nul_is_ignored_in_comments', async () => {
+test.concurrent('source NUL is ignored in comments', async () => {
   const c = nativeCompiler();
   const source = path.join(ROOT, 'tests/programs/source-nul-is-ignored-in-comments/main.b');
   const result = await c.compileAndRun(source);
   expectRun(result, 0, expectedBytes('source-nul-is-ignored-in-comments.stdout'), EMPTY);
 });
 
-for (const [variant, column] of [
-  ['1', 10],
-  ['2', 12],
-  ['3', 11],
-  ['4', 17],
-] as const) {
-  test.concurrent(`test_source_nul_reports_its_location_in_active_text[${variant}]`, async () => {
-    const c = nativeCompiler();
-    const fixtures = path.join(ROOT, 'tests/programs/source-nul-reports-its-location-in-active-text');
-    const source = path.join(fixtures, 'main.b');
-    const include = path.join(fixtures, variant, 'I_VALUE');
-    const result = await jbcc(['-I', path.dirname(include), source, '-o', c.cFile]);
-    expect(result.status).toBe(1);
-    expect(result.stderrText).toBe(
-      expectedText('source-nul-reports-its-location-in-active-text.stderr', { include, column }),
-    );
-  });
-}
+describe('source NUL reports its location in active text', () => {
+  for (const [variant, column] of [
+    ['1', 10],
+    ['2', 12],
+    ['3', 11],
+    ['4', 17],
+  ] as const) {
+    test.concurrent(variant, async () => {
+      const c = nativeCompiler();
+      const fixtures = path.join(ROOT, 'tests/programs/source-nul-reports-its-location-in-active-text');
+      const source = path.join(fixtures, 'main.b');
+      const include = path.join(fixtures, variant, 'I_VALUE');
+      const result = await jbcc(['-I', path.dirname(include), source, '-o', c.cFile]);
+      expect(result.status).toBe(1);
+      expect(result.stderrText).toBe(
+        expectedText('source-nul-reports-its-location-in-active-text.stderr', { include, column }),
+      );
+    });
+  }
+});
 
-test.concurrent('test_default_source_encoding_reports_invalid_utf8_in_an_include', async () => {
+test.concurrent('default source encoding reports invalid UTF-8 in an include', async () => {
   const c = nativeCompiler();
   const directory = path.join(ROOT, 'tests/programs/default-source-encoding-reports-invalid-utf8-in-an-include');
   const source = path.join(directory, 'main.b');
@@ -349,7 +359,7 @@ test.concurrent('test_default_source_encoding_reports_invalid_utf8_in_an_include
   expect(existsSync(c.cFile)).toBe(false);
 });
 
-test.concurrent('test_ascii_and_ebcdic', async () => {
+test.concurrent('ASCII and EBCDIC', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'hello'), Buffer.from('c8859393964091c2c3', 'hex'));
   const data = NONZERO_BYTES;
@@ -366,22 +376,24 @@ test.concurrent('test_ascii_and_ebcdic', async () => {
   expectRun(result, 0, expected, EMPTY);
 });
 
-for (const [fixtureName, name, id] of [
-  ['invalid_1.b', 'ASCII', 'invalid-1'],
-  ['invalid_2.b', 'EBCDIC', 'invalid-2'],
-] as const) {
-  test.concurrent(`test_ascii_and_ebcdic_argument_counts[${id}]`, async () => {
-    const c = nativeCompiler();
-    const source = path.join(ROOT, 'tests/programs/ascii-and-ebcdic-argument-counts', fixtureName);
-    const result = await jbcc([source, '-o', c.cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain(
-      expectedText('ascii-and-ebcdic-argument-counts.stderr', { source, value_2: name }),
-    );
-  });
-}
+describe('ASCII and EBCDIC argument counts', () => {
+  for (const [fixtureName, name, id] of [
+    ['invalid_1.b', 'ASCII', 'invalid-1'],
+    ['invalid_2.b', 'EBCDIC', 'invalid-2'],
+  ] as const) {
+    test.concurrent(id, async () => {
+      const c = nativeCompiler();
+      const source = path.join(ROOT, 'tests/programs/ascii-and-ebcdic-argument-counts', fixtureName);
+      const result = await jbcc([source, '-o', c.cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain(
+        expectedText('ascii-and-ebcdic-argument-counts.stderr', { source, value_2: name }),
+      );
+    });
+  }
+});
 
-test.concurrent('test_utf8_and_latin1_round_trip_all_nonzero_bytes', async () => {
+test.concurrent('UTF-8 and latin-1 round trip all nonzero bytes', async () => {
   const c = nativeCompiler();
   const data = NONZERO_BYTES;
   writeFileSync(path.join(c.directory, 'input'), data);
@@ -395,10 +407,9 @@ test.concurrent('test_utf8_and_latin1_round_trip_all_nonzero_bytes', async () =>
   expectRun(result, 0, expected, EMPTY);
 });
 
-for (const fixtureName of ['encoding_1.b', 'encoding_2.b', 'encoding_3.b', 'encoding_4.b', 'encoding_5.b']) {
-  test.concurrent(
-    `test_latin1_rejects_malformed_and_unrepresentable_utf8[${fixtureName.replace('_', '-').replace(/\.b$/, '')}]`,
-    async () => {
+describe('latin-1 rejects malformed and unrepresentable UTF-8', () => {
+  for (const fixtureName of ['encoding_1.b', 'encoding_2.b', 'encoding_3.b', 'encoding_4.b', 'encoding_5.b']) {
+    test.concurrent(`${fixtureName.replace('_', '-').replace(/\.b$/, '')}`, async () => {
       const c = nativeCompiler();
       const source = path.join(ROOT, 'tests/programs/latin1-rejects-malformed-and-unrepresentable-utf8', fixtureName);
       const result = await c.compileAndRun(source);
@@ -407,11 +418,11 @@ for (const fixtureName of ['encoding_1.b', 'encoding_2.b', 'encoding_3.b', 'enco
       expect(result.stderr.toString('latin1')).toBe(
         utf8(expectedText('latin1-rejects-malformed-and-unrepresentable-utf8.stderr', { source })).toString('latin1'),
       );
-    },
-  );
-}
+    });
+  }
+});
 
-test.concurrent('test_seq_reads_block_bytes', async () => {
+test.concurrent('seq reads block bytes', async () => {
   const c = nativeCompiler();
   writeFileSync(path.join(c.directory, 'input'), bytes('\x01\xfeAB'));
   const source = path.join(ROOT, 'tests/programs/seq-reads-block-bytes.b');
@@ -419,7 +430,7 @@ test.concurrent('test_seq_reads_block_bytes', async () => {
   expectRun(result, 0, expectedBytes('seq-reads-block-bytes.stdout'), EMPTY);
 });
 
-test.concurrent('test_seq_wrong_argument_count', async () => {
+test.concurrent('seq wrong argument count', async () => {
   const c = nativeCompiler();
   const source = path.join(ROOT, 'tests/programs/seq-wrong-argument-count.b');
   const result = await jbcc([source, '-o', c.cFile]);
@@ -427,7 +438,7 @@ test.concurrent('test_seq_wrong_argument_count', async () => {
   expect(result.stderrText).toContain(expectedText('seq-wrong-argument-count.stderr', { source }));
 });
 
-test.concurrent('test_checksum_argument_diagnostics', async () => {
+test.concurrent('CHECKSUM argument diagnostics', async () => {
   const c = nativeCompiler();
   for (const fixtureName of ['checksum_1.b', 'checksum_2.b']) {
     const source = path.join(ROOT, 'tests/programs/checksum-argument-diagnostics', fixtureName);
@@ -442,43 +453,47 @@ test.concurrent('test_checksum_argument_diagnostics', async () => {
   expectRun(result, 0, bytes('66\n'), EMPTY);
 });
 
-for (const source of [
-  'DATE = 5\n',
-  'KEY<1> = 2\n',
-  'DIM ABS(2)\n',
-  'SUBROUTINE S(COUNT)\nRETURN\n',
-  'COMMON /B/ PROGRAM\n',
-]) {
-  test.concurrent(`test_reserved_words_are_not_names[${source.replaceAll('\n', '\\n')}]`, async () => {
-    // jbccom's lexer returns a keyword for every reserved word, so TAFC
-    // PB201214 rejects one as a name: "syntax error near RESERVED WORD".
-    const c = nativeCompiler();
-    const file = path.join(c.directory, 'reserved.b');
-    writeFileSync(file, source);
-    const result = await jbcc([file, '-o', c.cFile]);
-    expect(result.status).not.toBe(0);
-    expect(result.stderrText).toContain('is a reserved word and cannot be a name');
-    const lenient = await jbcc(['--tafj-syntax', file, '-o', c.cFile]);
-    expect(lenient.stderrText).not.toContain('reserved word');
-  });
-}
+describe('reserved words are not names', () => {
+  for (const source of [
+    'DATE = 5\n',
+    'KEY<1> = 2\n',
+    'DIM ABS(2)\n',
+    'SUBROUTINE S(COUNT)\nRETURN\n',
+    'COMMON /B/ PROGRAM\n',
+  ]) {
+    test.concurrent(`${source.replaceAll('\n', '\\n')}`, async () => {
+      // jbccom's lexer returns a keyword for every reserved word, so TAFC
+      // PB201214 rejects one as a name: "syntax error near RESERVED WORD".
+      const c = nativeCompiler();
+      const file = path.join(c.directory, 'reserved.b');
+      writeFileSync(file, source);
+      const result = await jbcc([file, '-o', c.cFile]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderrText).toContain('is a reserved word and cannot be a name');
+      const lenient = await jbcc(['--tafj-syntax', file, '-o', c.cFile]);
+      expect(lenient.stderrText).not.toContain('reserved word');
+    });
+  }
+});
 
-for (const [expression, rejected] of [
-  ['1 / 0', true],
-  ['1 / (2 - 2)', true],
-  ['1 ** -1 / 0', true],
-  ['X / 0', false],
-  ["1 / '0'", false],
-  ['MOD(1, 0)', false],
-] as const) {
-  test.concurrent(`test_constant_division_by_zero[${expression}-${rejected ? 'True' : 'False'}]`, async () => {
-    // jbccom folds number literals and refuses a constant zero divisor,
-    // "Constant expression divides by 0"; anything else divides at runtime.
-    const c = nativeCompiler();
-    const file = path.join(c.directory, 'divide.b');
-    writeFileSync(file, `X = 4\nY = ${expression}\nCRT "ok"\n`);
-    const result = await jbcc([file, '-o', c.cFile]);
-    expect(result.stderrText.includes('constant expression divides by 0')).toBe(rejected);
-    expect(result.status !== 0).toBe(rejected);
-  });
-}
+describe('constant division by zero', () => {
+  for (const [expression, rejected] of [
+    ['1 / 0', true],
+    ['1 / (2 - 2)', true],
+    ['1 ** -1 / 0', true],
+    ['X / 0', false],
+    ["1 / '0'", false],
+    ['MOD(1, 0)', false],
+  ] as const) {
+    test.concurrent(`${expression} ${rejected ? 'is rejected' : 'divides at runtime'}`, async () => {
+      // jbccom folds number literals and refuses a constant zero divisor,
+      // "Constant expression divides by 0"; anything else divides at runtime.
+      const c = nativeCompiler();
+      const file = path.join(c.directory, 'divide.b');
+      writeFileSync(file, `X = 4\nY = ${expression}\nCRT "ok"\n`);
+      const result = await jbcc([file, '-o', c.cFile]);
+      expect(result.stderrText.includes('constant expression divides by 0')).toBe(rejected);
+      expect(result.status !== 0).toBe(rejected);
+    });
+  }
+});
