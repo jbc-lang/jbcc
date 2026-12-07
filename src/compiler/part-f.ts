@@ -20,6 +20,7 @@ import { isLabel } from '../lexer.ts';
 import { cString } from '../text.ts';
 import { ForAssignments, Matrix, matrixDeclarations } from '../matrix.ts';
 import { routineParameters, routineSignature, routineSymbol } from '../render.ts';
+import { declaration, matbuildStatement, matparseStatement, matrixAssignment, matrixSlot } from './matrices.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
@@ -44,9 +45,9 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   } else if (this.word === 'PROGRAM' && [';', '\n', ''].includes(this.following!.word)) {
     this.error('expected a program name', this.following!);
   } else if (this.word === 'MAT') {
-    this.matrixAssignment();
+    matrixAssignment(this);
   } else if (this.word === 'MATPARSE') {
-    this.matparseStatement();
+    matparseStatement(this);
   } else if (
     ['MATREAD', 'MATREADU', 'MATWRITE', 'MATWRITEU'].includes(this.word) &&
     !this.matrices.has(this.word) &&
@@ -54,7 +55,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     this.matrixFileStatement();
   } else if (this.word === 'MATBUILD') {
-    this.matbuildStatement();
+    matbuildStatement(this);
   } else if (
     this.word === 'CONVERT' ||
     (['CHANGE', 'EREPLACE', 'SWAP'].includes(this.word) &&
@@ -115,7 +116,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   } else if (this.word === 'DEFC') {
     this.cFunctionDeclaration();
   } else if (['DIM', 'DIMENSION', 'COM', 'COMMON'].includes(this.word)) {
-    this.declaration();
+    declaration(this);
   } else if (
     ['GOSUB', 'GOTO'].includes(this.word) ||
     (this.word === 'GO' && !ASSIGNMENT_PREFIXES.has(this.following!.word) && this.following!.word !== '(')
@@ -744,7 +745,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const firstRead = assignments ? assignments.reads.length : 0;
     this.advance();
     const matrix = this.usesMatrix(start.word, this.word);
-    let var_ = matrix ? this.matrixSlot(start, false, true) : null;
+    let var_ = matrix ? matrixSlot(this, start, false, true) : null;
     const indices = this.assignmentIndices();
     let substring: string | null = null;
     let delimited = false;

@@ -1,7 +1,7 @@
 // Compiler methods expression … sequential_statement (compiler.py lines
 // 2896–4049), attached to the class declared in ./compiler.ts.
 
-import { Compiler, type Stops, isStop, factKey } from './compiler.ts';
+import { Compiler, type Stops, factKey, isStop } from './compiler.ts';
 import { type Expr, NumericConstant, Token } from '../core.ts';
 import {
   ASSIGNMENT_PREFIXES,
@@ -20,6 +20,7 @@ import {
 } from '../tables.ts';
 import { cString } from '../text.ts';
 import { addAll, difference, intersection, retainAll, union } from './sets.ts';
+import { matrixSlot } from './matrices.ts';
 
 /** map.get(key) for a key that must be there. */
 function item<V>(map: ReadonlyMap<string, V>, key: string): V {
@@ -436,7 +437,7 @@ Compiler.prototype.conditionalArms = function (
 
 Compiler.prototype.variableSlot = function (this: Compiler, token: Token): string {
   if (this.matrices.has(token.word)) {
-    return this.matrixSlot(token);
+    return matrixSlot(this, token);
   }
   return this.variable(token.word);
 };
@@ -555,7 +556,7 @@ Compiler.prototype.removeExpression = function (this: Compiler): string {
   const token = this.current;
   let source: string;
   if (this.matrices.has(this.word)) {
-    const slot = this.matrixSlot(this.identifier());
+    const slot = matrixSlot(this, this.identifier());
     if (this.word === ',') {
       source = '&' + slot;
     } else {
@@ -759,7 +760,7 @@ Compiler.prototype.locateCall = function (
 ): void {
   let slot: string;
   if (this.matrices.has(target.word)) {
-    slot = this.matrixSlot(target);
+    slot = matrixSlot(this, target);
   } else {
     slot = this.variable(target.word);
     this.assigned.add(target.word);
@@ -820,7 +821,7 @@ Compiler.prototype.optionalFileHandle = function (this: Compiler): Expr {
   this.fileHandleName = cString(this.following!.word !== '(' ? this.word : '(UNKNOWN)');
   const target = this.identifier();
   if (this.matrices.has(target.word)) {
-    return this.checkedRead(this.matrixSlot(target, true), target);
+    return this.checkedRead(matrixSlot(this, target, true), target);
   }
   return this.readVariable(target);
 };
@@ -1250,7 +1251,7 @@ Compiler.prototype.sequentialStatement = function (this: Compiler): void {
     const target = this.identifier();
     let handle: Expr;
     if (this.matrices.has(target.word)) {
-      handle = this.checkedRead(this.matrixSlot(target, true), target);
+      handle = this.checkedRead(matrixSlot(this, target, true), target);
     } else {
       handle = this.readVariable(target);
     }

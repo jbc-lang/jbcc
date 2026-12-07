@@ -1,14 +1,12 @@
 // compiler.py lines 5196-5883: Compiler methods call_symbol ... step_value.
 
 import { Compiler, factKey } from './compiler.ts';
-import { Token, type Expr, sameItems } from '../core.ts';
-import { C_FUNCTION_TYPES, RUNTIME_C_FUNCTIONS, SYSTEM_CONSTANTS } from '../tables.ts';
+import { type Expr, Token, sameItems } from '../core.ts';
+import { C_FUNCTION_TYPES, RUNTIME_C_FUNCTIONS } from '../tables.ts';
 import { cString } from '../text.ts';
-import { CommonBlock, Matrix, isCommonBlockName } from '../matrix.ts';
 import { EMPTY_SCALAR_ARGUMENT, argumentFields, kindString, routineSymbol } from '../render.ts';
+import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
 
-/** A dimension bound: a constant, or the C name of a computed bound. */
-type Bound = number | string;
 /** A call argument kind: true for MAT, false for a scalar, null for an
  * omitted ("") argument. */
 type ArgumentKind = boolean | null;
@@ -28,29 +26,11 @@ declare module './compiler.ts' {
     emitJump(target: Token, jump: boolean): void;
     jumpOperator(): boolean;
     indexedJump(): void;
-    dimensionBounds(): Bound[];
-    declaration(): void;
-    declarationMember(blockName: string | null, block: CommonBlock | null): void;
-    dimensionCommonScalar(token: Token): void;
-    matrixStorageCall(previous: string, key: string, bounds: readonly Bound[], token: Token, mismatch?: string): string;
-    redeclareMatrix(token: Token, matrix: Matrix, resize: boolean): void;
-    matrixName(): Token;
-    checkedMatrix(token: Token): Matrix;
-    matrixRange(): [Expr, Expr];
-    matrixDelimiter(): Expr;
-    matbuildStatement(): void;
-    matparseStatement(): void;
-    matrixAssignment(): void;
-    matrixSlot(token: Token, reading?: boolean, assigning?: boolean): string;
+
     prefixStep(statement?: boolean): Expr;
     getArgumentStatement(): void;
     stepValue(target: Token, operator: Token, slot: string, postfix?: boolean): Expr;
   }
-}
-
-/** Python's == between two Optional[str] values (None on either side). */
-function sameOptional(a: string | null | undefined, b: string | null | undefined): boolean {
-  return (a ?? null) === (b ?? null);
 }
 
 Compiler.prototype.callSymbol = function (this: Compiler, name: string, kinds: readonly ArgumentKind[]) {
@@ -211,7 +191,7 @@ Compiler.prototype.callArguments = function (this: Compiler, statement = false) 
       if (matrixArgument) {
         kinds.push(true);
         this.advance();
-        const matrix = this.checkedMatrix(this.matrixName());
+        const matrix = checkedMatrix(this, matrixName(this));
         args.push(matrix.argument());
       } else if (
         this.current.kind === 'string' &&
@@ -271,7 +251,7 @@ Compiler.prototype.callStatement = function (this: Compiler) {
     this.advance();
     let value: Expr;
     if (this.usesMatrix(target.word, this.word)) {
-      value = this.checkedRead(this.matrixSlot(target, true), target);
+      value = this.checkedRead(matrixSlot(this, target, true), target);
     } else {
       value = this.readVariable(target);
     }
@@ -368,409 +348,6 @@ Compiler.prototype.indexedJump = function (this: Compiler) {
     this.depth -= 1;
   }
   this.emit('}');
-};
-
-Compiler.prototype.dimensionBounds = function (this: Compiler) {
-  this.expect('(');
-  const bounds: Bound[] = [];
-  let token: Token;
-  while (true) {
-    token = this.current;
-    if (
-      token.kind === 'number' &&
-      /^[0-9]+$/.test(token.word) &&
-      (this.following!.word === ',' || this.following!.word === ')')
-    ) {
-      if (token.word.length > 9 || Number(token.word) === 0) {
-        this.error('expected a positive constant dimension');
-      }
-      bounds.push(Number(token.word));
-      this.advance();
-    } else {
-      const value = this.expression();
-      const bound = `bound_${this.temporaries}`;
-      this.temporaries += 1;
-      this.emit(`int ${bound} = jbc_dimension(${value}, ${this.location(token)});`);
-      bounds.push(bound);
-    }
-    if (this.word !== ',') {
-      break;
-    }
-    this.advance();
-  }
-  this.expect(')');
-  // math.prod(n + 1 for n in bounds if isinstance(n, int)); each bound has
-  // at most 9 digits, so a double that loses precision is still past the limit.
-  let product = 1;
-  for (const n of bounds) {
-    if (typeof n === 'number') product *= n + 1;
-  }
-  if (product > 2147483647) {
-    this.error('dimensioned array is too large', token);
-  }
-  return [...bounds];
-};
-
-Compiler.prototype.declaration = function (this: Compiler) {
-  const opening = this.current;
-  const common = this.word === 'COM' || this.word === 'COMMON';
-  this.advance();
-  let blockName: string | null = null;
-  let block: CommonBlock | null = null;
-  if (common) {
-    let name = '';
-    if ((this.word as string) === '/') {
-      this.advance();
-      if ((this.word as string) !== '/') {
-        if (!isCommonBlockName(this.current)) {
-          this.error('expected a name');
-        }
-        name = this.word;
-        this.advance();
-      }
-      this.expect('/');
-    }
-    if (!this.commons.has(name)) {
-      this.commons.set(name, new CommonBlock(`common${this.commons.size}`, opening));
-    }
-    blockName = name;
-    block = this.commons.get(name)!;
-  }
-  while (true) {
-    this.declarationMember(blockName, block);
-    if (this.word !== ',') {
-      break;
-    }
-    this.advance();
-    while ((this.word as string) === '\n') {
-      this.advance();
-    }
-  }
-};
-
-Compiler.prototype.declarationMember = function (this: Compiler, blockName: string | null, block: CommonBlock | null) {
-  const common = block !== null && block !== undefined;
-  const token = this.identifier();
-  const name = token.word;
-  this.reservedName(name, token);
-  let matrix: Matrix | null = this.matrices.get(name) ?? null;
-  const pending = token.equals(this.pendingMatrices.get(name));
-  if (common && this.word !== '(') {
-    if (this.commonScalars.has(name) && sameOptional(this.commonScalars.get(name), blockName)) {
-      return;
-    }
-    if (matrix && sameOptional(matrix.commonBlock, blockName)) {
-      if (!block!.matrixSlots.has(name)) {
-        // Reserve the first slot. The dimensioned occurrence supplies its bounds.
-        block!.matrixSlots.set(name, block!.shapes.length);
-        block!.shapes.push(matrix.shape);
-      }
-      return;
-    }
-  }
-  if (
-    matrix &&
-    !pending &&
-    matrix.shape != null &&
-    this.word === '(' &&
-    (!common || sameOptional(matrix.commonBlock, blockName))
-  ) {
-    this.redeclareMatrix(token, matrix, !common);
-    return;
-  }
-  if (!common && this.commonScalars.has(name) && this.word === '(') {
-    this.dimensionCommonScalar(token);
-    return;
-  }
-  if (!common && this.formals.get(name)) {
-    const bounds = this.dimensionBounds();
-    matrix = this.matrices.get(name)! as Matrix;
-    const field = `${matrix.field}_storage`;
-    this.matParameterStorage.add(field);
-    this.emit(
-      `jbc_dimension_mat_parameter(&frame->${matrix.field}, &frame->${field}, ` +
-        `${bounds.length}, (const int[]){${bounds.map(String).join(', ')}}, ${this.location(token)});`,
-    );
-    return;
-  }
-  if ((this.names.has(name) && (common || !pending)) || (matrix && !pending)) {
-    this.error(`duplicate declaration of '${name}'`, token);
-  }
-  const bounds: Bound[] = this.word === '(' || !common ? this.dimensionBounds() : [];
-  const shape = bounds.map((n: Bound) => (typeof n === 'number' ? n : null));
-  let member!: number;
-  let field: string;
-  if (common) {
-    member = block!.matrixSlots.get(name) ?? block!.shapes.length;
-    if (member === block!.shapes.length) {
-      block!.shapes.push(shape);
-    } else {
-      block!.shapes[member] = shape;
-    }
-    if (bounds.length === 0) {
-      this.commonScalars.set(name, blockName!);
-      block!.scalarSlots.set(name, member);
-      this.names.set(name, `frame->${block!.field}[${member}]`);
-      this.assigned.add(name);
-      return;
-    }
-    block!.matrixSlots.set(name, member);
-    field = pending ? matrix!.field : `${block!.field}_m${member}`;
-  } else {
-    field = pending ? matrix!.field : `matrix${this.localArrays.size}`;
-    this.localArrays.set(field, shape.includes(null) ? null : [bounds, this.location(token)]);
-  }
-
-  if (common || shape.includes(null)) {
-    const key = common ? cString(`${blockName}:${member}`) : 'NULL';
-    const previous = common ? 'NULL' : `frame->${field}`;
-    const call = this.matrixStorageCall(previous, key, bounds, token);
-    if (shape.includes(null)) {
-      this.emit(`frame->${field} = ${call};`);
-    } else {
-      block!.initializers.push(`frame.${field} = ${call};`);
-    }
-  }
-  this.matrices.set(name, new Matrix(field, shape, blockName));
-  if (pending) {
-    this.pendingMatrices.delete(name);
-  }
-};
-
-Compiler.prototype.dimensionCommonScalar = function (this: Compiler, token: Token) {
-  // The local jbccom 201015.001 reference accepts DIM of a scalar
-  // COMMON member and dimensions the member's COMMON slot in place
-  // (DECLARE_DYN_DIM), as T24 R13 AM.RECOMMEND.ALERT does. jbcc keys
-  // the matrix by the block and member, so units that DIM the member
-  // share it. The member's scalar slot is no longer used here.
-  const name = token.word;
-  const blockName = this.commonScalars.get(name)!;
-  this.commonScalars.delete(name);
-  const block = this.commons.get(blockName)!;
-  const member = block.scalarSlots.get(name)!;
-  this.names.delete(name);
-  const bounds = this.dimensionBounds();
-  const shape = bounds.map((n: Bound) => (typeof n === 'number' ? n : null));
-  block.matrixSlots.set(name, member);
-  const field = `${block.field}_m${member}`;
-  const key = cString(`${blockName}:${member}`);
-  const call = this.matrixStorageCall('NULL', key, bounds, token);
-  if (shape.includes(null)) {
-    this.emit(`frame->${field} = ${call};`);
-  } else {
-    block.initializers.push(`frame.${field} = ${call};`);
-  }
-  this.matrices.set(name, new Matrix(field, shape, blockName));
-};
-
-Compiler.prototype.matrixStorageCall = function (
-  this: Compiler,
-  previous: string,
-  key: string,
-  bounds: readonly Bound[],
-  token: Token,
-  mismatch = 'NULL',
-) {
-  return (
-    `jbc_matrix_storage(${previous}, ${key}, ${bounds.length}, ` +
-    `(const int[]){${bounds.map(String).join(', ')}}, ${mismatch}, ${this.location(token)})`
-  );
-};
-
-Compiler.prototype.redeclareMatrix = function (this: Compiler, token: Token, matrix: Matrix, resize: boolean) {
-  void resize; // unused in the Python too
-  const bounds = this.dimensionBounds();
-  const shape = bounds.map((bound: Bound) => (typeof bound === 'number' ? bound : null));
-  const blockName = matrix.commonBlock ?? null;
-  const kind = blockName === null ? 'local' : 'COMMON';
-  const message = `incompatible ${kind} matrix dimensions`;
-  // Only the rank must agree: the storage resizes a local matrix and
-  // keeps a COMMON matrix's first dimensions (jbc_matrix_storage).
-  if (matrix.shape!.length !== shape.length) {
-    if (blockName !== null) {
-      this.error(message, token);
-    }
-    // A local DIM can change the number of dimensions; the code after
-    // it takes the new ones (TAFC PB201214, tests/tafc/matrix-shapes.b).
-    this.matrices.set(token.word, matrix.replace({ shape: shape }));
-  }
-  if (!shape.includes(null) && sameItems(matrix.shape, shape)) {
-    return;
-  }
-
-  const mismatch = 'NULL';
-  const slot = `frame->${matrix.field}`;
-  let key = 'NULL';
-  if (blockName !== null) {
-    const member = this.commons.get(blockName)!.matrixSlots.get(token.word)!;
-    key = cString(`${blockName}:${member}`);
-  }
-  const call = this.matrixStorageCall(slot, key, bounds, token, mismatch);
-  this.emit(`${slot} = ${call};`);
-};
-
-Compiler.prototype.matrixName = function (this: Compiler) {
-  const token = this.identifier();
-  if (!this.matrices.has(token.word)) {
-    this.error(`expected a dimensioned array '${token.word}'`, token);
-  }
-  return token;
-};
-
-Compiler.prototype.checkedMatrix = function (this: Compiler, token: Token) {
-  const matrix = this.matrices.get(token.word)!;
-  if (matrix.shape == null) {
-    this.emit(
-      `if (!${matrix.rank}) jbc_numeric_error(${this.location(token)}, ` +
-        '"MAT parameter requires a matrix argument or DIM");',
-    );
-  } else if (matrix.shape.includes(null)) {
-    const kind = matrix.commonBlock != null ? 'COMMON' : 'local';
-    if (kind === 'local') {
-      // In a unit test, a matrix used before its DIM runs is
-      // allocated (inferred: R19 tests write MAT R = '' before
-      // DIM R(...), which TAFC stops at but TAFJ runs); the DIM
-      // then resizes it.
-      const rank = matrix.shape.length;
-      const bound = rank === 1 ? 1000 : rank === 2 ? 200 : 20;
-      const call = this.matrixStorageCall('NULL', 'NULL', new Array<number>(rank).fill(bound), token);
-      this.emit('#ifdef JBC_UTF');
-      this.emit(`if (!frame->${matrix.field}) frame->${matrix.field} = ${call};`);
-      this.emit('#endif');
-    }
-    this.emit(
-      `if (!frame->${matrix.field}) jbc_numeric_error(${this.location(token)}, ` +
-        `"${kind} matrix declaration has not executed");`,
-    );
-  }
-  return matrix;
-};
-
-Compiler.prototype.matrixRange = function (this: Compiler) {
-  let start: Expr = 'NULL';
-  let end: Expr = 'NULL';
-  if (this.word === ',') {
-    this.advance();
-    start = this.expression();
-    if (this.word === ',') {
-      this.advance();
-      end = this.expression();
-    }
-  }
-  return [start, end];
-};
-
-Compiler.prototype.matrixDelimiter = function (this: Compiler) {
-  let delimiter: Expr = SYSTEM_CONSTANTS.get('FM')!;
-  if (this.word === 'USING' || this.word === ',') {
-    this.advance();
-    delimiter = this.expression();
-  }
-  return delimiter;
-};
-
-Compiler.prototype.matbuildStatement = function (this: Compiler) {
-  const opening = this.current;
-  this.advance();
-  const target = this.identifier();
-  const dest = this.variableSlot(target);
-  this.expect('FROM');
-  const source = this.matrixName();
-  const matrix = this.checkedMatrix(source);
-  const [start, end] = this.matrixRange();
-  const delimiter = this.matrixDelimiter();
-  const result = this.temporary(
-    `jbc_matbuild(${matrix.base}, ${matrix.rank}, ${matrix.limits}, ` +
-      `${start}, ${end}, ${delimiter}, ${cString(source.word)}, ${this.location(opening)})`,
-  );
-  // A start past the end leaves the variable alone.
-  this.emit(`if (${result}) jbc_assign_value(&${dest}, ${result});`);
-  if (!this.matrices.has(target.word)) {
-    this.assigned.add(target.word);
-  }
-};
-
-Compiler.prototype.matparseStatement = function (this: Compiler) {
-  const opening = this.current;
-  this.advance();
-  const matrix = this.checkedMatrix(this.matrixName());
-  const [start, end] = this.matrixRange();
-  this.expect('FROM');
-  const source = this.expression();
-  const delimiter = this.matrixDelimiter();
-  let setting = 'NULL';
-  if (this.word === 'SETTING') {
-    this.advance();
-    const target = this.identifier();
-    setting = '&' + this.variableSlot(target);
-    if (!this.matrices.has(target.word)) {
-      this.assigned.add(target.word);
-    }
-  }
-  this.emit(
-    `jbc_matparse(${matrix.base}, ${matrix.rank}, ${matrix.limits}, ` +
-      `${start}, ${end}, ${source}, ${delimiter}, ${setting}, ${this.location(opening)});`,
-  );
-};
-
-Compiler.prototype.matrixAssignment = function (this: Compiler) {
-  this.advance();
-  const target = this.matrixName();
-  const dest = this.checkedMatrix(target);
-  this.expect('=');
-  if (this.word === 'MAT') {
-    this.advance();
-    const source = this.matrixName();
-    const src = this.checkedMatrix(source);
-    this.emit(
-      `jbc_matrix_copy(${dest.argument()}, ${src.argument()}, ` + `${cString(source.word)}, ${this.location(source)});`,
-    );
-  } else {
-    this.emit(`jbc_matrix_assign(${dest.base}, ${dest.rank}, ${dest.limits}, ` + `${this.expression()});`);
-  }
-};
-
-/** The element a subscripted matrix names. A read takes a negative
- * subscript as 1, as TAFC PB201214 does; an assignment stops. */
-Compiler.prototype.matrixSlot = function (this: Compiler, token: Token, reading = false, assigning = false) {
-  const matrix = this.checkedMatrix(token);
-  const rank = matrix.rank;
-  this.expect('(');
-  const subscripts: Expr[] = [this.expression()];
-  while (this.word === ',') {
-    this.advance();
-    subscripts.push(this.expression());
-  }
-  this.expect(')');
-  if (matrix.shape == null) {
-    this.emit(
-      `if (${rank} < ${subscripts.length}) jbc_numeric_error(${this.location(token)}, ` +
-        '"wrong number of MAT parameter subscripts");',
-    );
-  } else if (matrix.commonBlock != null) {
-    this.emit(
-      `if (${rank} != ${subscripts.length}) jbc_numeric_error(${this.location(token)}, ` +
-        '"COMMON matrix subscript count is unsupported");',
-    );
-  } else if (subscripts.length > (rank as number)) {
-    this.error(`expected ${rank} subscripts for '${token.word}'`, token);
-  }
-  if (
-    assigning &&
-    matrix.shape != null &&
-    (subscripts.length > (rank as number) || (rank === 2 && subscripts.length === 1))
-  ) {
-    this.tafcRejects(`an assignment to '${token.word}' with ${subscripts.length} ` + `of ${rank} subscripts`, token);
-  }
-  // Fewer subscripts take the rest as 1: V(1,2) of DIM V(2,3,4) is
-  // V(1,2,1) (TAFC PB201214, tests/tafc/matrix-shapes.b).
-  const index = `index_${this.temporaries}`;
-  this.temporaries += 1;
-  this.emit(
-    `size_t ${index} = jbc_matrix_${reading ? 'read_' : ''}index(${rank}, ${matrix.limits}, ${subscripts.length}, ` +
-      `(const char *[]){${subscripts.join(', ')}}, ${this.location(token)});`,
-  );
-  return `(*jbc_element(${matrix.base}, ${index}))`;
 };
 
 Compiler.prototype.prefixStep = function (this: Compiler, statement = false) {

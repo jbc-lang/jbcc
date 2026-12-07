@@ -1,7 +1,7 @@
 // Compiler methods record_read_destination … component_call
 // (src/jbcc/compiler.py lines 4050–5195).
 
-import { Compiler, isStop, factKey } from './compiler.ts';
+import { Compiler, factKey, isStop } from './compiler.ts';
 import { type Expr, type Token, printStderr } from '../core.ts';
 import {
   CONCATENATION,
@@ -16,6 +16,7 @@ import { ForAssignments } from '../matrix.ts';
 import { type CallKinds, compatibleCallKinds, directArguments } from '../render.ts';
 import { cString } from '../text.ts';
 import { addAll, difference, intersection, retainAll, union } from './sets.ts';
+import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
 
 // any: a component member is the tuple (access, kind, signature, owner)
 // read from the T24 export; signature is a tuple of booleans or None.
@@ -113,8 +114,8 @@ Compiler.prototype.readvStatement = function (this: Compiler): void {
 Compiler.prototype.matrixFileStatement = function (this: Compiler): void {
   const opening = this.current;
   this.advance();
-  const target = this.matrixName();
-  const matrix = this.checkedMatrix(target);
+  const target = matrixName(this);
+  const matrix = checkedMatrix(this, target);
   const writing = opening.word === 'MATWRITE' || opening.word === 'MATWRITEU';
   if (writing) {
     if (this.word !== 'TO' && this.word !== 'ON') {
@@ -995,7 +996,7 @@ Compiler.prototype.valueArgument = function (this: Compiler, expression: Expr): 
 Compiler.prototype.scalarArgument = function (this: Compiler): [string, string | null] {
   if (this.usesMatrix(this.word, this.following!.word)) {
     const target = this.identifier();
-    const slot = this.matrixSlot(target);
+    const slot = matrixSlot(this, target);
     if (this.word === ',' || this.word === ')') {
       return ['&' + slot, null];
     }
@@ -1191,7 +1192,7 @@ Compiler.prototype.utfArguments = function (this: Compiler): string[] {
       if (this.word === 'MAT') {
         this.advance();
       }
-      const matrix = this.checkedMatrix(this.matrixName());
+      const matrix = checkedMatrix(this, matrixName(this));
       args.push(`{NULL, ${matrix.argument()}, 0}`);
     } else {
       const [argument, name] = this.scalarArgument();

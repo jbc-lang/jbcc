@@ -3,8 +3,7 @@
 // (part-c.ts ... part-f.ts) add the remaining methods by module
 // augmentation; import Compiler from ./index.ts to get all of them.
 
-import { Diagnostic, NumericConstant, Token } from '../core.ts';
-import type { Expr } from '../core.ts';
+import { Diagnostic, type Expr, NumericConstant, Token } from '../core.ts';
 import { Rational } from '../rational.ts';
 import {
   BUILTINS,
@@ -23,7 +22,8 @@ import {
 } from '../tables.ts';
 import { directiveError } from '../lexer.ts';
 import { cString, longString } from '../text.ts';
-import type { CommonBlock, ForAssignments, Matrix } from '../matrix.ts';
+import { type CommonBlock, type ForAssignments, type Matrix } from '../matrix.ts';
+import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
 
 /** api_call(token, arity, kind, form): the --api-scan hook. */
 export type ApiCall = (token: Token, arity: number, kind: string, form: string | null) => void;
@@ -669,7 +669,7 @@ export class Compiler {
     } else if (this.usesMatrix(word, this.following!.word)) {
       const target = this.current;
       this.advance();
-      const slot = this.matrixSlot(target, true);
+      const slot = matrixSlot(this, target, true);
       return this.variableExpression(target, slot, locateSource);
     } else if (this.functions.has(word) && this.following!.word === '(') {
       return this.postfix(this.functionCall()!, locateSource);
@@ -733,7 +733,7 @@ export class Compiler {
       const target = this.identifier();
       let handle: Expr;
       if (this.matrices.has(target.word)) {
-        handle = this.checkedRead(this.matrixSlot(target, true), target);
+        handle = this.checkedRead(matrixSlot(this, target, true), target);
       } else {
         handle = this.readVariable(target);
       }
@@ -755,7 +755,7 @@ export class Compiler {
       this.expect('(');
       let args = '0, NULL';
       if (this.word !== ')') {
-        const matrix = this.checkedMatrix(this.matrixName());
+        const matrix = checkedMatrix(this, matrixName(this));
         args = `${matrix.rank}, ${matrix.limits}`;
       }
       this.expect(')');
