@@ -1,121 +1,132 @@
-/** Read the component declarations used by the R19 corpus checker.
- * A port of tools/t24_components.py.
+/** Read the component declarations used by the R19 corpus checker and
+ * the unit test runner: the members each .component file declares, the
+ * fields of the .domain classes, and the inserts and routines properties,
+ * tables and methods are bound to.
  *
- * Python dicts are Maps here and tuples arrays. Each pattern keeps its
- * Python source in a comment; the translations use the Unicode classes of
- * tools/corpus_py.ts (Python's \s, \w, re.MULTILINE's ^ and $, and \b as
- * a lookaround on \w). Sources are read as Path.read_text(encoding="utf-8",
- * errors="surrogateescape") reads them, universal newlines included. */
+ * The patterns use jBC's Unicode white space and word classes
+ * (src/jbc-text.ts) where a definition may hold any text, and match lines
+ * by \n only: a .component file's line ends are \n once read. */
 
 import { Database } from 'bun:sqlite';
 import * as nodePath from 'node:path';
 
 import { host, setHost } from '../src/core.ts';
+import { JBC_SPACE, JBC_WORD, trimSpace } from '../src/jbc-text.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { casefold, lstrip, pyEquals, pyInt, rsplit, strip } from './py_compat.ts';
-import { BOL, Counter, EOL, NS, Re, S, W, readTextSurrogateescape } from './corpus_py.ts';
 
 setHost(nodeHost);
 
+/** A constant's value, or a method's scalar (false) and matrix (true)
+ * parameters. */
+export type MemberDetail = string | readonly boolean[] | null;
 /** A component member: (access, kind, signature or constant value). */
-// any: the third element is a tuple of booleans, a constant's text, or None
-export type Member = readonly [string, string, any];
+export type Member = readonly [access: string, kind: string, detail: MemberDetail];
 /** A member with its owner, as component_members holds it. */
-export type OwnedMember = readonly [string, string, any, string]; // any: as Member
+export type OwnedMember = readonly [access: string, kind: string, detail: MemberDetail, owner: string];
 
-/** Path.read_text(encoding="utf-8", errors="surrogateescape") */
+/** A definition file's text: UTF-8 (an invalid byte becomes U+FFFD), with
+ * \r\n and \r line ends read as \n. */
 function read_text(path: string): string {
-  return readTextSurrogateescape(host().readBytes(path));
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(host().readBytes(path)).replace(/\r\n?/g, '\n');
 }
 
-/** sqlite3.connect(catalogue.resolve().as_uri() + "?mode=ro", uri=True) */
 function connect(catalogue: string): Database {
   return new Database(host().resolve(catalogue), { readonly: true });
 }
 
-/** re.sub(r"/\*.*?\*\/", "", source, flags=re.S) */
+/** The folder part of a catalog path ('' for a bare name). */
+function folderOf(relative: string): string {
+  const slash = relative.lastIndexOf('/');
+  return slash < 0 ? relative : relative.slice(0, slash);
+}
+
 function without_comments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-// MEMBER = r"^[ \t]*(public|module|private)[ \t]+"
+/** Is two members' declarations the same? */
+function same_member(a: Member, b: Member): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// White space, non-space and word characters, as character classes.
+const S = `[${JBC_SPACE}]`;
+const W = `[${JBC_WORD}]`;
+const WC = JBC_WORD;
+/** The start of a line (not after \r, U+2028 or U+2029 as with the m
+ * flag), and its end. */
+const BOL = '(?<=^|\\n)';
+const EOL = '(?=\\n|$)';
+
+/** A pattern over the whole text: flags g and u. */
+function pattern(source: string): RegExp {
+  return new RegExp(source, 'gu');
+}
+
+/** Every match's groups, '' for a group that took no part. */
+function groupsOf(regex: RegExp, text: string): string[][] {
+  return [...text.matchAll(regex)].map((match) => match.slice(1).map((group) => group ?? ''));
+}
+
+/** The first match of a g pattern, or null. */
+function search(regex: RegExp, text: string): RegExpExecArray | null {
+  regex.lastIndex = 0;
+  return regex.exec(text);
+}
+
 export const MEMBER = `${BOL}[ \\t]*(public|module|private)[ \\t]+`;
-// NAME = r"[A-Za-z][A-Za-z0-9_]*"
 export const NAME = '[A-Za-z][A-Za-z0-9_]*';
 // R19 writes the result type after the parameters or before them
 // (setException : string (...)), may add "implements <interface>", and
 // declares service methods as "external" and Java-facing API members as
 // "published" (EB.EnquiryHook), both public.
-// rf"^[ \t]*(?P<access>public|module|private|external|published)[ \t]+method[ \t]+(?P<name>{NAME})"
-// r"(?:[ \t]+implements[ \t]+[\w.]+)?"
-// r"\s*(?::\s*(?P<before>\w+)\s*)?\((?P<parameters>(?:[^(){}]|\(\))*)\)"
-// r"\s*(?::\s*(?P<after>\w+))?(?:\s*\{|[ \t]*$)", re.M
-export const METHOD = new Re(
+export const METHOD = pattern(
   `${BOL}[ \\t]*(?<access>public|module|private|external|published)[ \\t]+method[ \\t]+(?<name>${NAME})` +
-    `(?:[ \\t]+implements[ \\t]+[${W.slice(1, -1)}.]+)?` +
+    `(?:[ \\t]+implements[ \\t]+[${WC}.]+)?` +
     `${S}*(?::${S}*(?<before>${W}+)${S}*)?\\((?<parameters>(?:[^(){}]|\\(\\))*)\\)` +
     `${S}*(?::${S}*(?<after>${W}+))?(?:${S}*\\{|[ \\t]*${EOL})`,
-  'u',
 );
 // Hook components declare interfaces: no body, and a result type such as
 // list<string> or records.PAYMENTORDER:PaymentOrderRecord before the
 // parameters. Every R19 call passes the implementing method's name first,
 // then the declared parameters (all 32 calls of the 42 declarations).
-// rf"^[ \t]*(?P<access>public|module|private|external|published)[ \t]+interface[ \t]+(?P<name>{NAME})"
-// r"\s*(?::\s*(?P<result>[^(){}\n]+?)\s*)?\((?P<parameters>(?:[^(){}]|\(\))*)\)", re.M
-export const INTERFACE = new Re(
+export const INTERFACE = pattern(
   `${BOL}[ \\t]*(?<access>public|module|private|external|published)[ \\t]+interface[ \\t]+(?<name>${NAME})` +
     `${S}*(?::${S}*(?<result>[^(){}\\n]+?)${S}*)?\\((?<parameters>(?:[^(){}]|\\(\\))*)\\)`,
-  'u',
 );
 // A parameter has an optional direction, a name and a type, which may be a
 // domain class (CustomerDomain:Parent) with a multiplicity ([0..1]) or a
 // list (list<string>, list<ST.StatementHook:ProductDetail>). A
 // matrix parameter is marked with () after the name or the type.
-// r"(?:(?:INOUT|IN|OUT)\s+)?[A-Za-z][A-Za-z0-9._$%]*(\(\))?"
-// r"\s+(?:list<[\w.:]+>|[A-Za-z][\w.]*(?::[\w.]+)?)(\(\))?\s*(?:\[[^\]]*\])?"
-const WC = W.slice(1, -1); // the inside of Python's \w class
-export const PARAMETER = new Re(
-  `(?:(?:INOUT|IN|OUT)${S}+)?[A-Za-z][A-Za-z0-9._$%]*(\\(\\))?` +
-    `${S}+(?:list<[${WC}.:]+>|[A-Za-z][${WC}.]*(?::[${WC}.]+)?)(\\(\\))?${S}*(?:\\[[^\\]]*\\])?`,
+export const PARAMETER = new RegExp(
+  `^(?:(?:INOUT|IN|OUT)${S}+)?[A-Za-z][A-Za-z0-9._$%]*(\\(\\))?` +
+    `${S}+(?:list<[${WC}.:]+>|[A-Za-z][${WC}.]*(?::[${WC}.]+)?)(\\(\\))?${S}*(?:\\[[^\\]]*\\])?$`,
   'u',
 );
-// MEMBER + rf"property[ \t]+(readonly|readwrite|writeonly)[ \t]+({NAME})"
-// r"(?:\s*:\s*string\s*\{([^{}]*)\}|[ \t]*$)", re.M
-export const PROPERTY = new Re(
+export const PROPERTY = pattern(
   MEMBER +
     `property[ \\t]+(readonly|readwrite|writeonly)[ \\t]+(${NAME})` +
     `(?:${S}*:${S}*string${S}*\\{([^{}]*)\\}|[ \\t]*${EOL})`,
-  'u',
 );
 // A matrix-backed property binds a COMMON matrix: ->R.NEW() or, with its
 // rank, ->MAT.LEG(2). In all 116 numbered R19 bindings the number is the
 // rank of the matrix in its insert, and every call passes that many indices.
-// r"\bjBC:[^\n]*->\s*[\w.$%]+\((?P<rank>[0-9]*)\)[ \t]*$", re.M
-export const MATRIX_PROPERTY = new Re(`(?<!${W})jBC:[^\\n]*->${S}*[${WC}.$%]+\\((?<rank>[0-9]*)\\)[ \\t]*${EOL}`, 'u');
+export const MATRIX_PROPERTY = pattern(`(?<!${W})jBC:[^\\n]*->${S}*[${WC}.$%]+\\((?<rank>[0-9]*)\\)[ \\t]*${EOL}`);
 // A constant may name a domain class field (FileDataObject.messageFormat)
 // and may leave out the EQU it binds (PaymentResponse.returnCode = 1).
-// MEMBER + rf"constant[ \t]+({NAME}(?:\.{NAME})*)[ \t]*(?:\([^()\r\n]+\)[ \t]*)?=[ \t]*(.*)$", re.M
-export const CONSTANT = new Re(
+export const CONSTANT = pattern(
   MEMBER + `constant[ \\t]+(${NAME}(?:\\.${NAME})*)[ \\t]*(?:\\([^()\\r\\n]+\\)[ \\t]*)?=[ \\t]*([^\\n]*)${EOL}`,
-  'u',
 );
 // A constant's value is a number, a quoted string or bare text such as
 // ALL.IDS, SWIFT or </tag>, which the bound EQU gives as a string
 // (EB.DataAccess DasAllIds = ALL.IDS, I_DAS.COMMON EQU DAS$ALL.IDS TO
 // 'ALL.IDS'). A value with parentheses, as R.NEW(5), is an expression.
-// r"""[+-]?[0-9]+(?:\.[0-9]+)?|"[^"]*"|'[^']*'|[^\s()'"]+"""
-export const LITERAL = new Re(`[+-]?[0-9]+(?:\\.[0-9]+)?|"[^"]*"|'[^']*'|${NS.slice(0, -1)}()'"]+`, 'u');
-// MEMBER + rf"table[ \t]+({NAME})\s*\{{((?:[^{{}}]|\{{[^{{}}]*\}})*)\}}", re.M
-export const TABLE = new Re(MEMBER + `table[ \\t]+(${NAME})${S}*\\{((?:[^{}]|\\{[^{}]*\\})*)\\}`, 'u');
-// r"^[ \t]*t24:[ \t]*[\w.$%]+[ \t]*$", re.M
-export const TABLE_BINDING = new Re(`${BOL}[ \\t]*t24:[ \\t]*[${WC}.$%]+[ \\t]*${EOL}`, 'u');
-// r"^[ \t]*fields\s*:\s*\{([^{}]*)\}", re.M
-export const TABLE_FIELDS = new Re(`${BOL}[ \\t]*fields${S}*:${S}*\\{([^{}]*)\\}`, 'u');
-// rf"^[ \t]*({NAME})[ \t]*\([^()\r\n]+\)[ \t]*=[ \t]*([0-9]+)[ \t]*$", re.M
-export const TABLE_FIELD = new Re(
+export const LITERAL = new RegExp(`^(?:[+-]?[0-9]+(?:\\.[0-9]+)?|"[^"]*"|'[^']*'|[^${JBC_SPACE}()'"]+)$`, 'u');
+export const TABLE = pattern(MEMBER + `table[ \\t]+(${NAME})${S}*\\{((?:[^{}]|\\{[^{}]*\\})*)\\}`);
+export const TABLE_BINDING = pattern(`${BOL}[ \\t]*t24:[ \\t]*[${WC}.$%]+[ \\t]*${EOL}`);
+export const TABLE_FIELDS = pattern(`${BOL}[ \\t]*fields${S}*:${S}*\\{([^{}]*)\\}`);
+export const TABLE_FIELD = pattern(
   `${BOL}[ \\t]*(${NAME})[ \\t]*\\([^()\\r\\n]+\\)[ \\t]*=[ \\t]*([0-9]+)[ \\t]*${EOL}`,
-  'u',
 );
 // Operations generated for each t24: table, with the arities observed in
 // every R19 call: reads take (id, error), locking reads add a retry argument,
@@ -142,16 +153,16 @@ export const TABLE_METHODS: ReadonlyMap<string, readonly [string, readonly boole
 function parameter_parts(parameters: string): string[] {
   return parameters
     .split(/[,\n]/)
-    .map((p) => strip(p))
+    .map((p) => trimSpace(p))
     .filter((p) => p);
 }
 
 export function* declarations(source: string): Generator<[string, Member]> {
   source = without_comments(source);
-  for (const method of METHOD.finditer(source)) {
+  for (const method of source.matchAll(METHOD)) {
     // Parameters are separated by commas or, in some definitions, newlines.
     const parts = parameter_parts(method.groups!.parameters!);
-    const matches = parts.map((part) => PARAMETER.fullmatch(part));
+    const matches = parts.map((part) => PARAMETER.exec(part));
     if (matches.every((match) => match)) {
       const access = method.groups!.access!;
       yield [
@@ -164,9 +175,9 @@ export function* declarations(source: string): Generator<[string, Member]> {
       ];
     }
   }
-  for (const iface of INTERFACE.finditer(source)) {
+  for (const iface of source.matchAll(INTERFACE)) {
     const parts = parameter_parts(iface.groups!.parameters!);
-    const matches = parts.map((part) => PARAMETER.fullmatch(part));
+    const matches = parts.map((part) => PARAMETER.exec(part));
     if (matches.every((match) => match)) {
       const access = iface.groups!.access!;
       yield [
@@ -179,9 +190,9 @@ export function* declarations(source: string): Generator<[string, Member]> {
       ];
     }
   }
-  for (const [access, mode, name, binding] of PROPERTY.findall(source) as string[][]) {
-    const matrix = MATRIX_PROPERTY.search(binding!);
-    const index: boolean[] = matrix ? Array(matrix.groups!.rank ? pyInt(matrix.groups!.rank) : 1).fill(false) : [];
+  for (const [access, mode, name, binding] of groupsOf(PROPERTY, source)) {
+    const matrix = search(MATRIX_PROPERTY, binding!);
+    const index: boolean[] = matrix ? Array(matrix.groups!.rank ? Number(matrix.groups!.rank) : 1).fill(false) : [];
     if (mode !== 'writeonly') {
       yield ['get' + name, [access!, 'function', index]];
       if (matrix) yield ['getDynArrayFrom' + name, [access!, 'function', []]];
@@ -194,38 +205,34 @@ export function* declarations(source: string): Generator<[string, Member]> {
       if (matrix) yield ['setDynArrayTo' + name, [access!, 'subroutine', [false]]];
     }
   }
-  for (let [access, name, value] of CONSTANT.findall(source) as string[][]) {
-    value = strip(value!);
-    if (LITERAL.fullmatch(value)) {
+  for (let [access, name, value] of groupsOf(CONSTANT, source)) {
+    value = trimSpace(value!);
+    if (LITERAL.test(value)) {
       yield [name!, [access!, 'constant', `"'`.includes(value[0]!) ? value.slice(1, -1) : value]];
     }
   }
-  for (const [access, table, body] of TABLE.findall(source) as string[][]) {
-    if (!TABLE_BINDING.search(body!)) continue;
+  for (const [access, table, body] of groupsOf(TABLE, source)) {
+    if (!search(TABLE_BINDING, body!)) continue;
     for (const [method, [kind, signature]] of TABLE_METHODS) {
       yield [`${table}.${method}`, [access!, kind, signature]];
     }
     // The component-level read table<Name>(id, error), as in
     // AC.AccountOpening.tableAccount: 1,622 R19 calls, all with two arguments.
     yield [`table${table}`, [access!, 'function', [false, false]]];
-    const fields = TABLE_FIELDS.search(body!);
+    const fields = search(TABLE_FIELDS, body!);
     if (fields) {
-      for (const [name, number] of TABLE_FIELD.findall(fields[1]!) as string[][]) {
+      for (const [name, number] of groupsOf(TABLE_FIELD, fields[1]!)) {
         // R19 source references field numbers across private table boundaries.
-        yield [`${table}.${name}`, ['public', 'constant', lstrip(number!, '0') || '0']];
+        yield [`${table}.${name}`, ['public', 'constant', number!.replace(/^0+/, '') || '0']];
       }
     }
   }
 }
 
-// r"^\s*Domain[ \t]+(\w+)", re.M
-export const DOMAIN_NAME = new Re(`${BOL}${S}*Domain[ \\t]+(${W}+)`, 'u');
-// r"^[ \t]*(\w+)[ \t]*\r?\n?[ \t]*\{([^{}]*)\}", re.M
-export const DOMAIN_CLASS = new Re(`${BOL}[ \\t]*(${W}+)[ \\t]*\\r?\\n?[ \\t]*\\{([^{}]*)\\}`, 'u');
-// r"^[ \t]*(\w+)[ \t]*(?::|->)", re.M
-export const DOMAIN_FIELD = new Re(`${BOL}[ \\t]*(${W}+)[ \\t]*(?::|->)`, 'u');
-// r"\b(\w+):\w+"
-export const DOMAIN_REFERENCE = new Re(`(?<!${W})(${W}+):${W}+`, 'u');
+export const DOMAIN_NAME = pattern(`${BOL}${S}*Domain[ \\t]+(${W}+)`);
+export const DOMAIN_CLASS = pattern(`${BOL}[ \\t]*(${W}+)[ \\t]*\\r?\\n?[ \\t]*\\{([^{}]*)\\}`);
+export const DOMAIN_FIELD = pattern(`${BOL}[ \\t]*(${W}+)[ \\t]*(?::|->)`);
+export const DOMAIN_REFERENCE = pattern(`(?<!${W})(${W}+):${W}+`);
 
 /** A domain's classes: "" -> the folder of its .domain file, and each
  * class -> its fields. */
@@ -245,19 +252,23 @@ export function read_domains(catalogue: string, root: string): Map<string, Domai
   const domains = new Map<string, DomainClasses>();
   for (const [relative] of rows) {
     const source = read_text(nodePath.join(root, relative));
-    const name = DOMAIN_NAME.search(source);
+    const name = search(DOMAIN_NAME, source);
     const start = source.indexOf('Classes');
     if (!name || start < 0) continue;
-    if (!domains.has(name[1]!)) domains.set(name[1]!, new Map([['', rsplit(relative, '/', 1)[0]!]]));
+    if (!domains.has(name[1]!)) domains.set(name[1]!, new Map([['', folderOf(relative)]]));
     const classes = domains.get(name[1]!)!;
-    for (const [cls, body] of DOMAIN_CLASS.findall(source.slice(start + 'Classes'.length)) as string[][]) {
-      if (!classes.has(cls!)) classes.set(cls!, DOMAIN_FIELD.findall(body!) as string[]);
+    for (const [cls, body] of groupsOf(DOMAIN_CLASS, source.slice(start + 'Classes'.length))) {
+      if (!classes.has(cls!))
+        classes.set(
+          cls!,
+          groupsOf(DOMAIN_FIELD, body!).map(([field]) => field!),
+        );
     }
   }
   return domains;
 }
 
-/** Component (casefolded) -> {class.field: position}. R19 code names a
+/** Component (lower-cased) -> {class.field: position}. R19 code names a
  * field of a domain class by its position in the record, as
  * iClrRequest<PP.LocalClearingService.ClrRequest.companyID> (field 1 of
  * LocalClearingDomain's ClrRequest), and a unit test expects the record
@@ -279,17 +290,19 @@ export function domain_fields(
   for (const [component, relative] of components) {
     const source = read_text(nodePath.join(root, relative));
     const names = [
-      ...(by_folder.get(rsplit(relative, '/', 1)[0]!) ?? []),
-      ...(DOMAIN_REFERENCE.findall(source) as string[]).filter((name) => domains.has(name)),
+      ...(by_folder.get(folderOf(relative)) ?? []),
+      ...groupsOf(DOMAIN_REFERENCE, source)
+        .map(([name]) => name!)
+        .filter((name) => domains.has(name)),
     ];
-    const key = casefold(component);
+    const key = component.toLowerCase();
     if (!fields.has(key)) fields.set(key, new Map());
     const owned = fields.get(key)!;
     for (const name of names) {
       for (const [cls, members] of domains.get(name)!) {
         if (!cls) continue;
         (members as string[]).forEach((field, i) => {
-          const member = casefold(`${cls}.${field}`);
+          const member = `${cls}.${field}`.toLowerCase();
           if (!owned.has(member)) owned.set(member, i + 1);
         });
       }
@@ -315,16 +328,16 @@ function catalogued_components(catalogue: string, root: string): [string, string
 export function read_component_members(catalogue: string, root: string): Map<string, OwnedMember> {
   const components = catalogued_components(catalogue, root);
   if (!components.length) {
-    throw new ValueError(`no component definitions for extract '${nodePath.basename(root)}' in ${catalogue}`);
+    throw new CatalogError(`no component definitions for extract '${nodePath.basename(root)}' in ${catalogue}`);
   }
   const by_component = new Map<string, Map<string, Member>>();
   const conflicts = new Map<string, Set<string>>();
   for (const [component, relative] of components) {
-    const owner = casefold(component);
+    const owner = component.toLowerCase();
     const source = read_text(nodePath.join(root, relative));
-    const declared = [...declarations(source)].map(([name, member]) => [casefold(name), member] as const);
-    const names = new Counter();
-    names.update(declared.map(([name]) => name));
+    const declared = [...declarations(source)].map(([name, member]) => [name.toLowerCase(), member] as const);
+    const names = new Map<string, number>();
+    for (const [name] of declared) names.set(name, (names.get(name) ?? 0) + 1);
     let current = new Map<string, Member>();
     for (const [name, member] of declared) if (names.get(name) === 1) current.set(name, member);
     if (by_component.has(owner)) {
@@ -336,7 +349,7 @@ export function read_component_members(catalogue: string, root: string): Map<str
       if (!conflicts.has(owner)) conflicts.set(owner, new Set());
       const clashes = conflicts.get(owner)!;
       for (const [name, member] of current) {
-        if (previous.has(name) && !pyEquals(previous.get(name), member)) clashes.add(name);
+        if (previous.has(name) && !same_member(previous.get(name)!, member)) clashes.add(name);
       }
       current = new Map([...previous, ...current]);
       for (const name of clashes) current.delete(name);
@@ -364,25 +377,17 @@ export function read_component_members(catalogue: string, root: string): Map<str
   }
   for (const owner of by_component.keys()) {
     for (const [method, [kind, signature]] of TABLE_METHODS) {
-      members.set(`${owner}.*.${casefold(method)}`, ['public', kind, signature, owner]);
+      members.set(`${owner}.*.${method.toLowerCase()}`, ['public', kind, signature, owner]);
     }
   }
   return members;
 }
 
-/** Python's ValueError, as read_component_members raises it. */
-export class ValueError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ValueError';
-  }
-}
+/** A catalog without the definitions the options need. */
+export class CatalogError extends Error {}
 
-// r"jBC\s*:\s*(?P<insert>[\w.$%]+)\s*->\s*(?P<variable>[\w.$%]+)"
-// r"(?:\((?P<rank>[0-9]*)\))?"
-export const BINDING = new Re(
-  `jBC${S}*:${S}*(?<insert>[${WC}.$%]+)${S}*->${S}*(?<variable>[${WC}.$%]+)` + `(?:\\((?<rank>[0-9]*)\\))?`,
-  'u',
+export const BINDING = pattern(
+  `jBC${S}*:${S}*(?<insert>[${WC}.$%]+)${S}*->${S}*(?<variable>[${WC}.$%]+)(?:\\((?<rank>[0-9]*)\\))?`,
 );
 
 /** A property accessor's binding: (operation, insert, variable, rank). */
@@ -394,11 +399,11 @@ export type Binding = readonly [string, string, string, number];
  * getDynArrayFrom or setDynArrayTo; rank is 0 for a scalar. */
 export function* property_bindings(source: string): Generator<[string, Binding]> {
   source = without_comments(source);
-  for (const [, mode, name, binding] of PROPERTY.findall(source) as string[][]) {
-    const bound = BINDING.search(binding || '');
+  for (const [, mode, name, binding] of groupsOf(PROPERTY, source)) {
+    const bound = search(BINDING, binding!);
     if (!bound) continue;
     const rank_text = bound.groups!.rank;
-    const rank = rank_text === undefined ? 0 : rank_text ? pyInt(rank_text) : 1;
+    const rank = rank_text === undefined ? 0 : rank_text ? Number(rank_text) : 1;
     const operations: string[] = [];
     if (mode !== 'writeonly') operations.push('get', ...(rank ? ['getDynArrayFrom'] : []));
     if (mode !== 'readonly') operations.push('set', 'clear', ...(rank ? ['setDynArrayTo'] : []));
@@ -408,7 +413,7 @@ export function* property_bindings(source: string): Generator<[string, Binding]>
   }
 }
 
-/** Accessor member (casefolded, as component calls name it) ->
+/** Accessor member (lower-cased, as component calls name it) ->
  * (operation, insert, variable, rank), for every catalogued component. */
 export function read_component_properties(catalogue: string, root: string): Map<string, Binding> {
   const components = catalogued_components(catalogue, root);
@@ -416,27 +421,26 @@ export function read_component_properties(catalogue: string, root: string): Map<
   for (const [component, relative] of components) {
     const source = read_text(nodePath.join(root, relative));
     for (const [name, binding] of property_bindings(source)) {
-      const key = casefold(`${component}.${name}`);
+      const key = `${component}.${name}`.toLowerCase();
       if (!accessors.has(key)) accessors.set(key, binding);
     }
   }
   return accessors;
 }
 
-// r"^[ \t]*t24:[ \t]*([\w.$%]+)[ \t]*$", re.M
-export const TABLE_FILE = new Re(`${BOL}[ \\t]*t24:[ \\t]*([${WC}.$%]+)[ \\t]*${EOL}`, 'u');
+export const TABLE_FILE = pattern(`${BOL}[ \\t]*t24:[ \\t]*([${WC}.$%]+)[ \\t]*${EOL}`);
 
-/** Component table (casefolded, as component calls name it, such as
+/** Component table (lower-cased, as component calls name it, such as
  * ac.accountopening.account) -> the T24 file it binds (ACCOUNT). */
 export function read_component_tables(catalogue: string, root: string): Map<string, string> {
   const components = catalogued_components(catalogue, root);
   const tables = new Map<string, string>();
   for (const [component, relative] of components) {
     const source = without_comments(read_text(nodePath.join(root, relative)));
-    for (const [, table, body] of TABLE.findall(source) as string[][]) {
-      const bound = TABLE_FILE.search(body!);
+    for (const [, table, body] of groupsOf(TABLE, source)) {
+      const bound = search(TABLE_FILE, body!);
       if (bound) {
-        const key = casefold(`${component}.${table}`);
+        const key = `${component}.${table}`.toLowerCase();
         if (!tables.has(key)) tables.set(key, bound[1]!);
       }
     }
@@ -444,8 +448,9 @@ export function read_component_tables(catalogue: string, root: string): Map<stri
   return tables;
 }
 
-// r"\{\s*jBC:[ \t]*([\w.$%]+)[ \t]*\r?\n?\s*\}"
-export const METHOD_ROUTINE = new Re(`\\{${S}*jBC:[ \\t]*([${WC}.$%]+)[ \\t]*\\r?\\n?${S}*\\}`, 'u');
+/** A method's body that names its routine; matched where the method's
+ * declaration ends (flag y). */
+export const METHOD_ROUTINE = new RegExp(`\\{${S}*jBC:[ \\t]*([${WC}.$%]+)[ \\t]*\\r?\\n?${S}*\\}`, 'uy');
 
 /** Component method (component.method, as calls name it) -> the jBC
  * routine that implements it. The catalog's method table leaves out
@@ -456,9 +461,10 @@ export function read_component_methods(catalogue: string, root: string): Map<str
   const methods = new Map<string, string>();
   for (const [component, relative] of components) {
     const source = without_comments(read_text(nodePath.join(root, relative)));
-    for (const match of METHOD.finditer(source)) {
+    for (const match of source.matchAll(METHOD)) {
       const match_end = match.index + match[0].length;
-      const body = METHOD_ROUTINE.match(source, source[match_end - 1] === '{' ? match_end - 1 : match_end);
+      METHOD_ROUTINE.lastIndex = source[match_end - 1] === '{' ? match_end - 1 : match_end;
+      const body = METHOD_ROUTINE.exec(source);
       if (body && body[1] !== 'variable') {
         const key = `${component}.${match.groups!.name}`;
         if (!methods.has(key)) methods.set(key, body[1]!);
@@ -467,5 +473,3 @@ export function read_component_methods(catalogue: string, root: string): Map<str
   }
   return methods;
 }
-
-export { NS };

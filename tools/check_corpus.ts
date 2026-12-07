@@ -1,19 +1,13 @@
 /** Translate individual corpus units and ask cc to validate their generated C.
- * A port of tools/check_corpus.py.
  *
  *   bun tools/check_corpus.ts CORPUS [options] > report.json
  *
- * Python's ProcessPoolExecutor is a pool of worker processes running this
- * script with --worker: each reads the parent's arguments and the include
- * index and component members the parent built (from a file, where Python
- * pickles them), sets itself up as initialize_worker does, then takes
- * tasks (a chunk of entries) one at a time from its stdin and answers each
- * with one JSON line. Tasks are cut as pool.map cuts them (16 entries, or
- * 4 batches with --c-batch) and their results are put back in order, so
- * the report is Python's. With -j 1 the
- * units are checked in this process. Python's dicts are Maps or plain
- * objects with fixed keys, tuples arrays; the report is written as
- * json.dumps writes it (tools/corpus_py.ts). */
+ * With -j N, N worker processes (this script with --worker) check the
+ * units: each reads the parent's arguments and the include index and
+ * component members the parent built (from a file), then takes tasks (a
+ * chunk of entries: 16, or 4 batches with --c-batch) one at a time from its
+ * stdin and answers each with one JSON line. The results are put back in
+ * task order. With -j 1 the units are checked in this process. */
 
 import { Database, SQLiteError } from 'bun:sqlite';
 import {
@@ -42,12 +36,20 @@ import {
   setHost,
   type Token,
 } from '../src/core.ts';
-import { ArgumentParser, BlockHelpFormatter, CliExit, optionHelp, type Action, type Group } from '../src/cli.ts';
+import {
+  CommandLineExit,
+  parseCommandLine,
+  usageError,
+  type Command,
+  type Option,
+  type OptionValues,
+} from '../src/command-line.ts';
+import { OSError } from '../src/errors.ts';
+import { characterLength, compareCodePoints, JBC_SPACE, JBC_WORD } from '../src/jbc-text.ts';
 import { directiveError } from '../src/lexer.ts';
-import { compileProgram, compileUnit, readRuntime, runtimeFeatures } from '../src/linker.ts';
+import { compileUnit, readRuntime, runtimeFeatures } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { PyPath } from './py_path.ts';
-import { casefold, PyError, PyOSError, pyEquals, rsplit, sorted } from './py_compat.ts';
+import { joinPath, parentPath } from '../src/paths.ts';
 import {
   compatibleCallKinds,
   renderEmptyArguments,
@@ -60,92 +62,71 @@ import {
 import { SOURCE_ENCODINGS } from '../src/tables.ts';
 import * as c_batch from './c_batch.ts';
 import * as runtime_object from './runtime_object.ts';
-import {
-  Coverage,
-  read_catalogues,
-  record_calls,
-  relative_to,
-  ValueError as CatalogueValueError,
-  type Call,
-} from './api_coverage.ts';
-import { read_component_members, ValueError, type OwnedMember } from './t24_components.ts';
-import { BOL, Counter, end, EOL, jsonDumps, NS, Re, splitlines, start, W } from './corpus_py.ts';
+import { CatalogueError, Coverage, read_catalogues, record_calls, relative_to, type Call } from './api_coverage.ts';
+import { CatalogError, read_component_members, type MemberDetail, type OwnedMember } from './t24_components.ts';
 
 setHost(nodeHost);
 
-export const ROOT = new PyPath(realpathSync(nodePath.resolve(import.meta.dir, '..')));
-/** The compiler's API, as Python's check_corpus.COMPILER module. */
-/** Path.resolve() and Path.is_file() through the Host, which takes path
- * strings. */
-function resolve(path: PyPath): PyPath {
-  return new PyPath(host().resolve(String(path)));
+/** The repository, its path as joinPath writes it. */
+export const ROOT = joinPath(realpathSync(nodePath.resolve(import.meta.dir, '..')));
+
+/** The absolute path, symlinks resolved, in joinPath's form. */
+function resolve(path: string): string {
+  return joinPath(host().resolve(path));
 }
 
-function is_file(path: PyPath): boolean {
-  return host().isFile(String(path));
+function is_file(path: string): boolean {
+  return host().isFile(path);
 }
 
-export const COMPILER = {
-  compile_unit: compileUnit,
-  compile_program: compileProgram,
-  read_runtime: readRuntime,
-  runtime_features: runtimeFeatures,
-  routine_signature: routineSignature,
-  compatible_call_kinds: compatibleCallKinds,
-  render_indirect_calls: renderIndirectCalls,
-  render_utf_targets: renderUtfTargets,
-  render_exit_callbacks: renderExitCallbacks,
-  render_subroutine_exists: renderSubroutineExists,
-  render_empty_arguments: renderEmptyArguments,
-  directive_error: directiveError,
-  option_help: optionHelp,
-  BlockHelpFormatter,
-  SOURCE_ENCODINGS,
-  Diagnostic,
-  SourceEncodingError,
-};
-export const RUNTIME = COMPILER.read_runtime();
+export const RUNTIME = readRuntime();
 // The checks every unit's C passes, as jbcc's native builds compile it.
 export const C_CHECK_FLAGS = ['-std=c99', '-Wall', '-Wextra', '-Werror', '-pedantic'];
 // Units per cc run (--c-batch). Past about 32 the time no longer falls.
 export const C_BATCH = 32;
-export const R07_LA_PARAMETER_STUB = ROOT.join('tools/corpus_stubs/r07/I_F.LA.PARAMETER');
+export const R07_LA_PARAMETER_STUB = joinPath(ROOT, 'tools/corpus_stubs/r07/I_F.LA.PARAMETER');
 
-/** A source fix: the pattern, whose group "edit" is replaced, and the
- * replacement or a function of the replaced text. */
-export type SourceFix = readonly [Re, string | ((value: string) => string)];
+/** A source fix: the pattern (flags g, d and u), whose group "edit" is
+ * replaced, and the replacement or a function of the replaced text. */
+export type SourceFix = readonly [RegExp, string | ((value: string) => string)];
+
+// The start and end of a line (by \n only, unlike the m flag's ^ and $,
+// which also break at \r, U+2028 and U+2029), and jBC's word and
+// non-space characters.
+const BOL = '(?<=^|\\n)';
+const EOL = '(?=\\n|$)';
+const W = `[${JBC_WORD}]`;
+const NS = `[^${JBC_SPACE}]`;
+
+/** A source fix's pattern. */
+function fixPattern(source: string): RegExp {
+  return new RegExp(source, 'gdu');
+}
 
 export const T24_SOURCE_FIXES: ReadonlyMap<string, SourceFix> = new Map<string, SourceFix>([
   [
     'STEST.AZ.PD.DATES.CHK',
     [
-      // r"^[ \t]*[\w.]+[ \t]*=[ \t]*[\w.]+<(?P<edit>\.AZ\.SLS\.TYPE\.I)(?=[ \t]*,)", re.M
-      new Re(
-        `${BOL}[ \\t]*[${W.slice(1, -1)}.]+[ \\t]*=[ \\t]*[${W.slice(1, -1)}.]+<(?<edit>\\.AZ\\.SLS\\.TYPE\\.I)(?=[ \\t]*,)`,
-        'u',
+      fixPattern(
+        `${BOL}[ \\t]*[${JBC_WORD}.]+[ \\t]*=[ \\t]*[${JBC_WORD}.]+<(?<edit>\\.AZ\\.SLS\\.TYPE\\.I)(?=[ \\t]*,)`,
       ),
       'AZ.SLS.TYPE.I',
     ],
   ],
   [
     'TK.VALIDATE.SYSGEN.FILES',
-    [
-      // r"^[ \t]*(?:IF[ \t]+)?(?P<edit>1ST\.RECORD)(?=[ \t]*=|[ \t]+THEN\b)", re.M
-      new Re(`${BOL}[ \\t]*(?:IF[ \\t]+)?(?<edit>1ST\\.RECORD)(?=[ \\t]*=|[ \\t]+THEN(?!${W}))`, 'u'),
-      'FIRST.RECORD',
-    ],
+    [fixPattern(`${BOL}[ \\t]*(?:IF[ \\t]+)?(?<edit>1ST\\.RECORD)(?=[ \\t]*=|[ \\t]+THEN(?!${W}))`), 'FIRST.RECORD'],
   ],
   [
     'LIST.DATA',
     [
-      // r'^[ \t]*THE\.ARGS[ \t]*=[ \t]*"F\.\.\.":[ \t]*(?P<edit>FM)(?=[ \t]*:"F\.\.\.")', re.M
-      new Re(`${BOL}[ \\t]*THE\\.ARGS[ \\t]*=[ \\t]*"F\\.\\.\\.":[ \\t]*(?<edit>FM)(?=[ \\t]*:"F\\.\\.\\.")`, 'u'),
+      fixPattern(`${BOL}[ \\t]*THE\\.ARGS[ \\t]*=[ \\t]*"F\\.\\.\\.":[ \\t]*(?<edit>FM)(?=[ \\t]*:"F\\.\\.\\.")`),
       '@FM',
     ],
   ],
 ]);
 
-/** format(Decimal(value), "f") for a number written with an exponent. */
+/** value, a number written with an exponent, written without one. */
 export function decimal_f(value: string): string {
   const m = /^([+-]?)([0-9]*)(?:\.([0-9]*))?[Ee]([+-]?[0-9]+)$/.exec(value)!;
   const sign = m[1] === '-' ? '-' : '';
@@ -159,11 +140,8 @@ export function decimal_f(value: string): string {
 }
 
 export const R07_DECIMAL_COEFFICIENT: SourceFix = [
-  // r"^[ \t]*[A-Za-z]+[0-9]+[ \t]*=[ \t]*"
-  // r"(?P<edit>[+-]?[0-9]+\.[0-9]+[Ee][+-]?[0-9]{1,3})[ \t]*$", re.M
-  new Re(
+  fixPattern(
     `${BOL}[ \\t]*[A-Za-z]+[0-9]+[ \\t]*=[ \\t]*` + `(?<edit>[+-]?[0-9]+\\.[0-9]+[Ee][+-]?[0-9]{1,3})[ \\t]*${EOL}`,
-    'u',
   ),
   (value: string) => decimal_f(value),
 ];
@@ -172,21 +150,14 @@ export const R07_SOURCE_FIXES: ReadonlyMap<string, SourceFix> = new Map<string, 
   ['STEST.AZ.PD.DATES.CHK', T24_SOURCE_FIXES.get('STEST.AZ.PD.DATES.CHK')!],
   [
     'COMPARE.DB.JBASE',
-    [
-      // r"^[ \t]*\$INCLUDE[ \t]+(?P<edit>/usr/jbc/include/JBC\.h)(?=[ \t]*(?:;|$))", re.M
-      new Re(`${BOL}[ \\t]*\\$INCLUDE[ \\t]+(?<edit>/usr/jbc/include/JBC\\.h)(?=[ \\t]*(?:;|${EOL}))`, 'u'),
-      'JBC.h',
-    ],
+    [fixPattern(`${BOL}[ \\t]*\\$INCLUDE[ \\t]+(?<edit>/usr/jbc/include/JBC\\.h)(?=[ \\t]*(?:;|${EOL}))`), 'JBC.h'],
   ],
   [
     'MG.EOD.REDEFINE.CONTRACT.RATES',
     [
-      // r"^[ \t]*CHECK\.DATE[ \t]*=[ \t]*CR\.REC\(CR\.EVENT\.DATE"
-      // r"(?P<edit>,[ \t]*1)(?=\)<1,[ \t]*I>)", re.M
-      new Re(
+      fixPattern(
         `${BOL}[ \\t]*CHECK\\.DATE[ \\t]*=[ \\t]*CR\\.REC\\(CR\\.EVENT\\.DATE` +
           `(?<edit>,[ \\t]*1)(?=\\)<1,[ \\t]*I>)`,
-        'u',
       ),
       '',
     ],
@@ -209,20 +180,14 @@ export const R19_SOURCE_FIXES: ReadonlyMap<string, SourceFix> = new Map<string, 
   // Two assignments on one line without a separator.
   [
     'CALEND/CALEND_ReserveAccounts/Source/Private/CALEND.PAY.RESERVE.ACCOUNT.LOAD.b',
-    [
-      // r"^[ \t]*CalendParameterRecord[ \t]*=[ \t]*''(?P<edit>[ \t]+)(?=ParamError[ \t]*=)", re.M
-      new Re(`${BOL}[ \\t]*CalendParameterRecord[ \\t]*=[ \\t]*''(?<edit>[ \\t]+)(?=ParamError[ \\t]*=)`, 'u'),
-      '; ',
-    ],
+    [fixPattern(`${BOL}[ \\t]*CalendParameterRecord[ \\t]*=[ \\t]*''(?<edit>[ \\t]+)(?=ParamError[ \\t]*=)`), '; '],
   ],
   // PRINT ... : '      :     ' FMT(...) lacks the : before the second FMT.
   [
     'ATMFRM/ATMFRM_Mapping/Source/Private/AT.GEN.ISO.RES.MSG.b',
     [
-      // r"^[ \t]*PRINT FMT\(CURR\.HEAD\.ELEMENT, '3\" \"L'\)[ \t]*:[ \t]*'      :     '(?P<edit>[ \t]+)(?=FMT\()", re.M
-      new Re(
+      fixPattern(
         `${BOL}[ \\t]*PRINT FMT\\(CURR\\.HEAD\\.ELEMENT, '3" "L'\\)[ \\t]*:[ \\t]*'      :     '(?<edit>[ \\t]+)(?=FMT\\()`,
-        'u',
       ),
       ' : ',
     ],
@@ -240,10 +205,8 @@ export const R19_SOURCE_FIXES: ReadonlyMap<string, SourceFix> = new Map<string, 
   ).map(([module, table]): [string, SourceFix] => [
     `AA/${module}/Source/Public/I_DAS.${table}`,
     [
-      // r"^[ \t]*EQU[ \t]+\S+[ \t]+TO[ \t]+\S+?(?P<edit>,)[ \t]*\r?$(?=\n[ \t]*EQU\b)", re.M
-      new Re(
+      fixPattern(
         `${BOL}[ \\t]*EQU[ \\t]+${NS}+[ \\t]+TO[ \\t]+${NS}+?(?<edit>,)[ \\t]*\\r?${EOL}(?=\\n[ \\t]*EQU(?!${W}))`,
-        'u',
       ),
       '',
     ],
@@ -252,11 +215,11 @@ export const R19_SOURCE_FIXES: ReadonlyMap<string, SourceFix> = new Map<string, 
 
 // Release extracts with the folder that holds the fixed files (null when
 // fixes name paths from the root) and the fixes for that release.
-export const RELEASE_SOURCE_FIXES: ReadonlyMap<string, readonly [PyPath | null, ReadonlyMap<string, SourceFix>]> =
-  new Map<string, readonly [PyPath | null, ReadonlyMap<string, SourceFix>]>([
-    ['200707-R07', [new PyPath('GLOBUS.BP'), R07_SOURCE_FIXES]],
-    ['201201-R12', [new PyPath('BP'), R12_SOURCE_FIXES]],
-    ['201307-R13', [new PyPath('T24.BP'), R13_SOURCE_FIXES]],
+export const RELEASE_SOURCE_FIXES: ReadonlyMap<string, readonly [string | null, ReadonlyMap<string, SourceFix>]> =
+  new Map<string, readonly [string | null, ReadonlyMap<string, SourceFix>]>([
+    ['200707-R07', ['GLOBUS.BP', R07_SOURCE_FIXES]],
+    ['201201-R12', ['BP', R12_SOURCE_FIXES]],
+    ['201307-R13', ['T24.BP', R13_SOURCE_FIXES]],
     ['201809-R19', [null, R19_SOURCE_FIXES]],
   ]);
 
@@ -264,7 +227,6 @@ export const RELEASE_SOURCE_FIXES: ReadonlyMap<string, readonly [PyPath | null, 
 // SE_TestOtherApplication, SE_TestRetail, SE_TestToolsFramework) hold the
 // SEAT test harness and its tests, which are out of scope for production
 // translation.
-// re.compile(r"^SE/SE_Test[^/]*/") (match)
 export const TEST_FRAMEWORK = /^SE\/SE_Test[^/]*\//;
 export const TEST_FRAMEWORK_REASON = 'T24 test framework component';
 
@@ -343,8 +305,8 @@ export const T24_MEMBER_STUBS: ReadonlyMap<string, string> = new Map<string, str
 
 export function stub_component_members(members: Map<string, OwnedMember>): Map<string, OwnedMember> {
   for (const [name, kind] of T24_MEMBER_STUBS) {
-    const owner = casefold(rsplit(name, '.', 1)[0]!);
-    members.set(casefold(name), ['public', kind, null, owner]);
+    const owner = name.slice(0, name.lastIndexOf('.')).toLowerCase();
+    members.set(name.toLowerCase(), ['public', kind, null, owner]);
   }
   return members;
 }
@@ -364,55 +326,58 @@ export const LOCAL_ROUTINES: ReadonlyMap<string, ReadonlyMap<string, string>> = 
 /** A source fix as the report lists it. */
 export type Fix = { file: string; line: number; column: number; before: string; after: string };
 
-export function fix_t24_source(path: PyPath, source: string, { root, fixes }: { root: PyPath; fixes: Fix[] }): string {
+export function fix_t24_source(path: string, source: string, { root, fixes }: { root: string; fixes: Fix[] }): string {
+  const name = nodePath.basename(path);
   if (
-    !T24_SOURCE_FIXES.has(path.name) &&
+    !T24_SOURCE_FIXES.has(name) &&
     ![...RELEASE_SOURCE_FIXES.values()].some(
       ([, release_fixes]) =>
-        release_fixes.has(path.name) || [...release_fixes.keys()].some((key) => new PyPath(key).name === path.name),
+        release_fixes.has(name) || [...release_fixes.keys()].some((key) => nodePath.basename(key) === name),
     )
   ) {
     return source;
   }
   const relative = relative_to(resolve(path), root);
   if (relative === null) return source;
+  const release = nodePath.basename(root);
   let rule: SourceFix | undefined;
-  if (String(relative) === String(new PyPath(path.name))) {
-    rule = T24_SOURCE_FIXES.get(path.name);
-  } else if (RELEASE_SOURCE_FIXES.has(root.name)) {
-    const [folder, release_fixes] = RELEASE_SOURCE_FIXES.get(root.name)!;
+  if (relative === name) {
+    rule = T24_SOURCE_FIXES.get(name);
+  } else if (RELEASE_SOURCE_FIXES.has(release)) {
+    const [folder, release_fixes] = RELEASE_SOURCE_FIXES.get(release)!;
     if (folder === null) {
-      rule = release_fixes.get(String(relative));
+      rule = release_fixes.get(relative);
     } else if (
-      String(relative.parent) === String(folder) &&
-      (path.name !== 'COMPARE.DB.JBASE' || is_file(root.join(folder, 'JBC.h')))
+      parentPath(relative) === folder &&
+      (name !== 'COMPARE.DB.JBASE' || is_file(joinPath(root, folder, 'JBC.h')))
     ) {
-      rule = release_fixes.get(path.name);
+      rule = release_fixes.get(name);
     }
   }
   if (rule === undefined) return source;
   const [pattern, replacement] = rule;
 
-  const replace = (match: RegExpExecArray): string => {
-    const at = start(match, 'edit');
+  let fixed = '';
+  let last = 0;
+  for (const match of source.matchAll(pattern)) {
+    const [start, end] = match.indices!.groups!.edit!;
     const before = match.groups!.edit!;
     const after = typeof replacement === 'function' ? replacement(before) : replacement;
-    const newline = at > 0 ? source.lastIndexOf('\n', at - 1) : -1;
+    const newline = start > 0 ? source.lastIndexOf('\n', start - 1) : -1;
     const fix: Fix = {
-      file: String(relative),
-      line: source.slice(0, at).split('\n').length,
-      // Python counts code points.
-      column: [...source.slice(newline + 1, at)].length + 1,
+      file: relative,
+      line: source.slice(0, start).split('\n').length,
+      column: characterLength(source.slice(newline + 1, start)) + 1,
       before,
       after,
     };
     if (!fixes.some((other) => (Object.keys(fix) as (keyof Fix)[]).every((k) => other[k] === fix[k]))) {
       fixes.push(fix);
     }
-    return source.slice(match.index, at) + after + source.slice(end(match, 'edit'), match.index + match[0].length);
-  };
-
-  return pattern.sub(replace, source);
+    fixed += source.slice(last, start) + after;
+    last = end;
+  }
+  return fixed + source.slice(last);
 }
 
 export function group(message: string): string {
@@ -430,12 +395,12 @@ export function group(message: string): string {
   return message;
 }
 
-/** sqlite3.connect(catalogue.resolve().as_uri() + "?mode=ro", uri=True) */
-function connect(catalogue: PyPath): Database {
-  return new Database(String(resolve(catalogue)), { readonly: true });
+/** The catalog, read-only. */
+function connect(catalogue: string): Database {
+  return new Database(resolve(catalogue), { readonly: true });
 }
 
-export function read_file_kinds(catalogue: PyPath, extract: string): Map<string, string> {
+export function read_file_kinds(catalogue: string, extract: string): Map<string, string> {
   const db = connect(catalogue);
   let kinds: Map<string, string>;
   try {
@@ -445,16 +410,14 @@ export function read_file_kinds(catalogue: PyPath, extract: string): Map<string,
   } finally {
     db.close();
   }
-  if (!kinds.size) throw new ValueError(`no files for extract '${extract}' in ${catalogue}`);
+  if (!kinds.size) throw new CatalogError(`no files for extract '${extract}' in ${catalogue}`);
   return kinds;
 }
 
-export function display_path(path: PyPath, root: PyPath): string {
-  const relative = relative_to(path, root);
-  return relative === null ? String(path) : String(relative);
+export function display_path(path: string, root: string): string {
+  return relative_to(path, root) ?? path;
 }
 
-// re.compile(r"I_([A-Za-z0-9]+)_([A-Za-z0-9]+)") (fullmatch)
 export const DOMAIN_INSERT = /^I_([A-Za-z0-9]+)_([A-Za-z0-9]+)$/;
 
 /** (service, class) -> {relative: [field, ...]} */
@@ -476,9 +439,9 @@ export function read_domain_classes(db: Database, extract: string): DomainClasse
     .query("SELECT rel, component_name FROM file_path WHERE extract = ? AND kind = 'component'")
     .values(extract) as [string, string | null][]) {
     if (name) {
-      const folder = String(new PyPath(relative).parent);
+      const folder = parentPath(relative);
       if (!services.has(folder)) services.set(folder, new Set());
-      services.get(folder)!.add(rsplit(name, '.', 1).at(-1)!);
+      services.get(folder)!.add(name.slice(name.lastIndexOf('.') + 1));
     }
   }
   const fields: DomainClasses = new Map();
@@ -489,7 +452,7 @@ export function read_domain_classes(db: Database, extract: string): DomainClasse
         'ORDER BY f.rel, d.class, d.position',
     )
     .values(extract) as [string, string, string][]) {
-    for (const service of services.get(String(new PyPath(relative).parent)) ?? []) {
+    for (const service of services.get(parentPath(relative)) ?? []) {
       const k = service_class(service, cls);
       if (!fields.has(k)) fields.set(k, new Map());
       const models = fields.get(k)!;
@@ -532,32 +495,34 @@ export type IncludeIndexState = {
 
 export class IncludeIndex {
   readonly scopes = new Map<string, readonly [string | null, string | null]>();
-  readonly includes = new Map<string, PyPath[]>();
-  readonly domain_inserts: PyPath | null;
+  readonly includes = new Map<string, string[]>();
+  readonly domain_inserts: string | null;
   domain_classes: DomainClasses = new Map();
 
   constructor(
-    catalogue: PyPath | null,
-    readonly root: PyPath,
-    domain_inserts: PyPath | null = null,
+    catalogue: string | null,
+    readonly root: string,
+    domain_inserts: string | null = null,
   ) {
     this.domain_inserts = domain_inserts ? resolve(domain_inserts) : null;
     if (catalogue === null) return; // from_state fills it
     const db = connect(catalogue);
+    const extract = nodePath.basename(root);
     try {
-      if (domain_inserts !== null) this.domain_classes = read_domain_classes(db, root.name);
+      if (domain_inserts !== null) this.domain_classes = read_domain_classes(db, extract);
       const rows = db
         .query(
           'SELECT rel, kind, module, component FROM file_path WHERE extract = ? ' +
             "AND kind IN ('jbc_source', 'jbc_include') ORDER BY rel",
         )
-        .values(root.name) as [string, string, string | null, string | null][];
+        .values(extract) as [string, string, string | null, string | null][];
       for (const [relative, kind, module, component] of rows) {
-        const path = new PyPath(relative);
-        if (component) this.scopes.set(String(path), [module, component]);
+        const path = joinPath(relative);
+        if (component) this.scopes.set(path, [module, component]);
         if (kind === 'jbc_include') {
-          if (!this.includes.has(path.name)) this.includes.set(path.name, []);
-          this.includes.get(path.name)!.push(path);
+          const name = nodePath.basename(path);
+          if (!this.includes.has(name)) this.includes.set(name, []);
+          this.includes.get(name)!.push(path);
         }
       }
     } finally {
@@ -565,68 +530,66 @@ export class IncludeIndex {
     }
   }
 
-  /** The index as JSON can carry it to the workers (Python pickles it). */
+  /** The index as JSON, as it goes to the workers. */
   to_state(): IncludeIndexState {
     return {
-      root: String(this.root),
-      domain_inserts: this.domain_inserts === null ? null : String(this.domain_inserts),
+      root: this.root,
+      domain_inserts: this.domain_inserts,
       scopes: [...this.scopes].map(([path, [module, component]]) => [path, module, component]),
-      includes: [...this.includes].map(([name, paths]) => [name, paths.map(String)]),
+      includes: [...this.includes],
       domain_classes: [...this.domain_classes].map(([key, models]) => [key, [...models]]),
     };
   }
 
   static from_state(state: IncludeIndexState): IncludeIndex {
-    const domain_inserts = state.domain_inserts === null ? null : new PyPath(state.domain_inserts);
-    const index = new IncludeIndex(null, new PyPath(state.root), domain_inserts);
+    const index = new IncludeIndex(null, state.root, state.domain_inserts);
     for (const [path, module, component] of state.scopes) index.scopes.set(path, [module, component]);
-    for (const [name, paths] of state.includes)
-      index.includes.set(
-        name,
-        paths.map((p) => new PyPath(p)),
-      );
+    for (const [name, paths] of state.includes) index.includes.set(name, paths);
     index.domain_classes = new Map(state.domain_classes.map(([key, models]) => [key, new Map(models)]));
     return index;
   }
 
-  resolve(path: PyPath, name: string, directories: readonly PyPath[], token: Token, lookups: Lookup[]): PyPath | null {
+  resolve(path: string, name: string, directories: readonly string[], token: Token, lookups: Lookup[]): string | null {
     const source = display_path(path, this.root);
     const entry: Lookup = { file: source, line: token.line, column: token.column, target: name };
     lookups.push(entry);
 
-    const found = (candidate: PyPath, rule: string): PyPath => {
+    const found = (candidate: string, rule: string): string => {
       candidate = resolve(candidate);
       Object.assign(entry, { status: 'resolved', rule, resolved: display_path(candidate, this.root) });
       return candidate;
     };
 
-    const choose = (candidates: readonly PyPath[], rule: string): PyPath => {
-      if (candidates.length === 1) return found(this.root.join(candidates[0]!), rule);
-      const names = candidates.map((candidate) => String(candidate));
+    const choose = (candidates: readonly string[], rule: string): string => {
+      if (candidates.length === 1) return found(joinPath(this.root, candidates[0]!), rule);
+      const names = [...candidates];
       // Byte-identical copies, as R19's two I_DAS.POR.CLG.IN.SETTLEMENT
       // .PENDING, make the choice irrelevant: take the first, report all.
       const contents = new Set(
-        candidates.map((c) => Buffer.from(host().readBytes(String(this.root.join(c)))).toString('latin1')),
+        candidates.map((c) => Buffer.from(host().readBytes(joinPath(this.root, c))).toString('latin1')),
       );
       if (contents.size === 1) {
-        const result = found(this.root.join(candidates[0]!), rule);
+        const result = found(joinPath(this.root, candidates[0]!), rule);
         Object.assign(entry, { identical_copies: names });
         return result;
       }
       Object.assign(entry, { status: 'ambiguous', rule, candidates: names });
-      return COMPILER.directive_error(token, `ambiguous include file '${name}': ${names.join(', ')}`);
+      return directiveError(token, `ambiguous include file '${name}': ${names.join(', ')}`);
     };
 
-    let candidate = path.parent.join(name);
+    let candidate = joinPath(parentPath(path), name);
     if (is_file(candidate)) {
-      return found(candidate, !new PyPath(name).isAbsolute() ? 'source directory' : 'absolute path');
+      return found(candidate, !name.startsWith('/') ? 'source directory' : 'absolute path');
     }
-    const candidates = (this.includes.get(name) ?? []).filter((relative) => is_file(this.root.join(relative)));
-    const scope = this.scopes.get(String(new PyPath(source)));
-    const local = candidates.filter((relative) => scope && pyEquals(this.scopes.get(String(relative)) ?? null, scope));
+    const candidates = (this.includes.get(name) ?? []).filter((relative) => is_file(joinPath(this.root, relative)));
+    const scope = this.scopes.get(joinPath(source));
+    const local = candidates.filter((relative) => {
+      const other = this.scopes.get(relative);
+      return scope && other && other[0] === scope[0] && other[1] === scope[1];
+    });
     if (local.length) return choose(local, 'component');
     for (const directory of directories) {
-      candidate = directory.join(name);
+      candidate = joinPath(directory, name);
       if (is_file(candidate)) return found(candidate, 'include search path');
     }
     if (candidates.length) return choose(candidates, 'release index');
@@ -640,35 +603,35 @@ export class IncludeIndex {
     return null;
   }
 
-  generate_domain_insert(name: string, token: Token, entry: Lookup): PyPath | null {
+  generate_domain_insert(name: string, token: Token, entry: Lookup): string | null {
     const match = DOMAIN_INSERT.exec(name);
     if (this.domain_inserts === null || !match) return null;
     const [, service, cls] = match as unknown as [string, string, string];
     const models = this.domain_classes.get(service_class(service, cls)) ?? new Map<string, string[]>();
     const layouts = new Set([...models.values()].map((fields) => JSON.stringify(fields)));
     if (layouts.size > 1) {
-      const names = sorted(models.keys());
+      const names = [...models.keys()].sort(compareCodePoints);
       Object.assign(entry, { status: 'ambiguous', rule: 'domain model', candidates: names });
-      COMPILER.directive_error(token, `ambiguous domain class for '${name}': ${names.join(', ')}`);
+      directiveError(token, `ambiguous domain class for '${name}': ${names.join(', ')}`);
     }
     if (!layouts.size) return null;
-    const relative = sorted(models.keys())[0]!;
-    const path = this.domain_inserts.join(name);
+    const relative = [...models.keys()].sort(compareCodePoints)[0]!;
+    const path = joinPath(this.domain_inserts, name);
     const text = domain_insert_text(name, cls, service, relative, models.get(relative)!);
     if (!is_file(path) || read_text(path) !== text) {
-      mkdirSync(String(path.parent), { recursive: true });
-      const temporary = path.withName(`.${name}.${process.pid}`);
-      writeFileSync(String(temporary), encodeUtf8(text));
-      renameSync(String(temporary), String(path));
+      mkdirSync(parentPath(path), { recursive: true });
+      const temporary = joinPath(parentPath(path), `.${name}.${process.pid}`);
+      writeFileSync(temporary, encodeUtf8(text));
+      renameSync(temporary, path);
     }
     Object.assign(entry, { status: 'generated', rule: 'domain model', domain: relative });
     return resolve(path);
   }
 }
 
-/** Path.read_text(): UTF-8, universal newlines. */
-function read_text(path: PyPath): string {
-  const text = readFileSync(String(path), 'utf8');
+/** A text file, its \r\n and \r line ends read as \n. */
+function read_text(path: string): string {
+  const text = readFileSync(path, 'utf8');
   return text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
 }
 
@@ -677,7 +640,7 @@ function read_text(path: PyPath): string {
  * of each. */
 export type MembersState = {
   strings: string[];
-  values: [number, number, unknown, number][];
+  values: [number, number, MemberDetail, number][];
   keys: string[];
   index: number[];
 };
@@ -708,12 +671,12 @@ export function members_from_state(
   members: Map<string, OwnedMember> = new Map(),
 ): Map<string, OwnedMember> {
   const { strings } = state;
-  const details = new Map<string, unknown>(); // signatures, shared as the strings are
+  const details = new Map<string, MemberDetail>(); // signatures, shared as the strings are
   const values = state.values.map(([access, kind, detail, owner]): OwnedMember => {
     if (Array.isArray(detail)) {
       const key = JSON.stringify(detail);
       if (!details.has(key)) details.set(key, detail);
-      detail = details.get(key);
+      detail = details.get(key)!;
     }
     return [strings[access]!, strings[kind]!, detail, strings[owner]!];
   });
@@ -778,8 +741,8 @@ export class LazyMap<K, V> extends Map<K, V> {
   }
 }
 
-/** What the parent gives each worker, as Python's pool initializer
- * arguments: built once, written as one JSON file the workers read. */
+/** What the parent gives each worker: built once, written as one JSON
+ * file the workers read. */
 export type SharedState = {
   include_index: IncludeIndexState | null;
   component_members: MembersState | null;
@@ -821,17 +784,16 @@ let worker_header_names: Set<string> | null = null;
 export function initialize_worker(
   include_index: IncludeIndex | null,
   component_members: Map<string, OwnedMember> | null,
-  runtime_directory: PyPath | null = null,
+  runtime_directory: string | null = null,
 ): void {
   worker_include_index = include_index;
   worker_component_members = component_members;
   if (runtime_directory) {
-    worker_runtime_objects = new runtime_object.RuntimeObjects(String(runtime_directory), C_CHECK_FLAGS);
+    worker_runtime_objects = new runtime_object.RuntimeObjects(runtime_directory, C_CHECK_FLAGS);
   }
 }
 
-/** subprocess.run(command, input=data, capture_output=True): the status
- * and stderr. */
+/** Run cc with data on its stdin: its status and stderr. */
 function run_cc(command: readonly string[], data: Uint8Array): [number, Buffer] {
   const result = Bun.spawnSync([...command], { stdin: data, stdout: 'pipe', stderr: 'pipe' });
   return [result.exitCode ?? 1, Buffer.from(result.stderr)];
@@ -846,7 +808,7 @@ export class GeneratedC {
     readonly program: string,
   ) {}
 
-  /** The whole text, as Python's check builds it. */
+  /** The whole text. */
   text(): string {
     return [this.features, RUNTIME, this.program].join('\n');
   }
@@ -932,8 +894,8 @@ export type CheckOptions = {
  * result instead, so check_chunk can check several units at once. */
 export function check(
   relative: string,
-  root: PyPath,
-  directories: readonly PyPath[],
+  root: string,
+  directories: readonly string[],
   source_encoding = 'utf-8',
   defer_unassigned_reads = false,
   t24_source_fixes = false,
@@ -954,20 +916,20 @@ export function check(
     defer_c = false,
   }: CheckOptions = {},
 ): CheckResult | [GeneratedC, Checked] {
-  const path = root.join(relative);
+  const path = joinPath(root, relative);
   const fixes: Fix[] = [];
   const calls: Call[] = [];
   const stubs: string[] = [];
   const lookups: Lookup[] = [];
   const package_directives: Token[] = [];
-  if (catalog_kind === 'jbc_include' || (catalog_kind === null && path.name.startsWith('I_'))) {
+  if (catalog_kind === 'jbc_include' || (catalog_kind === null && nodePath.basename(path).startsWith('I_'))) {
     return [relative, 'include fragment', '', [], fixes, 0, calls, stubs, lookups, package_directives];
   }
   if (catalog_kind === 'c_header') {
     return [relative, 'C header', '', [], fixes, 0, calls, stubs, lookups, package_directives];
   }
   if (
-    (exclude_local_routines && (LOCAL_ROUTINES.get(root.name) ?? new Map()).has(relative)) ||
+    (exclude_local_routines && (LOCAL_ROUTINES.get(nodePath.basename(root)) ?? new Map()).has(relative)) ||
     (exclude_test_framework && TEST_FRAMEWORK.test(relative))
   ) {
     return [relative, 'excluded', '', [], fixes, 0, calls, stubs, lookups, package_directives];
@@ -982,36 +944,35 @@ export function check(
   };
 
   const filter_source = (source_text: string, source: string): string => {
-    const source_path = new PyPath(source_text);
+    const source_path = joinPath(source_text);
+    const name = nodePath.basename(source_path);
     if (
       stub_r07_la_parameter &&
-      source_path.name === R07_LA_PARAMETER_STUB.name &&
-      String(resolve(source_path)) === String(R07_LA_PARAMETER_STUB) &&
+      name === nodePath.basename(R07_LA_PARAMETER_STUB) &&
+      resolve(source_path) === R07_LA_PARAMETER_STUB &&
       !stubs.length
     ) {
-      stubs.push(source_path.name);
+      stubs.push(name);
     }
     if (t24_source_fixes) return fix_t24_source(source_path, source, { root, fixes });
     return source;
   };
 
   try {
-    if (stub_r07_la_parameter) directories = [...directories, R07_LA_PARAMETER_STUB.parent];
+    if (stub_r07_la_parameter) directories = [...directories, parentPath(R07_LA_PARAMETER_STUB)];
     const source_filter = t24_source_fixes || stub_r07_la_parameter ? filter_source : null;
     const resolver =
       include_index !== null
-        ? (p: string, name: string, dirs: readonly string[], token: Token) => {
-            const found = include_index.resolve(
-              new PyPath(p),
+        ? (p: string, name: string, dirs: readonly string[], token: Token) =>
+            include_index.resolve(
+              joinPath(p),
               name,
-              dirs.map((d) => new PyPath(d)),
+              dirs.map((d) => joinPath(d)),
               token,
               lookups,
-            );
-            return found === null ? null : String(found);
-          }
+            )
         : null;
-    const unit = COMPILER.compile_unit(String(path), directories.map(String), 0, {
+    const unit = compileUnit(path, [...directories], 0, {
       sourceEncoding: source_encoding,
       separateExternalArities: true,
       deferUnassignedReads: defer_unassigned_reads,
@@ -1038,7 +999,7 @@ export function check(
     for (let [target, kinds, is_function] of unit.calls as [Token, Kinds, boolean][]) {
       if (unit.routine && unit.routine.word === target.word) {
         const formals = [...unit.formals.values()];
-        if (is_function !== unit.isFunction || !COMPILER.compatible_call_kinds(kinds, formals)) {
+        if (is_function !== unit.isFunction || !compatibleCallKinds(kinds, formals)) {
           unit.error('recursive call has incompatible signature', target);
         }
         kinds = formals;
@@ -1050,7 +1011,7 @@ export function check(
           linkage_diagnostic =
             `${target.path}:${target.line}:${target.column}: calls to '${target.word}' ` +
             `use different argument counts (${first_arity} and ${kinds.length})`;
-          linkage_diagnostic = linkage_diagnostic.replaceAll(String(root) + '/', '');
+          linkage_diagnostic = linkage_diagnostic.replaceAll(root + '/', '');
         }
       }
       const symbol = unit.callSymbol(target.word, kinds);
@@ -1072,26 +1033,23 @@ export function check(
       externals.set(symbol, [kinds, is_function]);
     }
     const prototypes = [...externals].map(
-      ([symbol, [kinds, is_function]]) => COMPILER.routine_signature(symbol, kinds, is_function) + ';',
+      ([symbol, [kinds, is_function]]) => routineSignature(symbol, kinds, is_function) + ';',
     );
     if (unit.routine && (unit.hasIndirectCall || unit.features.callonexit)) prototypes.push(unit.signature() + ';');
-    prototypes.push(COMPILER.render_indirect_calls([unit]));
-    prototypes.push(COMPILER.render_utf_targets([unit]));
-    prototypes.push(COMPILER.render_exit_callbacks([unit]));
-    prototypes.push(COMPILER.render_subroutine_exists([unit]));
+    prototypes.push(renderIndirectCalls([unit]));
+    prototypes.push(renderUtfTargets([unit]));
+    prototypes.push(renderExitCallbacks([unit]));
+    prototypes.push(renderSubroutineExists([unit]));
     prototypes.push(
-      COMPILER.render_empty_arguments(
+      renderEmptyArguments(
         [unit],
         new Map([...externals].map(([name, [kinds]]) => [name, kinds as readonly boolean[]])),
       ),
     );
-    // Python joins [features, RUNTIME, *prototypes, render] into one text.
-    const generated = new GeneratedC(
-      COMPILER.runtime_features([unit]),
-      [...prototypes, String(unit.render())].join('\n'),
-    );
+    // The unit's C: its feature macros, RUNTIME, the prototypes and the unit.
+    const generated = new GeneratedC(runtimeFeatures([unit]), [...prototypes, String(unit.render())].join('\n'));
     // Read now, so that a deferred check does not keep the unit.
-    const warnings = unit.warnings.map((warning) => warning.replaceAll(String(root) + '/', ''));
+    const warnings = unit.warnings.map((warning) => warning.replaceAll(root + '/', ''));
 
     const checked: Checked = (returncode, stderr) => {
       if (returncode) {
@@ -1126,7 +1084,7 @@ export function check(
     return checked(...check_c(generated));
   } catch (error) {
     if (error instanceof Diagnostic) {
-      const detail = String(error).replaceAll(String(root) + '/', '');
+      const detail = String(error).replaceAll(root + '/', '');
       const absent = lookups.filter((lookup) => lookup.domain_class === 'absent').map((lookup) => lookup.target);
       if (exclude_missing_domains && absent.length) {
         return [
@@ -1156,7 +1114,7 @@ export function check(
       ];
     }
     if (error instanceof SourceEncodingError) {
-      const detail = String(error).replaceAll(String(root) + '/', '');
+      const detail = String(error).replaceAll(root + '/', '');
       return [
         relative,
         'encoding',
@@ -1170,7 +1128,7 @@ export function check(
         package_directives,
       ];
     }
-    if (error instanceof PyOSError) {
+    if (error instanceof OSError) {
       return [
         relative,
         'I/O error',
@@ -1188,29 +1146,28 @@ export function check(
   }
 }
 
-/** stderr.splitlines()[0], raising IndexError as Python does. */
+/** cc's first line on stderr. */
 function first_line(stderr: string): string {
-  const lines = splitlines(stderr);
-  if (!lines.length) throw new PyError('IndexError', 'list index out of range');
-  return lines[0]!;
+  if (!stderr) throw new Error('cc rejected the C without a message');
+  return stderr.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/)[0]!;
 }
 
-export function with_directive_metadata(result: CheckResult, root: PyPath): CheckResult<DirectiveMetadata> {
+export function with_directive_metadata(result: CheckResult, root: string): CheckResult<DirectiveMetadata> {
   const directives = result[9];
   const metadata = directives.map((token) => ({
     kind: token.kind,
     name: token.word,
     line: token.line,
     column: token.column,
-    file: display_path(new PyPath(token.path), root),
+    file: display_path(joinPath(token.path), root),
   }));
   return [...result.slice(0, 9), metadata] as unknown as CheckResult<DirectiveMetadata>;
 }
 
-/** The keywords main gives every check: Python's partial(check_entry, ...). */
+/** What main gives every check. */
 export type ScanOptions = {
-  root: PyPath;
-  directories: PyPath[];
+  root: string;
+  directories: string[];
   source_encoding: string;
   defer_unassigned_reads: boolean;
   t24_source_fixes: boolean;
@@ -1271,7 +1228,7 @@ export function check_chunk(
   entries: readonly (readonly [string, string | null])[],
   batch_size: number,
   options: ScanOptions,
-): [CheckResult<DirectiveMetadata>[], Counter] {
+): [CheckResult<DirectiveMetadata>[], Map<string, number>] {
   if (worker_header_names === null) {
     worker_header_names = c_batch.identifiers(readFileSync(nodePath.join(runtime_object.SOURCE_DIRECTORY, 'jbc.h')));
   }
@@ -1280,7 +1237,7 @@ export function check_chunk(
   // (check_c's parts), rather than the whole generated text.
   type Unit = [index: number, program: Buffer, names: c_batch.Declared, checked: Checked];
   const batches = new Map<string, [Buffer, Unit[]]>(); // feature macros -> units
-  const counts = new Counter();
+  const counts = new Map<string, number>();
 
   const alone = (
     index: number,
@@ -1288,7 +1245,7 @@ export function check_chunk(
     generated: GeneratedC | null,
     checked: Checked,
   ): void => {
-    counts.add('cc runs');
+    increment(counts, 'cc runs');
     results[index] = checked(...check_parts(parts, generated));
   };
 
@@ -1309,13 +1266,13 @@ export function check_chunk(
       const data = runtime_object.thin_program(
         c_batch.join(units.map(([, program, names]) => [program, names] as const)),
       );
-      counts.add('cc runs');
+      increment(counts, 'cc runs');
       if (!run_cc(command, data)[0]) {
-        counts.add('units passed in a batch', units.length);
+        increment(counts, 'units passed in a batch', units.length);
         for (const [index, , , checked] of units) results[index] = checked(0, '');
         return;
       }
-      counts.add('batches rejected');
+      increment(counts, 'batches rejected');
     }
     for (const [index, program, , checked] of units) alone(index, [feature_bytes, program], null, checked);
   };
@@ -1326,12 +1283,12 @@ export function check_chunk(
       results[index] = result;
       return;
     }
-    counts.add('units');
+    increment(counts, 'units');
     const [generated, checked] = result;
     const parts = split_generated(generated);
     const names = parts && c_batch.declared(parts[1], worker_header_names!);
     if (!names) {
-      counts.add('units not batchable');
+      increment(counts, 'units not batchable');
       alone(index, parts, generated, checked);
       return;
     }
@@ -1348,388 +1305,305 @@ export function check_chunk(
 
 // ------------------------------------------------------------------- main
 
-const DESCRIPTION = 'Translate individual corpus units and ask cc to validate their generated C.';
-
-const h = COMPILER.option_help;
-
-function option(
-  parser: ArgumentParser,
-  group: Group | null,
-  option_strings: string[],
-  fields: Partial<Action> & { dest: string },
-): void {
-  parser.addArgument(group, {
-    optionStrings: option_strings,
-    nargs: fields.kind === 'store_true' ? 0 : null,
-    kind: 'store',
-    required: false,
-    ...(fields.kind === 'store_true' ? { default: false } : {}),
-    ...fields,
-  } as Action);
+/** counts[key] += n */
+function increment(counts: Map<string, number>, key: string, n = 1): void {
+  counts.set(key, (counts.get(key) ?? 0) + n);
 }
 
-function build_parser(): ArgumentParser {
-  const parser = new ArgumentParser(
-    nodePath.basename(process.argv[1] ?? 'check_corpus.ts'),
-    DESCRIPTION,
-    h(`
-            T24 flags:
-              The T24 extracts carry typos, files missing from the dump,
-              generated code the dump does not define and inconsistent
-              component exports. The T24 flags let a scan use as much of
-              those sources as possible. They affect only this checker,
-              never edit the extract, and report every use in the JSON
-              report. The README section "T24 corpus flags" describes each
-              one and every source fix.
+/** The entries of counts, the greatest count first; equal counts in the
+ * order they were first counted. */
+function mostCommon(counts: Map<string, number>): [string, number][] {
+  return [...counts].sort((a, b) => b[1] - a[1]);
+}
 
-            example (full R19 scan with every testing flag):
-              python3 tools/check_corpus.py ../t24-extract/201809-R19 \\
-                -I .cache/PB201214/include \\
-                --t24-catalog ../t24-extract/catalog.sqlite \\
-                --t24-indexed-includes \\
-                --t24-domain-inserts .cache/domain-inserts/201809-R19 \\
-                --t24-component-calls --t24-stub-members \\
-                --t24-stub-void-results --t24-relax-access \\
-                --source-encoding bytes --defer-unassigned-reads \\
-                --quiet-next-warnings --t24-source-fixes -j 8 > report.json
-            `),
-  );
-  option(parser, null, [], {
-    dest: 'directory',
-    type: 'path',
-    required: true,
-    help: h(`
-            Corpus root. Every file under it is scanned, or with
-            --t24-catalog the catalogued production sources. The report, in
-            JSON, goes to stdout.
-            `),
-  });
-  const general = parser.addArgumentGroup('general');
-  option(parser, general, ['-I'], {
-    dest: 'includes',
-    kind: 'append',
-    type: 'path',
-    default: [],
-    metavar: 'DIR',
-    help: h(`
-            Search DIR for $INSERT and INCLUDE files, after the corpus root.
-            Repeatable. jbcc's built-in JBC.h is never used here, so give the
-            real headers, such as .cache/PB201214/include.
-            `),
-  });
-  option(parser, general, ['-j'], {
-    dest: 'j',
-    type: 'int',
-    default: 1,
-    metavar: 'JOBS',
-    help: 'Check JOBS units at a time (default: 1).',
-  });
-  option(parser, general, ['--c-batch'], {
-    dest: 'c_batch',
-    type: 'int',
-    metavar: 'UNITS',
-    help: h(`
-            Give cc the C of up to UNITS units in one run (default:
-            ${C_BATCH}), each unit's names kept from the others
-            (tools/c_batch.py). A run cc rejects is repeated unit by
-            unit, so results are those of --c-batch 1, which checks
-            every unit alone. When given, prints the cc runs it took on
-            stderr.
-            `),
-  });
-  option(parser, general, ['--no-runtime-object'], {
-    dest: 'no_runtime_object',
-    kind: 'store_true',
+const OPTIONS = {
+  I: {
+    type: 'string',
+    multiple: true,
+    value: 'DIR',
+    group: 'general',
     help:
-      'Check each unit with the whole runtime in its C, instead of ' +
-      'against the runtime compiled once (tools/runtime_object.py).',
-  });
-  option(parser, general, ['--source-encoding'], {
-    dest: 'source_encoding',
-    choices: [...COMPILER.SOURCE_ENCODINGS.keys()],
+      "Search DIR for $INSERT and INCLUDE files, after the corpus root. Repeatable. jbcc's built-in JBC.h " +
+      'is never used here, so give the real headers, such as .cache/PB201214/include.',
+  },
+  j: {
+    type: 'integer',
+    value: 'JOBS',
+    default: 1,
+    group: 'general',
+    help: 'Check JOBS units at a time (default: 1).',
+  },
+  'c-batch': {
+    type: 'integer',
+    value: 'UNITS',
+    group: 'general',
+    help:
+      `Give cc the C of up to UNITS units in one run (default: ${C_BATCH}), each unit's names kept from the ` +
+      'others (tools/c_batch.ts). A run cc rejects is repeated unit by unit, so results are those of ' +
+      '--c-batch 1, which checks every unit alone. When given, prints the cc runs it took on stderr.',
+  },
+  'no-runtime-object': {
+    type: 'boolean',
+    group: 'general',
+    help:
+      'Check each unit with the whole runtime in its C, instead of against the runtime compiled once ' +
+      '(tools/runtime_object.ts).',
+  },
+  'source-encoding': {
+    type: 'string',
+    choices: [...SOURCE_ENCODINGS.keys()],
     default: 'utf-8',
-    help: h(`
-            utf-8 (default) decodes sources as UTF-8. bytes keeps every
-            source byte, as the T24 scans need.
-            `),
-  });
-  option(parser, general, ['--defer-unassigned-reads'], {
-    dest: 'defer_unassigned_reads',
-    kind: 'store_true',
-    help: h(`
-            Turn a read that jbcc cannot prove is assigned, including a
-            CONVERT or CHANGE target, into a runtime check and a warnings
-            entry instead of a rejection. T24 relies on COMMON and on
-            assignments in other routines.
-            `),
-  });
-  option(parser, general, ['--quiet-next-warnings'], {
-    dest: 'quiet_next_warnings',
-    kind: 'store_true',
+    group: 'general',
+    help: 'utf-8 (default) decodes sources as UTF-8. bytes keeps every source byte, as the T24 scans need.',
+  },
+  'defer-unassigned-reads': {
+    type: 'boolean',
+    group: 'general',
+    help:
+      'Turn a read that jbcc cannot prove is assigned, including a CONVERT or CHANGE target, into a ' +
+      'runtime check and a warnings entry instead of a rejection. T24 relies on COMMON and on ' +
+      'assignments in other routines.',
+  },
+  'quiet-next-warnings': {
+    type: 'boolean',
+    group: 'general',
     help: 'Print one total on stderr for FOR/NEXT name mismatch warnings.',
-  });
-  option(parser, general, ['--api-catalogue'], {
-    dest: 'api_catalogue',
-    type: 'path',
-    metavar: 'SPEC_DIR',
-    help: h(`
-            Add API coverage to the report, using the jbc-language spec
-            directory (see COVERAGE.md).
-            `),
-  });
-  const sources = parser.addArgumentGroup('T24 source handling');
-  option(parser, sources, ['--t24-source-fixes'], {
-    dest: 't24_source_fixes',
-    kind: 'store_true',
-    help: h(`
-            Apply the known corrections to T24 sources in memory, each bound
-            to one file of one release, and report them as source_fixes.
-            `),
-  });
-  option(parser, sources, ['--stub-r07-la-parameter'], {
-    dest: 'stub_r07_la_parameter',
-    kind: 'store_true',
-    help: h(`
-            Supply a translation-only I_F.LA.PARAMETER, which the R07 dump
-            lacks, and report each use as include_stubs.
-            `),
-  });
-  const selection = parser.addArgumentGroup('T24 selection and exclusion');
-  option(parser, selection, ['--t24-catalog'], {
-    dest: 't24_catalog',
-    type: 'path',
-    metavar: 'SQLITE',
-    help: h(`
-            Classify files with the t24-extract catalog and scan only the
-            production sources of the release named by the corpus directory.
-            `),
-  });
-  option(parser, selection, ['--source-prefix'], {
-    dest: 'source_prefix',
-    kind: 'append',
-    default: [],
-    metavar: 'RELATIVE_PATH',
-    help: h(`
-            With --t24-catalog, scan only sources under RELATIVE_PATH (whole
-            path segments). Repeatable.
-            `),
-  });
-  option(parser, selection, ['--t24-exclude-local-routines'], {
-    dest: 't24_exclude_local_routines',
-    kind: 'store_true',
-    help: h(`
-            Report routines that are not Temenos code, such as R13's
-            V.PL.B2LIM.NET, as excluded with a reason.
-            `),
-  });
-  option(parser, selection, ['--t24-exclude-test-framework'], {
-    dest: 't24_exclude_test_framework',
-    kind: 'store_true',
-    help: h(`
-            Report R19's test framework components, SE/SE_Test*, as excluded
-            with a reason.
-            `),
-  });
-  const components = parser.addArgumentGroup('T24 R19 components');
-  option(parser, components, ['--t24-indexed-includes'], {
-    dest: 't24_indexed_includes',
-    kind: 'store_true',
-    help: h(`
-            Resolve includes through the catalog: the including directory,
-            its component, the include paths, then a release-wide index.
-            Report each lookup; identical copies resolve to the first.
-            `),
-  });
-  option(parser, components, ['--t24-domain-inserts'], {
-    dest: 't24_domain_inserts',
-    type: 'path',
-    metavar: 'DIR',
-    help: h(`
-            With --t24-indexed-includes, generate the missing
-            I_<Service>_<Class> inserts from catalogued .domain classes into
-            DIR.
-            `),
-  });
-  option(parser, components, ['--t24-tests'], {
-    dest: 't24_tests',
-    kind: 'store_true',
-    help: h(`
-            Scan the catalogued unit tests (*.tut, TESTCASE units for the
-            UTF framework) instead of the production sources (TUT.md).
-            `),
-  });
-  option(parser, components, ['--t24-exclude-missing-domains'], {
-    dest: 't24_exclude_missing_domains',
-    kind: 'store_true',
-    help: h(`
-            With --t24-domain-inserts, report a unit as excluded when it
-            includes an I_<Service>_<Class> insert whose class no catalogued
-            .domain file declares, naming the insert in the reason.
-            `),
-  });
-  option(parser, components, ['--t24-component-calls'], {
-    dest: 't24_component_calls',
-    kind: 'store_true',
-    help: h(`
-            Check Component.member(...) calls against the catalogued
-            .component declarations: visibility, argument count, scalar and
-            matrix positions. Standard operations on undeclared tables and
-            undeclared get/set/clear accessors are accepted with a warning.
-            `),
-  });
-  const testing = parser.addArgumentGroup(
-    'T24 testing stubs',
-    h(`
-            These accept code that T24 shipped but the dump cannot explain,
-            so that the rest of each unit is checked. Each use is a warning.
-            `),
-  );
-  option(parser, testing, ['--t24-stub-members'], {
-    dest: 't24_stub_members',
-    kind: 'store_true',
-    help: h(`
-            Accept any arguments for the members listed in T24_MEMBER_STUBS,
-            such as the varargs TF.L3Helper.testPublishedMethod.
-            `),
-  });
-  option(parser, testing, ['--tafc-strict'], {
-    dest: 'tafc_strict',
-    kind: 'store_true',
-    help: h(`
-            Compile with jbcc's --tafc-strict, which refuses what TAFC
-            PB201214's jcompile refuses: a unit of a pre-component corpus
-            that only this option rejects points at a rule to review.
-            `),
-  });
-  option(parser, testing, ['--t24-stub-void-results'], {
-    dest: 't24_stub_void_results',
-    kind: 'store_true',
-    help: h(`
-            Where a method without a result is used as a value, as in
-            AF = EB.SystemTables.setAf(X), make the call and use 0.
-            `),
-  });
-  option(parser, testing, ['--t24-relax-access'], {
-    dest: 't24_relax_access',
-    kind: 'store_true',
-    help: h(`
-            Report a call to a private or module member from another package
-            as a warning instead of an error.
-            `),
-  });
-  return parser;
-}
+  },
+  'api-catalogue': {
+    type: 'string',
+    value: 'SPEC_DIR',
+    group: 'general',
+    help: 'Add API coverage to the report, using the jbc-language spec directory (see COVERAGE.md).',
+  },
+  't24-source-fixes': {
+    type: 'boolean',
+    group: 'T24 source handling',
+    help:
+      'Apply the known corrections to T24 sources in memory, each bound to one file of one release, ' +
+      'and report them as source_fixes.',
+  },
+  'stub-r07-la-parameter': {
+    type: 'boolean',
+    group: 'T24 source handling',
+    help:
+      'Supply a translation-only I_F.LA.PARAMETER, which the R07 dump lacks, and report each use as ' +
+      'include_stubs.',
+  },
+  't24-catalog': {
+    type: 'string',
+    value: 'SQLITE',
+    group: 'T24 selection and exclusion',
+    help:
+      'Classify files with the t24-extract catalog and scan only the production sources of the release ' +
+      'named by the corpus directory.',
+  },
+  'source-prefix': {
+    type: 'string',
+    multiple: true,
+    value: 'RELATIVE_PATH',
+    group: 'T24 selection and exclusion',
+    help: 'With --t24-catalog, scan only sources under RELATIVE_PATH (whole path segments). Repeatable.',
+  },
+  't24-exclude-local-routines': {
+    type: 'boolean',
+    group: 'T24 selection and exclusion',
+    help: "Report routines that are not Temenos code, such as R13's V.PL.B2LIM.NET, as excluded with a reason.",
+  },
+  't24-exclude-test-framework': {
+    type: 'boolean',
+    group: 'T24 selection and exclusion',
+    help: "Report R19's test framework components, SE/SE_Test*, as excluded with a reason.",
+  },
+  't24-indexed-includes': {
+    type: 'boolean',
+    group: 'T24 R19 components',
+    help:
+      'Resolve includes through the catalog: the including directory, its component, the include ' +
+      'paths, then a release-wide index. Report each lookup; identical copies resolve to the first.',
+  },
+  't24-domain-inserts': {
+    type: 'string',
+    value: 'DIR',
+    group: 'T24 R19 components',
+    help:
+      'With --t24-indexed-includes, generate the missing I_<Service>_<Class> inserts from catalogued ' +
+      '.domain classes into DIR.',
+  },
+  't24-tests': {
+    type: 'boolean',
+    group: 'T24 R19 components',
+    help:
+      'Scan the catalogued unit tests (*.tut, TESTCASE units for the UTF framework) instead of the ' +
+      'production sources (TUT.md).',
+  },
+  't24-exclude-missing-domains': {
+    type: 'boolean',
+    group: 'T24 R19 components',
+    help:
+      'With --t24-domain-inserts, report a unit as excluded when it includes an I_<Service>_<Class> ' +
+      'insert whose class no catalogued .domain file declares, naming the insert in the reason.',
+  },
+  't24-component-calls': {
+    type: 'boolean',
+    group: 'T24 R19 components',
+    help:
+      'Check Component.member(...) calls against the catalogued .component declarations: visibility, ' +
+      'argument count, scalar and matrix positions. Standard operations on undeclared tables and ' +
+      'undeclared get/set/clear accessors are accepted with a warning.',
+  },
+  't24-stub-members': {
+    type: 'boolean',
+    group: 'T24 testing stubs',
+    help:
+      'Accept any arguments for the members listed in T24_MEMBER_STUBS, such as the varargs ' +
+      'TF.L3Helper.testPublishedMethod.',
+  },
+  'tafc-strict': {
+    type: 'boolean',
+    group: 'T24 testing stubs',
+    help:
+      "Compile with jbcc's --tafc-strict, which refuses what TAFC PB201214's jcompile refuses: a unit of " +
+      'a pre-component corpus that only this option rejects points at a rule to review.',
+  },
+  't24-stub-void-results': {
+    type: 'boolean',
+    group: 'T24 testing stubs',
+    help:
+      'Where a method without a result is used as a value, as in AF = EB.SystemTables.setAf(X), make ' +
+      'the call and use 0.',
+  },
+  't24-relax-access': {
+    type: 'boolean',
+    group: 'T24 testing stubs',
+    help: 'Report a call to a private or module member from another package as a warning instead of an error.',
+  },
+} as const satisfies Record<string, Option>;
 
-/** The parsed options, with the path arguments (path strings in pathlib's
- * form, src/paths.ts) as PyPaths. */
-function parse_options(parser: ArgumentParser, argv: readonly string[]): Options {
-  const args = parser.parseArgs(argv);
-  const path = (value: unknown) => (value === null ? null : new PyPath(value as string));
-  return {
-    ...args,
-    directory: new PyPath(args.directory as string),
-    includes: (args.includes as string[]).map((p) => new PyPath(p)),
-    api_catalogue: path(args.api_catalogue),
-    t24_catalog: path(args.t24_catalog),
-    t24_domain_inserts: path(args.t24_domain_inserts),
-  } as Options;
-}
+const COMMAND: Command<typeof OPTIONS> = {
+  name: 'check_corpus.ts',
+  usage: 'CORPUS [OPTION ...] > report.json',
+  description: 'Translate individual corpus units and ask cc to validate their generated C.',
+  options: OPTIONS,
+  positionals: {
+    name: 'CORPUS',
+    min: 1,
+    max: 1,
+    help:
+      'Corpus root. Every file under it is scanned, or with --t24-catalog the catalogued production ' +
+      'sources. The report, in JSON, goes to stdout.',
+  },
+  groups: {
+    'T24 testing stubs':
+      'These accept code that T24 shipped but the dump cannot explain, so that the rest of each unit ' +
+      'is checked. Each use is a warning.',
+  },
+  epilog: `T24 flags:
+  The T24 extracts carry typos, files missing from the dump, generated code
+  the dump does not define and inconsistent component exports. The T24 flags
+  let a scan use as much of those sources as possible. They affect only this
+  checker, never edit the extract, and report every use in the JSON report.
+  The README section "T24 corpus flags" describes each one and every source
+  fix.
 
-/** The parsed options, as main reads them. */
-type Options = {
-  directory: PyPath;
-  includes: PyPath[];
-  j: number;
-  c_batch: number | null;
-  no_runtime_object: boolean;
-  source_encoding: string;
-  defer_unassigned_reads: boolean;
-  quiet_next_warnings: boolean;
-  api_catalogue: PyPath | null;
-  t24_source_fixes: boolean;
-  stub_r07_la_parameter: boolean;
-  t24_catalog: PyPath | null;
-  source_prefix: string[];
-  t24_exclude_local_routines: boolean;
-  t24_exclude_test_framework: boolean;
-  t24_indexed_includes: boolean;
-  t24_domain_inserts: PyPath | null;
-  t24_tests: boolean;
-  t24_exclude_missing_domains: boolean;
-  t24_component_calls: boolean;
-  t24_stub_members: boolean;
-  tafc_strict: boolean;
-  t24_stub_void_results: boolean;
-  t24_relax_access: boolean;
+example (full R19 scan with every testing flag):
+  bun tools/check_corpus.ts ../t24-extract/201809-R19 \\
+    -I .cache/PB201214/include \\
+    --t24-catalog ../t24-extract/catalog.sqlite \\
+    --t24-indexed-includes \\
+    --t24-domain-inserts .cache/domain-inserts/201809-R19 \\
+    --t24-component-calls --t24-stub-members \\
+    --t24-stub-void-results --t24-relax-access \\
+    --source-encoding bytes --defer-unassigned-reads \\
+    --quiet-next-warnings --t24-source-fixes -j 8 > report.json`,
 };
+
+/** The parsed options, their paths in joinPath's form, as main reads
+ * them. */
+type Options = OptionValues<typeof OPTIONS> & {
+  directory: string;
+  includes: string[];
+  apiCatalogue: string | null;
+  t24Catalog: string | null;
+  t24DomainInserts: string | null;
+};
+
+function parse_options(argv: readonly string[]): Options {
+  const { values, positionals } = parseCommandLine(COMMAND, argv);
+  const path = (value: string | undefined) => (value === undefined ? null : joinPath(value));
+  return {
+    ...values,
+    directory: joinPath(positionals[0]!),
+    includes: values.I.map((p) => joinPath(p)),
+    apiCatalogue: path(values['api-catalogue']),
+    t24Catalog: path(values['t24-catalog']),
+    t24DomainInserts: path(values['t24-domain-inserts']),
+  };
+}
 
 /** What main and each worker build from the options. */
 type Setup = {
-  root: PyPath;
+  root: string;
   c_batch_size: number;
   file_kinds: Map<string, string>;
   include_index: IncludeIndex | null;
   component_members: Map<string, OwnedMember> | null;
-  runtime_directory: PyPath | null;
+  runtime_directory: string | null;
   scan: ScanOptions;
 };
 
-function is_dir(path: PyPath): boolean {
+function is_dir(path: string): boolean {
   try {
-    return statSync(String(path)).isDirectory();
+    return statSync(path).isDirectory();
   } catch {
     return false;
   }
 }
 
-/** The part of main that the workers repeat. Python's parent builds the
- * include index and component members once and pickles them to each
- * worker; here a worker reads them from the parent's shared file
- * (write_shared) instead of building them again. */
-function setup(parser: ArgumentParser, options: Options, collect_apis: boolean, shared: string | null = null): Setup {
+/** The part of main that the workers repeat. The parent builds the
+ * include index and component members once; a worker reads them from the
+ * parent's shared file (write_shared) instead of building them again. */
+function setup(options: Options, collect_apis: boolean, shared: string | null = null): Setup {
   const root = resolve(options.directory);
-  if (!is_dir(root) || options.j < 1) parser.error('expected a corpus directory and a positive job count');
-  let c_batch_size = options.c_batch;
-  if (c_batch_size === null) c_batch_size = options.no_runtime_object ? 1 : C_BATCH;
-  if (c_batch_size < 1 || (c_batch_size > 1 && options.no_runtime_object)) {
-    parser.error('--c-batch needs a positive count and the runtime object');
+  if (!is_dir(root) || options.j < 1) usageError(COMMAND, 'expected a corpus directory and a positive job count');
+  let c_batch_size = options['c-batch'];
+  if (c_batch_size === undefined) c_batch_size = options['no-runtime-object'] ? 1 : C_BATCH;
+  if (c_batch_size < 1 || (c_batch_size > 1 && options['no-runtime-object'])) {
+    usageError(COMMAND, '--c-batch needs a positive count and the runtime object');
   }
-  if (!Bun.which('cc')) parser.error('cc is required to check generated C');
+  if (!Bun.which('cc')) usageError(COMMAND, 'cc is required to check generated C');
   let file_kinds = new Map<string, string>();
   let include_index: IncludeIndex | null = null;
   let component_members: Map<string, OwnedMember> | null = null;
-  if ((options.source_prefix.length || options.t24_indexed_includes) && options.t24_catalog === null) {
-    parser.error('--source-prefix and --t24-indexed-includes require --t24-catalog');
+  if ((options['source-prefix'].length || options['t24-indexed-includes']) && options.t24Catalog === null) {
+    usageError(COMMAND, '--source-prefix and --t24-indexed-includes require --t24-catalog');
   }
-  if (options.t24_domain_inserts !== null && !options.t24_indexed_includes) {
-    parser.error('--t24-domain-inserts requires --t24-indexed-includes');
+  if (options.t24DomainInserts !== null && !options['t24-indexed-includes']) {
+    usageError(COMMAND, '--t24-domain-inserts requires --t24-indexed-includes');
   }
-  if (options.t24_component_calls && options.t24_catalog === null) {
-    parser.error('--t24-component-calls requires --t24-catalog');
+  if (options['t24-component-calls'] && options.t24Catalog === null) {
+    usageError(COMMAND, '--t24-component-calls requires --t24-catalog');
   }
   if (shared !== null) {
     // A worker: the parent has checked the options and built these.
     const state = read_shared<SharedState>(shared);
     include_index = state.include_index && IncludeIndex.from_state(state.include_index);
     component_members = state.component_members && members_from_state(state.component_members);
-  } else if (options.t24_catalog !== null) {
+  } else if (options.t24Catalog !== null) {
     try {
-      file_kinds = read_file_kinds(options.t24_catalog, root.name);
-      if (options.t24_indexed_includes) {
-        include_index = new IncludeIndex(options.t24_catalog, root, options.t24_domain_inserts);
+      file_kinds = read_file_kinds(options.t24Catalog, nodePath.basename(root));
+      if (options['t24-indexed-includes']) {
+        include_index = new IncludeIndex(options.t24Catalog, root, options.t24DomainInserts);
       }
-      if (options.t24_component_calls) {
-        component_members = read_component_members(String(options.t24_catalog), String(root));
-        if (options.t24_stub_members) stub_component_members(component_members);
+      if (options['t24-component-calls']) {
+        component_members = read_component_members(options.t24Catalog, root);
+        if (options['t24-stub-members']) stub_component_members(component_members);
       }
     } catch (error) {
-      if (error instanceof SQLiteError || error instanceof PyOSError || is_value_error(error)) {
-        parser.error(String((error as Error).message));
-      }
+      if (is_input_error(error)) usageError(COMMAND, (error as Error).message);
       throw error;
     }
   }
-  const runtime_directory = options.no_runtime_object ? null : ROOT.join('.cache/corpus-runtime');
+  const runtime_directory = options['no-runtime-object'] ? null : joinPath(ROOT, '.cache/corpus-runtime');
   return {
     root,
     c_batch_size,
@@ -1740,36 +1614,38 @@ function setup(parser: ArgumentParser, options: Options, collect_apis: boolean, 
     scan: {
       root,
       directories: [root, ...options.includes],
-      source_encoding: options.source_encoding,
-      defer_unassigned_reads: options.defer_unassigned_reads,
-      t24_source_fixes: options.t24_source_fixes,
-      quiet_next_warnings: options.quiet_next_warnings,
+      source_encoding: options['source-encoding'],
+      defer_unassigned_reads: options['defer-unassigned-reads'],
+      t24_source_fixes: options['t24-source-fixes'],
+      quiet_next_warnings: options['quiet-next-warnings'],
       collect_apis,
-      stub_r07_la_parameter: options.stub_r07_la_parameter,
-      stub_void_results: options.t24_stub_void_results,
-      tafc_strict: options.tafc_strict,
-      relax_access: options.t24_relax_access,
-      exclude_local_routines: options.t24_exclude_local_routines,
-      exclude_test_framework: options.t24_exclude_test_framework,
-      exclude_missing_domains: options.t24_exclude_missing_domains,
-      t24_tests: options.t24_tests,
+      stub_r07_la_parameter: options['stub-r07-la-parameter'],
+      stub_void_results: options['t24-stub-void-results'],
+      tafc_strict: options['tafc-strict'],
+      relax_access: options['t24-relax-access'],
+      exclude_local_routines: options['t24-exclude-local-routines'],
+      exclude_test_framework: options['t24-exclude-test-framework'],
+      exclude_missing_domains: options['t24-exclude-missing-domains'],
+      t24_tests: options['t24-tests'],
     },
   };
 }
 
-/** except ValueError: Python's ValueError and its subclasses. */
-function is_value_error(error: unknown): boolean {
+/** An error in what the options name: a catalog, a catalogue or a file
+ * that cannot be read. */
+function is_input_error(error: unknown): boolean {
   return (
-    error instanceof ValueError ||
-    error instanceof CatalogueValueError ||
-    error instanceof Utf8DecodeError ||
-    (error instanceof PyError && error.pyType === 'ValueError')
+    error instanceof SQLiteError ||
+    error instanceof OSError ||
+    error instanceof CatalogError ||
+    error instanceof CatalogueError ||
+    error instanceof Utf8DecodeError
   );
 }
 
-/** Path.rglob("*") files that are not symlinks, relative to root, as
- * strings. Python 3.13+ does not follow symlinked directories. */
-function walk(root: PyPath): string[] {
+/** The files under root, not following symbolic links, relative to
+ * root. */
+function walk(root: string): string[] {
   const out: string[] = [];
   const visit = (directory: string, prefix: string): void => {
     let names: string[];
@@ -1792,12 +1668,12 @@ function walk(root: PyPath): string[] {
       else if (stat.isFile()) out.push(relative);
     }
   };
-  visit(String(root), '');
+  visit(root, '');
   return out;
 }
 
 /** A pool task: entries to check, as one check_chunk call or as
- * check_entry over each (pool.map's chunks of 16). */
+ * check_entry over each (chunks of 16). */
 type Task = { entries: [string, string | null][] };
 type TaskResult = { results: CheckResult<DirectiveMetadata>[]; counts: [string, number][] };
 
@@ -1821,10 +1697,8 @@ function to_json(result: TaskResult): unknown {
   };
 }
 
-function from_json(value: any): TaskResult {
-  // any: the JSON a worker wrote
-  for (const r of value.results)
-    r[6] = r[6].map(([form, p, line, column]: [unknown, string, number, number]) => [form, p, line, column]);
+/** A worker's JSON line, which to_json wrote. */
+function from_json(value: unknown): TaskResult {
   return value as TaskResult;
 }
 
@@ -1846,9 +1720,9 @@ async function* lines_of(stream: ReadableStream<Uint8Array>): AsyncGenerator<str
   if (pending.length) yield Buffer.concat(pending).toString('utf8');
 }
 
-/** pool.map over the tasks with JOBS worker processes: each takes the
- * next task when it has answered the last, and the results come back in
- * task order. */
+/** The tasks' results from JOBS worker processes: each takes the next
+ * task when it has answered the last, and the results come back in task
+ * order. */
 async function run_pool(
   tasks: readonly Task[],
   jobs: number,
@@ -1905,9 +1779,8 @@ async function worker_main(): Promise<number> {
   for await (const line of lines_of(Bun.stdin.stream())) {
     const message = JSON.parse(line);
     if (state === null) {
-      const parser = build_parser();
-      const options = parse_options(parser, message.argv);
-      state = setup(parser, options, options.api_catalogue !== null, message.shared);
+      const options = parse_options(message.argv);
+      state = setup(options, options.apiCatalogue !== null, message.shared);
       initialize_worker(state.include_index, state.component_members, state.runtime_directory);
       continue;
     }
@@ -1925,56 +1798,54 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     return await scan_corpus(argv);
   } catch (error) {
-    if (error instanceof CliExit) return error.exitCode;
+    if (error instanceof CommandLineExit) return error.exitCode;
     throw error;
   }
 }
 
 async function scan_corpus(argv: readonly string[]): Promise<number> {
-  const parser = build_parser();
-  const options = parse_options(parser, argv);
-  const state = setup(parser, options, options.api_catalogue !== null);
+  const options = parse_options(argv);
+  const state = setup(options, options.apiCatalogue !== null);
   let coverage: Coverage | null = null;
-  if (options.api_catalogue !== null) {
+  if (options.apiCatalogue !== null) {
     try {
-      coverage = new Coverage(read_catalogues(options.api_catalogue), state.root);
+      coverage = new Coverage(read_catalogues(options.apiCatalogue), state.root);
     } catch (error) {
-      if (error instanceof PyOSError || is_value_error(error)) parser.error(String((error as Error).message));
+      if (is_input_error(error)) usageError(COMMAND, (error as Error).message);
       throw error;
     }
   }
   const { root, c_batch_size, file_kinds } = state;
   const indexed_includes = state.include_index !== null;
-  const prefix_paths = options.source_prefix.map((prefix) => new PyPath(prefix));
-  if (prefix_paths.some((prefix) => prefix.isAbsolute() || prefix.parts.includes('..'))) {
-    parser.error('--source-prefix must be a path inside the corpus');
+  const prefixes = options['source-prefix'].map((prefix) => joinPath(prefix));
+  if (prefixes.some((prefix) => prefix.startsWith('/') || prefix.split('/').includes('..'))) {
+    usageError(COMMAND, '--source-prefix must be a path inside the corpus');
   }
-  const prefixes = prefix_paths.map((prefix) => String(prefix));
   let paths: string[];
-  if (prefixes.length || indexed_includes || options.t24_component_calls) {
-    paths = sorted(
-      [...file_kinds]
-        .filter(
-          ([relative, kind]) =>
-            kind === (options.t24_tests ? 'jbc_test' : 'jbc_source') &&
-            (!prefixes.length || prefixes.some((p) => p === '.' || relative === p || relative.startsWith(p + '/'))),
-        )
-        .map(([relative]) => relative),
-    );
+  if (prefixes.length || indexed_includes || options['t24-component-calls']) {
+    paths = [...file_kinds]
+      .filter(
+        ([relative, kind]) =>
+          kind === (options['t24-tests'] ? 'jbc_test' : 'jbc_source') &&
+          (!prefixes.length || prefixes.some((p) => p === '.' || relative === p || relative.startsWith(p + '/'))),
+      )
+      .map(([relative]) => relative)
+      .sort(compareCodePoints);
     if (!paths.length) {
-      parser.error(
-        'no catalogued ' + (options.t24_tests ? 'unit tests' : 'production sources') + ' match the selection',
+      usageError(
+        COMMAND,
+        'no catalogued ' + (options['t24-tests'] ? 'unit tests' : 'production sources') + ' match the selection',
       );
     }
   } else {
-    paths = sorted(walk(root));
+    paths = walk(root).sort(compareCodePoints);
   }
-  const counts = new Counter();
-  const blockers = new Counter();
-  const include_counts = new Counter();
+  const counts = new Map<string, number>();
+  const blockers = new Map<string, number>();
+  const include_counts = new Map<string, number>();
   const files = new Map<string, Record<string, unknown>>();
   let suppressed_next_warnings = 0;
-  const c_counts = new Counter();
+  const c_counts = new Map<string, number>();
 
   let tasks: Task[];
   if (c_batch_size > 1) {
@@ -2007,7 +1878,7 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
     }
   }
   for (const { results, counts: chunk_counts } of task_results) {
-    c_counts.update(new Map(chunk_counts));
+    for (const [key, n] of chunk_counts) increment(c_counts, key, n);
     for (const [
       name,
       status,
@@ -2022,19 +1893,19 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
     ] of results) {
       let diagnostic = diagnostic_;
       suppressed_next_warnings += suppressed;
-      counts.add(status);
+      increment(counts, status);
       if (coverage !== null) coverage.add_unit(name, status, calls);
       const file: Record<string, unknown> = { status };
       files.set(name, file);
       if (status === 'excluded') {
-        file.reason = diagnostic || excluded_reason(root.name, name);
+        file.reason = diagnostic || excluded_reason(nodePath.basename(root), name);
         diagnostic = '';
       }
       if (fixes.length) file.source_fixes = fixes;
       if (stubs.length) file.include_stubs = stubs;
       if (lookups.length) {
         file.include_lookups = lookups;
-        include_counts.update(lookups.map((lookup) => lookup.status as string));
+        for (const lookup of lookups) increment(include_counts, lookup.status as string);
       }
       if (package_directives.length) file.package_directives = package_directives;
       if (warnings.length) file.warnings = warnings;
@@ -2043,14 +1914,14 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
       } else if (diagnostic) {
         file.diagnostic = diagnostic;
         const reason = diagnostic.replace(/^[^\n]*?:\p{Nd}+:\p{Nd}+: /u, '');
-        blockers.add(status === 'rejected' ? group(reason) : status);
+        increment(blockers, status === 'rejected' ? group(reason) : status);
       }
     }
   }
-  if (options.quiet_next_warnings) {
+  if (options['quiet-next-warnings']) {
     printStderr(`Suppressed ${suppressed_next_warnings} FOR/NEXT name mismatch warnings.`);
   }
-  if (options.c_batch !== null && c_batch_size > 1) {
+  if (options['c-batch'] !== undefined && c_batch_size > 1) {
     const n = (k: string) => c_counts.get(k) ?? 0;
     printStderr(
       `C batches: ${n('cc runs')} cc runs for ${n('units')} units; ` +
@@ -2061,37 +1932,39 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
   }
   const report = new Map<string, unknown>([
     ['counts', counts],
-    ['first_blockers', new Map(blockers.most_common())],
+    ['first_blockers', new Map(mostCommon(blockers))],
     ['files', files],
   ]);
-  if (prefixes.length || indexed_includes || options.t24_component_calls) {
+  if (prefixes.length || indexed_includes || options['t24-component-calls']) {
     const selection: Record<string, unknown> = {
       source_prefixes: prefixes,
       indexed_includes,
     };
     report.set('selection', selection);
-    if (options.t24_domain_inserts !== null) selection.domain_inserts = true;
-    if (options.t24_component_calls) selection.component_calls = true;
+    if (options.t24DomainInserts !== null) selection.domain_inserts = true;
+    if (options['t24-component-calls']) selection.component_calls = true;
   }
   if (indexed_includes) report.set('include_lookups', include_counts);
   if (coverage !== null) {
-    const snippets = ROOT.join('tests/snippets');
-    for (const name of sorted(readdirSync(String(snippets)).filter((n) => n.endsWith('.b')))) {
-      const path = snippets.join(name);
+    const snippets = joinPath(ROOT, 'tests/snippets');
+    for (const name of readdirSync(snippets)
+      .filter((n) => n.endsWith('.b'))
+      .sort(compareCodePoints)) {
+      const path = joinPath(snippets, name);
       const calls: Call[] = [];
-      const relative = String(relative_to(path, ROOT));
+      const relative = relative_to(path, ROOT)!;
       try {
-        COMPILER.compile_unit(String(path), [], 0, {
+        compileUnit(path, [], 0, {
           apiCall: record_calls(calls),
           // A snippet that tests TAFJ's syntax says so.
-          tafjSyntax: readFileSync(String(path)).includes('--tafj-syntax'),
+          tafjSyntax: readFileSync(path).includes('--tafj-syntax'),
         });
       } catch (error) {
         if (
           error instanceof Diagnostic ||
           error instanceof SourceEncodingError ||
           error instanceof Utf8DecodeError ||
-          error instanceof PyOSError
+          error instanceof OSError
         ) {
           coverage.fixture_scan_failures.push({ file: relative, diagnostic: String((error as Error).message) });
           continue;
@@ -2101,26 +1974,31 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
       coverage.add_snippet(relative, calls);
     }
     const scan_settings: Record<string, unknown> = {
-      corpus: String(root),
-      includes: options.includes.map((p) => String(resolve(p))),
-      source_encoding: options.source_encoding,
-      defer_unassigned_reads: options.defer_unassigned_reads,
-      t24_source_fixes: options.t24_source_fixes,
+      corpus: root,
+      includes: options.includes.map((p) => resolve(p)),
+      source_encoding: options['source-encoding'],
+      defer_unassigned_reads: options['defer-unassigned-reads'],
+      t24_source_fixes: options['t24-source-fixes'],
     };
     Object.assign(scan_settings, report.get('selection') ?? {});
-    if (options.t24_catalog !== null) scan_settings.t24_catalog = String(resolve(options.t24_catalog));
-    if (options.stub_r07_la_parameter) scan_settings.stub_r07_la_parameter = true;
-    if (options.t24_stub_void_results) scan_settings.t24_stub_void_results = true;
-    if (options.t24_stub_members) scan_settings.t24_stub_members = true;
-    if (options.t24_relax_access) scan_settings.t24_relax_access = true;
-    if (options.t24_exclude_local_routines) scan_settings.t24_exclude_local_routines = true;
-    if (options.t24_exclude_test_framework) scan_settings.t24_exclude_test_framework = true;
-    if (options.t24_exclude_missing_domains) scan_settings.t24_exclude_missing_domains = true;
-    if (options.t24_tests) scan_settings.t24_tests = true;
+    if (options.t24Catalog !== null) scan_settings.t24_catalog = resolve(options.t24Catalog);
+    if (options['stub-r07-la-parameter']) scan_settings.stub_r07_la_parameter = true;
+    if (options['t24-stub-void-results']) scan_settings.t24_stub_void_results = true;
+    if (options['t24-stub-members']) scan_settings.t24_stub_members = true;
+    if (options['t24-relax-access']) scan_settings.t24_relax_access = true;
+    if (options['t24-exclude-local-routines']) scan_settings.t24_exclude_local_routines = true;
+    if (options['t24-exclude-test-framework']) scan_settings.t24_exclude_test_framework = true;
+    if (options['t24-exclude-missing-domains']) scan_settings.t24_exclude_missing_domains = true;
+    if (options['t24-tests']) scan_settings.t24_tests = true;
     report.set('api_coverage', coverage.report(scan_settings));
   }
-  host().writeStdout(jsonDumps(report, 2) + '\n');
+  host().writeStdout(JSON.stringify(report, jsonValue, 2) + '\n');
   return 0;
+}
+
+/** A JSON.stringify replacer that writes a Map as an object. */
+export function jsonValue(_key: string, value: unknown): unknown {
+  return value instanceof Map ? Object.fromEntries(value) : value;
 }
 
 if (import.meta.main) {

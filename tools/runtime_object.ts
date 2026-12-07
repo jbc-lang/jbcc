@@ -1,6 +1,5 @@
 // jbcc's runtime compiled once, for programs that would each compile it.
-// A port of tools/runtime_object.py; see its docstring. Generated C is a
-// program's feature macros, the runtime's header (jbc.h) and source
+// Generated C is a program's feature macros, the runtime's header (jbc.h) and source
 // (jbc.c), then the program. The runtime is compiled once with every
 // feature into an object (and once more with JBC_UTF), so each program
 // compiles only its own part after a short header: its feature macros and

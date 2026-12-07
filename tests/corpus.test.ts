@@ -12,12 +12,16 @@ import { setHost } from '../src/core.ts';
 import type { ComponentMember } from '../src/compiler/index.ts';
 import { compileProgram, type CompileUnitOptions } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { splitlines } from '../tools/corpus_py.ts';
 import * as runtime_object from '../tools/runtime_object.ts';
 import { property_bindings, read_component_members, read_component_methods } from '../tools/t24_components.ts';
 import { CLI, ROOT, check, compiler, expected_bytes, expected_text, jbcc, run, tmp_path, type Run } from './support.ts';
 
 setHost(nodeHost);
+
+/** text's lines, without their line ends. */
+function lines(text: string): string[] {
+  return text.split('\n').slice(0, text.endsWith('\n') ? -1 : undefined);
+}
 
 const CHECK_CORPUS = [process.execPath, path.join(ROOT, 'tools/check_corpus.ts')];
 
@@ -598,7 +602,7 @@ test.concurrent('test_corpus_can_summarize_next_name_mismatch_warnings', async (
       expected_text('corpus-can-summarize-next-name-mismatch-warnings.stderr', { source }),
     );
   }
-  expect(splitlines(quiet.stderrText)).toEqual([
+  expect(lines(quiet.stderrText)).toEqual([
     expected_text('corpus-can-summarize-next-name-mismatch-warnings_2.stderr', { good }),
     expected_text('corpus-can-summarize-next-name-mismatch-warnings_3.stderr'),
   ]);
@@ -736,7 +740,7 @@ test.concurrent('test_corpus_generates_domain_inserts_from_catalogued_classes', 
     ['I_OrderService_Line', 'generated', domain],
     ['I_OrderService_Header', 'resolved', null],
   ]);
-  expect(splitlines(readFileSync(path.join(generated, 'I_OrderService_Line'), 'utf8')).slice(-4)).toEqual([
+  expect(lines(readFileSync(path.join(generated, 'I_OrderService_Line'), 'utf8')).slice(-4)).toEqual([
     'EQU Line.sku TO 1',
     'EQU Line.quantity TO 2',
     'EQU Line.notes TO 3',

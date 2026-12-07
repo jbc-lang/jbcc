@@ -21,20 +21,14 @@
  * The corpus is proprietary: the report holds paths, states and diagnostics,
  * and belongs outside the repository.
  *
- * A port of tools/run_tuts.py, function for function, with the same flags
- * and report. What differs, because Python's machinery has no Bun twin:
- *
- * - The translated units cache on disk (--unit-cache) holds each unit's
- *   state as JSON (encode_state, which keeps shared references as pickle
- *   does) compressed with zlib, as `<key>.json.z`, and the routine objects
- *   and the runtime objects live under .cache/ts/: the Python tool's
- *   caches (.cache/tut-units, tut-objects, tut-runtime) are never written.
- * - ProcessPoolExecutor is a pool of worker processes (this script again,
- *   with JBCC_RUN_TUTS_WORKER set to the setup file) that take batches
- *   from the main process over stdin, one JSON line each. The main process
- *   reads the catalog once and writes what the workers need, Python's
- *   initializer arguments, to that file (write_setup).
- * - inspect.getsource(translate) is translate.toString().
+ * - The translated units are cached on disk (--unit-cache): each unit's
+ *   state as JSON (encode_state, which keeps shared references) compressed
+ *   with zlib, as `<key>.json.z`. The routine objects and the runtime
+ *   objects live under .cache/ts/.
+ * - Worker processes (this script again, with JBCC_RUN_TUTS_WORKER set to
+ *   the setup file) take batches from the main process over stdin, one
+ *   JSON line each. The main process reads the catalog once and writes
+ *   what the workers need to that file (write_setup).
  */
 
 import {
@@ -53,10 +47,12 @@ import nodePath from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { Database } from 'bun:sqlite';
 
+import { CommandLineExit, parseCommandLine, usageError, type Command, type Option } from '../src/command-line.ts';
 import { Diagnostic, NumericConstant, Token, setHost, host, type Host } from '../src/core.ts';
-import { PyPath } from './py_path.ts';
-import { Rational, casefold, repr, rsplit, sorted, sliceList, strip, upper } from './py_compat.ts';
 import { Compiler, RuntimeFeatures } from '../src/compiler/index.ts';
+import { compareCodePoints, trimSpace } from '../src/jbc-text.ts';
+import { joinPath } from '../src/paths.ts';
+import { Rational } from '../src/rational.ts';
 import { compileUnit, linkParts, unitDeclarations, SEPARATE_HOOKS, type LinkedParts } from '../src/linker.ts';
 import { compatibleCallKinds } from '../src/render.ts';
 import { CommonBlock, ForAssignments, Matrix } from '../src/matrix.ts';
@@ -73,20 +69,15 @@ import {
 } from './t24_components.ts';
 
 const ROOT = nodePath.resolve(import.meta.dir, '..');
-const PROG = nodePath.basename(import.meta.path);
 const WORKER = 'JBCC_RUN_TUTS_WORKER';
 
-// python: TARGET_LITERAL = re.compile(rb"""UTF\.setTarget\(\s*(["'])([^"'\r\n]+)\1\s*\)""")
-// Sources are bytes, held here as latin-1 strings (one character a byte);
-// \s of a bytes pattern is [ \t\n\r\f\v].
+// Sources are read as latin-1 text (one character a byte), and white
+// space in these patterns is ASCII.
 const TARGET_LITERAL = /UTF\.setTarget\([ \t\n\r\f\v]*(["'])([^"'\r\n]+)\1[ \t\n\r\f\v]*\)/;
-// python: TARGET_VARIABLE = re.compile(rb"UTF\.setTarget\(\s*([A-Za-z][\w.$]*)\s*\)")
 const TARGET_VARIABLE = /UTF\.setTarget\([ \t\n\r\f\v]*([A-Za-z][A-Za-z0-9_.$]*)[ \t\n\r\f\v]*\)/;
-// python: UNLINKED = re.compile(r"unknown (?:subroutine|function) '([^']+)'")
 const UNLINKED = /unknown (?:subroutine|function) '([^']+)'/;
-// python: VERDICT = re.compile(r"^UTF: (passed|failed|unsupported|not run)\b ?(.*)$")
-// Matched against one line of splitlines(), which holds no line break;
-// \b after a word is "not before a Unicode word character".
+// The UTF runtime's verdict, on one line of its stderr; the verdict word
+// ends before a character that is not a word character.
 const VERDICT = /^UTF: (passed|failed|unsupported|not run)(?![\p{L}\p{N}_]) ?(.*)$/u;
 const STATES = [
   'no target',
@@ -110,7 +101,7 @@ function latin1(bytes: Uint8Array): string {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
 }
 
-/** re.escape for a bytes pattern's literal. */
+/** text as a regular expression that matches it literally. */
 function escape(text: string): string {
   return text.replace(/[^A-Za-z0-9_]/g, (c) => (c === '\0' ? '\\0' : '\\' + c));
 }
@@ -120,15 +111,15 @@ function escape(text: string): string {
 export function test_target(source: string): string | null {
   const literal = TARGET_LITERAL.exec(source);
   if (literal) {
-    return strip(literal[2]!);
+    return trimSpace(literal[2]!);
   }
   const variable = TARGET_VARIABLE.exec(source);
   if (!variable) {
     return null;
   }
   const name = escape(variable[1]!);
-  // python: rb"^[ \t]*" + name + rb"""[ \t]*=[ \t]*(["'])([^"'\r\n]+)\1[ \t\r]*(?:;|$)""", re.M
-  // ^ and $ of re.M are only at a \n (JavaScript's also take \r).
+  // An assignment of a quoted name on a line of its own; lines end at \n
+  // only (the m flag's ^ and $ would also break at \r).
   const assignment = new RegExp(
     String.raw`(?<![^\n])[ \t]*` + name + String.raw`[ \t]*=[ \t]*(["'])([^"'\r\n]+)\1[ \t\r]*(?:;|(?=\n)|(?![\s\S]))`,
     'g',
@@ -137,7 +128,7 @@ export function test_target(source: string): string | null {
   for (const match of source.matchAll(assignment)) {
     values.add(match[2]!);
   }
-  return values.size === 1 ? strip([...values][0]!) : null;
+  return values.size === 1 ? trimSpace([...values][0]!) : null;
 }
 
 /** (target name -> corpus path, target alias -> routine name,
@@ -176,14 +167,15 @@ export function read_targets(
   // The catalog leaves out `module method`; the definitions have them.
   const known = new Set(methods.map(([component, method]) => `${component}\0${method}`));
   for (const [qualified, routine] of read_component_methods(catalogue, extract_root)) {
-    const [component, method] = rsplit(qualified, '.', 1) as [string, string];
+    const dot = qualified.lastIndexOf('.');
+    const [component, method] = [qualified.slice(0, dot), qualified.slice(dot + 1)];
     if (!known.has(`${component}\0${method}`)) {
       methods.push([component, method, routine]);
     }
   }
   const routines = new Map<string, string>();
   for (const [component, method, routine] of methods) {
-    routines.set(casefold(`${component}.${method}`), routine);
+    routines.set(`${component}.${method}`.toLowerCase(), routine);
   }
   const aliases = new Map<string, string>();
   for (const [component, method, routine] of methods) {
@@ -220,7 +212,7 @@ const C_FLAGS = ['-std=c99', '-w'];
 const STACK = process.platform === 'darwin' ? ['-Wl,-stack_size,0x20000000'] : [];
 
 /** The command that runs program with a 512 MB stack where the limit
- * allows it (Python's preexec_fn setrlimit; failures are ignored). */
+ * allows it (a failure to raise it is ignored). */
 function larger_stack(program: string): string[] {
   return ['/bin/sh', '-c', 'ulimit -s 524288 2>/dev/null; exec "$0"', program];
 }
@@ -276,13 +268,12 @@ const CACHE_SOURCES = [
   ...typescript_files(nodePath.join(ROOT, 'src/compiler')),
   nodePath.join(import.meta.dir, 'check_corpus.ts'),
   nodePath.join(import.meta.dir, 't24_components.ts'),
-  nodePath.join(import.meta.dir, 'py_path.ts'),
 ];
 
 /** The key of the run's translated units: jbcc's compiler, the corpus
- * tools translation uses, and this file's translate and unit_index, so
- * that other edits to this file keep the cache. (Here also encode_state
- * and decode_state, the cache's format.) */
+ * tools translation uses, and this file's translate, unit_index and the
+ * cache's format (encode_state, decode_state), so that other edits to
+ * this file keep the cache. */
 export function cache_version(settings: unknown): string {
   const digest = new Blake2b(16).update(Buffer.from(JSON.stringify(settings)));
   for (const path of CACHE_SOURCES) {
@@ -388,18 +379,16 @@ function translate(path: string, root: string, directories: string[]): Compiler 
       sourceEncoding: 'bytes',
       deferUnassignedReads: true,
       sourceFilter: (source_path: string, source: string) =>
-        check_corpus.fix_t24_source(new PyPath(source_path), source, { root: new PyPath(root), fixes: [] }),
+        check_corpus.fix_t24_source(joinPath(source_path), source, { root: joinPath(root), fixes: [] }),
       includeResolver: resolver
-        ? (source: string, name: string, directories: readonly string[], opening: Token) => {
-            const found = resolver.resolve(
-              new PyPath(source),
+        ? (source: string, name: string, directories: readonly string[], opening: Token) =>
+            resolver.resolve(
+              joinPath(source),
               name,
-              directories.map((d) => new PyPath(d)),
+              directories.map((d) => joinPath(d)),
               opening,
               lookups,
-            );
-            return found === null ? null : String(found);
-          }
+            )
         : null,
       builtinIncludes: false,
       componentMembers: check_corpus.worker_component_members,
@@ -465,9 +454,7 @@ function synthesized_path(name: string, source: string): string {
 }
 
 // addStubCommonChange(STUB, "Name", value) names an EB.SystemTables property.
-// python: rb"""UTF\.addStubCommonChange\(\s*[^,()]+,\s*(["'])([\w.]+)\1"""
 const COMMON_CHANGE = /UTF\.addStubCommonChange\([ \t\n\r\f\v]*[^,()]+,[ \t\n\r\f\v]*(["'])([A-Za-z0-9_.]+)\1/g;
-// python: rb"""UTF\.addStubProperty(Change|Condition)\(\s*[^,()]+,\s*(["'])([\w.]+)\2\s*,\s*(["'])(\w+)\4"""
 const PROPERTY_CHANGE =
   /UTF\.addStubProperty(Change|Condition)\([ \t\n\r\f\v]*[^,()]+,[ \t\n\r\f\v]*(["'])([A-Za-z0-9_.]+)\2[ \t\n\r\f\v]*,[ \t\n\r\f\v]*(["'])([A-Za-z0-9_]+)\4/g;
 
@@ -476,16 +463,14 @@ const TABLE_OPERATIONS = new Set(['read', 'cacheread', 'readnau', 'readhis', 're
 
 // Routines the UTF runtime answers from the test's records (utf_data_access).
 const DATA_ROUTINES = new Set(['F.READ', 'F.READU', 'CACHE.READ', 'F.WRITE', 'F.DELETE', 'OPF', 'F.RELEASE']);
-// python: rb"""UTF\.add(?:EasyQA)?Stub\(\s*(["'])([^"']+)\1""", re.I
 const STUB_NAME = /UTF\.add(?:EasyQA)?Stub\([ \t\n\r\f\v]*(["'])([^"']+)\1/gi;
-// python: rb"UTF\.add(?:EasyQA)?Stub\(", re.I
 const ANY_STUB = /UTF\.add(?:EasyQA)?Stub\(/gi;
 
-/** int(os.environ.get(name, default)) */
+/** An integer from the environment variable name, or fallback. */
 function env_int(name: string, fallback: string): number {
   const text = (process.env[name] ?? fallback).trim();
-  if (!/^[-+]?[0-9]+(_[0-9]+)*$/.test(text)) throw new Error(`invalid literal for int() with base 10: '${text}'`);
-  return Number(text.replaceAll('_', ''));
+  if (!/^[-+]?[0-9]+$/.test(text)) throw new Error(`${name} must be an integer, not '${text}'`);
+  return Number(text);
 }
 
 const REAL_DEPTH = env_int('JBCC_TUT_REAL_DEPTH', '3');
@@ -512,10 +497,10 @@ function real_routines(
   if (named.length !== [...source.matchAll(ANY_STUB)].length) {
     return []; // a stub named by a variable: its routine is unknown
   }
-  const stubbed = new Set(named.map((match) => casefold(match[2]!)));
+  const stubbed = new Set(named.map((match) => match[2]!.toLowerCase()));
   // A stub named as a component method also stands for its routine.
   for (const name of [...stubbed]) {
-    if (methods.has(name)) stubbed.add(casefold(methods.get(name)!));
+    if (methods.has(name)) stubbed.add(methods.get(name)!.toLowerCase());
   }
   let units: Compiler[] = [];
   for (let i = 0; i < REAL_DEPTH; i++) {
@@ -545,14 +530,14 @@ function real_callees(
     for (const [call, kinds, is_function] of caller.calls) {
       const name = call.word;
       // A component method runs the routine its definition names.
-      const routine = targets_by_name.has(name) ? name : (methods.get(casefold(name)) ?? '');
+      const routine = targets_by_name.has(name) ? name : (methods.get(name.toLowerCase()) ?? '');
       if (
         exclude.has(name) ||
-        stubbed.has(casefold(name)) ||
-        stubbed.has(casefold(routine)) ||
-        DATA_ROUTINES.has(upper(routine)) ||
+        stubbed.has(name.toLowerCase()) ||
+        stubbed.has(routine.toLowerCase()) ||
+        DATA_ROUTINES.has(routine.toUpperCase()) ||
         // TF.List's routines are placeholders: the runtime implements it.
-        upper(routine).startsWith('TF.LIST.') ||
+        routine.toUpperCase().startsWith('TF.LIST.') ||
         exclude.has(routine) ||
         !targets_by_name.has(routine)
       ) {
@@ -560,7 +545,7 @@ function real_callees(
       }
       let unit: Compiler;
       try {
-        unit = compile_cached(String(new PyPath(root, targets_by_name.get(routine)!)), root, directories);
+        unit = compile_cached(joinPath(root, targets_by_name.get(routine)!), root, directories);
       } catch {
         continue;
       }
@@ -640,13 +625,14 @@ function link_units(
   for (const match of source.matchAll(PROPERTY_CHANGE)) {
     const [component, name] = [match[3]!, match[5]!];
     const operations = match[1] === 'Change' ? ['set', 'setDynArrayTo'] : ['get', 'getDynArrayFrom'];
-    for (const operation of operations) accessors.add(casefold(`${component}.${operation}${name}`));
+    for (const operation of operations) accessors.add(`${component}.${operation}${name}`.toLowerCase());
   }
   for (const match of source.matchAll(COMMON_CHANGE)) {
     const name = match[2]!.replaceAll('.', '');
-    for (const operation of ['set', 'setDynArrayTo']) accessors.add(casefold(`EB.SystemTables.${operation}${name}`));
+    for (const operation of ['set', 'setDynArrayTo'])
+      accessors.add(`EB.SystemTables.${operation}${name}`.toLowerCase());
   }
-  for (const name of sorted(accessors)) {
+  for (const name of [...accessors].sort(compareCodePoints)) {
     if (properties.has(name)) {
       const path = synthesized_path(name, accessor_source(name, properties.get(name)!));
       units.push(compile_cached(path, root, directories));
@@ -655,7 +641,9 @@ function link_units(
   return [units, real_count];
 }
 
-/** str.splitlines() */
+/** The lines of a message or a program's output: they end at \n, \r\n,
+ * \r, and the other line separators \v, \f, \x1c-\x1e, \x85, U+2028
+ * and U+2029. */
 function splitlines(text: string): string[] {
   const lines = text.split(/\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]/);
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
@@ -663,14 +651,14 @@ function splitlines(text: string): string[] {
 }
 
 function first_line(text: string): string {
-  return splitlines(text).find((line) => strip(line) !== '') ?? '';
+  return splitlines(text).find((line) => trimSpace(line) !== '') ?? '';
 }
 
 function last_line(text: string): string {
   return (
     splitlines(text)
       .reverse()
-      .find((line) => strip(line) !== '') ?? ''
+      .find((line) => trimSpace(line) !== '') ?? ''
   );
 }
 
@@ -698,11 +686,13 @@ function build(
   if (collect) Bun.gc(true);
   const called = new Set<string>();
   for (const unit of units) for (const [call] of unit.calls) called.add(call.word);
-  const used = new Set([...called].map((name) => rsplit(name, '.', 1)[0]!));
+  // The component of each call, or the routine's name when it has no dot.
+  const used = new Set([...called].map((name) => (name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : name)));
   // A component's table<Name> read names the table by its member.
   for (const name of called) {
     if (!name.includes('.')) continue;
-    const [component, member] = rsplit(name, '.', 1) as [string, string];
+    const dot = name.lastIndexOf('.');
+    const [component, member] = [name.slice(0, dot), name.slice(dot + 1)];
     if (member.startsWith('table') && member.length > 5) used.add(`${component}.${member.slice(5)}`);
   }
   const bound = new Map<string, string>();
@@ -711,7 +701,7 @@ function build(
   // FileControl, is the T24 file whose I_F insert its name spells:
   // FILE.CONTROL (I_F.FILE.CONTROL).
   for (const name of called) {
-    const parts = casefold(name).split('.');
+    const parts = name.toLowerCase().split('.');
     if (parts.length >= 4 && TABLE_OPERATIONS.has(parts[parts.length - 1]!)) {
       const table = parts.slice(0, -1).join('.');
       if (!tables.has(table) && insert_files.has(parts[parts.length - 2]!)) {
@@ -813,7 +803,7 @@ function routine_objects(linked: LinkedParts, directory: string): [Compiler, str
     const hex = digest
       .update_text(declarations + '\n')
       .update_text(text)
-      .update(Buffer.from(repr(C_FLAGS)))
+      .update(Buffer.from(JSON.stringify(C_FLAGS)))
       .hexdigest();
     const target = nodePath.join(unit_objects!, hex.slice(0, 2), `${hex}.o`);
     if (!existsSync(target)) {
@@ -857,14 +847,14 @@ function routine_objects(linked: LinkedParts, directory: string): [Compiler, str
 
 type Completed = { returncode: number; stderr: string };
 
-/** subprocess.run(command, capture_output=True, text=True) */
+/** Run command: its status and stderr, as text with \n line ends. */
 function run_text(command: string[]): Completed {
   const ran = Bun.spawnSync(command, { stdout: 'pipe', stderr: 'pipe' });
   const stderr = new TextDecoder('utf-8').decode(ran.stderr).replace(/\r\n?/g, '\n');
   return { returncode: returncode(ran), stderr };
 }
 
-/** A finished process's returncode: negative for a signal, as Python's. */
+/** A finished process's status: negative for the signal that ended it. */
 function returncode(ran: { exitCode: number | null; signalCode?: string | null }): number {
   if (ran.exitCode !== null) return ran.exitCode;
   const signal = ran.signalCode ? os.constants.signals[ran.signalCode as keyof typeof os.constants.signals] : undefined;
@@ -886,7 +876,7 @@ function build_program(built: Built, work: string, program: string): Completed {
   return made;
 }
 
-/** Run fn with the compiler's stderr discarded (redirect_stderr). */
+/** Run fn with the compiler's stderr discarded. */
 function quietly<T>(fn: () => T): T {
   const saved = host();
   const quiet: Host = Object.assign(Object.create(saved) as Host, { writeStderr(_text: string) {} });
@@ -898,9 +888,9 @@ function quietly<T>(fn: () => T): T {
   }
 }
 
-/** Path(relative).with_suffix(".log").name */
+/** The name of a test's log: its file name with .log for its extension. */
 function log_name(relative: string): string {
-  return new PyPath(relative).stem + '.log';
+  return nodePath.parse(relative).name + '.log';
 }
 
 type RunOptions = {
@@ -914,7 +904,7 @@ type RunOptions = {
 
 /** (relative path, state, target, detail) for one test. */
 function run_test(relative: string, { root, directories, targets, aliases, timeout, keep }: RunOptions): Result {
-  const path = String(new PyPath(root, relative));
+  const path = joinPath(root, relative);
   const target = test_target(latin1(readFileSync(path)));
   if (target === null) {
     return [relative, 'no target', null, ''];
@@ -924,14 +914,14 @@ function run_test(relative: string, { root, directories, targets, aliases, timeo
     // A component method the exported definitions leave out: the test
     // is named after its routine, as AA.ACCOUNT.VALIDATE.BUNDLE.HIERARCHY_1
     // tests AA.Account.ValidateBundleHierarchy.
-    const routine = new PyPath(path).stem.replace(/_\p{Nd}+$/u, '');
-    if (target.split('.').length - 1 < 2 || upper(target) === target || !targets.has(routine)) {
+    const routine = nodePath.parse(path).name.replace(/_\p{Nd}+$/u, '');
+    if (target.split('.').length - 1 < 2 || target.toUpperCase() === target || !targets.has(routine)) {
       return [relative, 'target missing', target, ''];
     }
     target_path = targets.get(routine)!;
     aliases = new Map([...aliases, [target, routine]]);
   }
-  target_path = String(new PyPath(root, target_path));
+  target_path = joinPath(root, target_path);
   const prefix = root + nodePath.sep;
 
   let built: Built;
@@ -1030,7 +1020,7 @@ function run_test(relative: string, { root, directories, targets, aliases, timeo
 export function batches(tests: readonly string[], size = 48): string[][] {
   const modules = new Map<string, string[]>();
   for (const relative of tests) {
-    const key = new PyPath(relative).parts.slice(0, 2).join('\0');
+    const key = joinPath(relative).split('/').slice(0, 2).join('\0');
     if (!modules.has(key)) modules.set(key, []);
     modules.get(key)!.push(relative);
   }
@@ -1040,7 +1030,7 @@ export function batches(tests: readonly string[], size = 48): string[][] {
       chunks.push(group.slice(start, start + size));
     }
   }
-  return sorted(chunks, (chunk) => chunk.length, true);
+  return chunks.sort((a, b) => b.length - a.length);
 }
 
 function run_batch(run: (relative: string) => Result, batch: string[]): Result[] {
@@ -1049,260 +1039,95 @@ function run_batch(run: (relative: string) => Result, batch: string[]): Result[]
 
 // ------------------------------------------------------------- arguments
 
-const USAGE = `usage: ${PROG} [-h] --t24-catalog T24_CATALOG [-I INCLUDES]
-${' '.repeat(PROG.length + 8)}[--t24-domain-inserts T24_DOMAIN_INSERTS] [--list LIST]
-${' '.repeat(PROG.length + 8)}[--limit LIMIT] [--timeout TIMEOUT] [--keep-logs KEEP_LOGS]
-${' '.repeat(PROG.length + 8)}[-j J] -o OUTPUT [--unit-cache UNIT_CACHE]
-${' '.repeat(PROG.length + 8)}[--no-unit-cache] [--no-runtime-object] [--no-unit-objects]
-${' '.repeat(PROG.length + 8)}corpus [tests ...]
-`;
-
-const HELP = `${USAGE}
-Build and run T24 R19's unit tests with their targets.
-
-positional arguments:
-  corpus                the R19 extract, such as ../t24-extract/201809-R19
-  tests                 tests to run, relative to the corpus (default: all)
-
-options:
-  -h, --help            show this help message and exit
-  --t24-catalog T24_CATALOG
-                        the extract's catalog.sqlite
-  -I INCLUDES           include directory
-  --t24-domain-inserts T24_DOMAIN_INSERTS
-                        generated domain inserts, as for the R19 scan
-  --list LIST           a file of tests to run, one per line
-  --limit LIMIT         run only the first N selected tests
-  --timeout TIMEOUT     seconds per test run (default 10)
-  --keep-logs KEEP_LOGS
-                        write each run's output to this directory
-  -j J                  parallel workers
-  -o, --output OUTPUT   the JSON report
-  --unit-cache UNIT_CACHE
-                        where translated units are kept between tests and runs
-                        (default .cache/ts/tut-units)
-  --no-unit-cache       translate every unit afresh
-  --no-runtime-object   compile the runtime into every test program
-  --no-unit-objects     compile every routine into each test program
-`;
-
-/** The Python tool's caches are .cache/tut-*; this one's are .cache/ts/tut-*. */
+/** The tools' caches, under .cache/ts. */
 const CACHE = nodePath.join(ROOT, '.cache/ts');
+
+const OPTIONS = {
+  't24-catalog': { type: 'string', value: 'SQLITE', help: "The extract's catalog.sqlite (required)." },
+  I: { type: 'string', multiple: true, value: 'DIR', help: 'An include directory. Repeatable.' },
+  't24-domain-inserts': {
+    type: 'string',
+    value: 'DIR',
+    help: 'The generated domain inserts, as for the R19 scan.',
+  },
+  list: { type: 'string', value: 'FILE', help: 'A file of tests to run, one per line.' },
+  limit: { type: 'integer', value: 'N', help: 'Run only the first N selected tests.' },
+  timeout: { type: 'number', value: 'SECONDS', default: 10, help: 'Seconds per test run (default 10).' },
+  'keep-logs': { type: 'string', value: 'DIR', help: "Write each run's output to DIR." },
+  j: { type: 'integer', value: 'JOBS', default: os.availableParallelism(), help: 'Parallel workers.' },
+  output: { type: 'string', short: 'o', value: 'REPORT', help: 'The JSON report (required).' },
+  'unit-cache': {
+    type: 'string',
+    value: 'DIR',
+    default: nodePath.join(CACHE, 'tut-units'),
+    help: 'Where translated units are kept between tests and runs (default .cache/ts/tut-units).',
+  },
+  'no-unit-cache': { type: 'boolean', help: 'Translate every unit afresh.' },
+  'no-runtime-object': { type: 'boolean', help: 'Compile the runtime into every test program.' },
+  'no-unit-objects': { type: 'boolean', help: 'Compile every routine into each test program.' },
+} as const satisfies Record<string, Option>;
+
+const COMMAND: Command<typeof OPTIONS> = {
+  name: 'run_tuts.ts',
+  usage: 'CORPUS [TEST ...] --t24-catalog SQLITE -o REPORT [OPTION ...]',
+  description: "Build and run T24 R19's unit tests with their targets.",
+  options: OPTIONS,
+  positionals: {
+    name: 'CORPUS [TEST ...]',
+    min: 1,
+    max: Infinity,
+    help: 'The R19 extract, such as ../t24-extract/201809-R19, and the tests to run, relative to it (default: all).',
+  },
+};
 
 type Options = {
   corpus: string;
   tests: string[];
-  t24_catalog: string;
+  t24Catalog: string;
   includes: string[];
-  t24_domain_inserts: string | null;
+  t24DomainInserts: string | null;
   list: string | null;
   limit: number | null;
   timeout: number;
-  timeout_float: boolean;
-  keep_logs: string | null;
+  keepLogs: string | null;
   j: number;
   output: string;
-  unit_cache: string;
-  no_unit_cache: boolean;
-  no_runtime_object: boolean;
-  no_unit_objects: boolean;
+  unitCache: string;
+  noUnitCache: boolean;
+  noRuntimeObject: boolean;
+  noUnitObjects: boolean;
 };
 
-class UsageError {
-  constructor(readonly message: string) {}
-}
-
-function parse_int(option: string, text: string): number {
-  const trimmed = text.trim();
-  if (!/^[-+]?[0-9]+(_[0-9]+)*$/.test(trimmed))
-    throw new UsageError(`argument ${option}: invalid int value: '${text}'`);
-  return Number(trimmed.replaceAll('_', ''));
-}
-
-function parse_float(option: string, text: string): number {
-  const trimmed = text.trim().replaceAll('_', '');
-  const special = /^([-+]?)(inf|infinity|nan)$/i.exec(trimmed);
-  if (special) return special[2]!.toLowerCase() === 'nan' ? NaN : special[1] === '-' ? -Infinity : Infinity;
-  if (!/^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$/.test(trimmed)) {
-    throw new UsageError(`argument ${option}: invalid float value: '${text}'`);
-  }
-  return Number(trimmed);
-}
-
-/** argparse over the flags of run_tuts.py, with its messages. */
 function parse_args(argv: string[]): Options {
-  const options: Options = {
-    corpus: '',
-    tests: [],
-    t24_catalog: '',
-    includes: [],
-    t24_domain_inserts: null,
-    list: null,
-    limit: null,
-    timeout: 10,
-    timeout_float: false,
-    keep_logs: null,
-    j: os.availableParallelism(),
-    output: '',
-    unit_cache: nodePath.join(CACHE, 'tut-units'),
-    no_unit_cache: false,
-    no_runtime_object: false,
-    no_unit_objects: false,
+  const { values, positionals } = parseCommandLine(COMMAND, argv);
+  const [corpus, ...tests] = positionals as [string, ...string[]];
+  if (values['t24-catalog'] === undefined) usageError(COMMAND, '--t24-catalog is required');
+  if (values.output === undefined) usageError(COMMAND, '-o REPORT is required');
+  return {
+    corpus,
+    tests,
+    t24Catalog: values['t24-catalog'],
+    includes: values.I,
+    t24DomainInserts: values['t24-domain-inserts'] ?? null,
+    list: values.list ?? null,
+    limit: values.limit ?? null,
+    timeout: values.timeout,
+    keepLogs: values['keep-logs'] ?? null,
+    j: values.j,
+    output: values.output,
+    unitCache: values['unit-cache'],
+    noUnitCache: values['no-unit-cache'],
+    noRuntimeObject: values['no-runtime-object'],
+    noUnitObjects: values['no-unit-objects'],
   };
-  const valued: Record<string, string> = {
-    '--t24-catalog': '--t24-catalog',
-    '-I': '-I',
-    '--t24-domain-inserts': '--t24-domain-inserts',
-    '--list': '--list',
-    '--limit': '--limit',
-    '--timeout': '--timeout',
-    '--keep-logs': '--keep-logs',
-    '-j': '-j',
-    '-o': '-o/--output',
-    '--output': '-o/--output',
-    '--unit-cache': '--unit-cache',
-  };
-  const flags = ['--no-unit-cache', '--no-runtime-object', '--no-unit-objects', '-h', '--help'];
-  const long = [...Object.keys(valued), ...flags].filter((o) => o.startsWith('--'));
-  const seen = new Set<string>();
-  const extras: string[] = [];
-  let positional: string[] = [];
-  let corpus_done = false;
-  let tests_done = false;
-  const flush = () => {
-    if (!positional.length) return;
-    if (!corpus_done) {
-      options.corpus = positional.shift()!;
-      corpus_done = true;
-    }
-    if (!tests_done && positional.length) {
-      options.tests = positional;
-      tests_done = true;
-      positional = [];
-    }
-    extras.push(...positional);
-    positional = [];
-  };
-  const set = (option: string, value: string) => {
-    seen.add(valued[option]!);
-    switch (option) {
-      case '--t24-catalog':
-        options.t24_catalog = value;
-        break;
-      case '-I':
-        options.includes.push(value);
-        break;
-      case '--t24-domain-inserts':
-        options.t24_domain_inserts = value;
-        break;
-      case '--list':
-        options.list = value;
-        break;
-      case '--limit':
-        options.limit = parse_int(option, value);
-        break;
-      case '--timeout':
-        options.timeout = parse_float(option, value);
-        options.timeout_float = true;
-        break;
-      case '--keep-logs':
-        options.keep_logs = value;
-        break;
-      case '-j':
-        options.j = parse_int(option, value);
-        break;
-      case '-o':
-      case '--output':
-        options.output = value;
-        break;
-      case '--unit-cache':
-        options.unit_cache = value;
-        break;
-    }
-  };
-  const is_option = (a: string) => a.startsWith('-') && a !== '-' && !/^-\d+$|^-\d*\.\d+$/.test(a);
-  let only_positional = false;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (only_positional || !is_option(a)) {
-      positional.push(a);
-      continue;
-    }
-    if (a === '--') {
-      only_positional = true;
-      continue;
-    }
-    flush();
-    let name = a;
-    let attached: string | null = null;
-    if (a.startsWith('--')) {
-      const eq = a.indexOf('=');
-      if (eq >= 0) [name, attached] = [a.slice(0, eq), a.slice(eq + 1)];
-      if (!(name in valued) && !flags.includes(name)) {
-        const matches = long.filter((o) => o.startsWith(name));
-        if (matches.length > 1) {
-          throw new UsageError(`ambiguous option: ${name} could match ${matches.join(', ')}`);
-        }
-        if (matches.length === 0) {
-          extras.push(a);
-          continue;
-        }
-        name = matches[0]!;
-      }
-    } else if (a.length > 2) {
-      [name, attached] = [a.slice(0, 2), a.slice(2)];
-      if (!(name in valued)) {
-        extras.push(a);
-        continue;
-      }
-    } else if (!(name in valued) && !flags.includes(name)) {
-      extras.push(a);
-      continue;
-    }
-    if (name === '-h' || name === '--help') {
-      process.stdout.write(HELP);
-      process.exit(0);
-    }
-    if (flags.includes(name)) {
-      if (attached !== null) throw new UsageError(`argument ${name}: ignored explicit argument '${attached}'`);
-      if (name === '--no-unit-cache') options.no_unit_cache = true;
-      if (name === '--no-runtime-object') options.no_runtime_object = true;
-      if (name === '--no-unit-objects') options.no_unit_objects = true;
-      continue;
-    }
-    let value = attached;
-    if (value === null) {
-      const next = argv[i + 1];
-      if (next === undefined || (is_option(next) && !only_positional)) {
-        throw new UsageError(`argument ${valued[name]}: expected one argument`);
-      }
-      value = next;
-      i++;
-    }
-    set(name, value);
-  }
-  flush();
-  const required = [
-    ...(corpus_done ? [] : ['corpus']),
-    ...(seen.has('--t24-catalog') ? [] : ['--t24-catalog']),
-    ...(seen.has('-o/--output') ? [] : ['-o/--output']),
-  ];
-  if (required.length) throw new UsageError(`the following arguments are required: ${required.join(', ')}`);
-  if (extras.length) throw new UsageError(`unrecognized arguments: ${extras.join(' ')}`);
-  return options;
 }
 
-function usage_error(message: string): never {
-  process.stderr.write(`${USAGE}${PROG}: error: ${message}\n`);
-  process.exit(2);
-}
-
-/** Path.resolve() */
+/** The absolute path, symlinks resolved. */
 function resolve(path: string): string {
   return nodeHost.resolve(path);
 }
 
-/** Every file under directory whose name matches I_F.*, as rglob finds them. */
+/** Every file under directory whose name starts with I_F. */
 function rglob_insert_files(directory: string): string[] {
   const found: string[] = [];
   const walk = (dir: string) => {
@@ -1322,41 +1147,41 @@ function rglob_insert_files(directory: string): string[] {
   return found;
 }
 
-/** Everything main reads from the catalog and the corpus, which each
- * worker reads again rather than receiving it pickled. */
+/** Everything main reads from the catalog and the corpus, which the
+ * workers get from main's setup file (write_setup). */
 function read_setup(options: Options, root: string, with_kinds: boolean) {
   try {
-    const catalogue = new PyPath(options.t24_catalog);
+    const catalogue = joinPath(options.t24Catalog);
     const kinds = with_kinds ? check_corpus.read_file_kinds(catalogue, nodePath.basename(root)) : null;
     const include_index = new check_corpus.IncludeIndex(
       catalogue,
-      new PyPath(root),
-      options.t24_domain_inserts !== null ? new PyPath(options.t24_domain_inserts) : null,
+      joinPath(root),
+      options.t24DomainInserts !== null ? joinPath(options.t24DomainInserts) : null,
     );
-    const members = read_component_members(options.t24_catalog, root);
+    const members = read_component_members(options.t24Catalog, root);
     check_corpus.stub_component_members(members);
-    const [targets, aliases, method_routines] = read_targets(options.t24_catalog, nodePath.basename(root), root);
-    const accessors = read_component_properties(options.t24_catalog, root);
-    const table_files = read_component_tables(options.t24_catalog, root);
+    const [targets, aliases, method_routines] = read_targets(options.t24Catalog, nodePath.basename(root), root);
+    const accessors = read_component_properties(options.t24Catalog, root);
+    const table_files = read_component_tables(options.t24Catalog, root);
     return { kinds, include_index, members, targets, aliases, method_routines, accessors, table_files };
   } catch (error) {
     if (error instanceof Error && !(error instanceof TypeError) && !(error instanceof ReferenceError)) {
-      usage_error(error.message);
+      usageError(COMMAND, error.message);
     }
     throw error;
   }
 }
 
 function unit_cache_setting_of(options: Options, root: string): [string, string] | null {
-  if (options.no_unit_cache) return null;
+  if (options.noUnitCache) return null;
   const settings = [
     root,
     options.includes.map(resolve),
-    options.t24_domain_inserts ? resolve(options.t24_domain_inserts) : null,
-    resolve(options.t24_catalog),
-    String(statSync(options.t24_catalog, { bigint: true }).mtimeNs),
+    options.t24DomainInserts ? resolve(options.t24DomainInserts) : null,
+    resolve(options.t24Catalog),
+    String(statSync(options.t24Catalog, { bigint: true }).mtimeNs),
   ];
-  return [resolve(options.unit_cache), cache_version(settings)];
+  return [resolve(options.unitCache), cache_version(settings)];
 }
 
 function files_by_name_of(root: string): Map<string, string> {
@@ -1371,7 +1196,7 @@ function files_by_name_of(root: string): Map<string, string> {
     }
     if (file) {
       const name = nodePath.basename(path).slice(4);
-      files_by_name.set(casefold(name.replaceAll('.', '')), name);
+      files_by_name.set(name.replaceAll('.', '').toLowerCase(), name);
     }
   }
   return files_by_name;
@@ -1380,9 +1205,9 @@ function files_by_name_of(root: string): Map<string, string> {
 function directories_of(options: Options): [string | null, string | null] {
   let runtime_directory: string | null = null;
   let objects_directory: string | null = null;
-  if (!options.no_runtime_object) {
+  if (!options.noRuntimeObject) {
     runtime_directory = nodePath.join(CACHE, 'tut-runtime');
-    if (!options.no_unit_objects) {
+    if (!options.noUnitObjects) {
       objects_directory = nodePath.join(CACHE, 'tut-objects');
     }
   }
@@ -1401,7 +1226,7 @@ function run_options(
     targets,
     aliases,
     timeout: options.timeout,
-    keep: options.keep_logs ? resolve(options.keep_logs) : null,
+    keep: options.keepLogs ? resolve(options.keepLogs) : null,
   };
 }
 
@@ -1503,8 +1328,8 @@ async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string
   if (buffer) yield buffer;
 }
 
-/** pool.map(run_batch, batches) over worker processes: each takes the
- * next batch when it has answered the last. */
+/** run_batch over the batches in worker processes: each takes the next
+ * batch when it has answered the last. */
 async function pool_map(argv: string[], workers: number, work: string[][], setup_path: string): Promise<Result[][]> {
   if (!(workers > 0)) throw new Error('max_workers must be greater than 0');
   const results: Result[][] = new Array(work.length);
@@ -1543,7 +1368,7 @@ async function main(argv: string[]): Promise<void> {
   try {
     options = parse_args(argv);
   } catch (error) {
-    if (error instanceof UsageError) usage_error(error.message);
+    if (error instanceof CommandLineExit) process.exit(error.exitCode);
     throw error;
   }
 
@@ -1554,18 +1379,21 @@ async function main(argv: string[]): Promise<void> {
     tests = [
       ...tests,
       ...splitlines(readFileSync(options.list, 'utf8'))
-        .filter((line) => strip(line) !== '')
-        .map((line) => strip(line)),
+        .map((line) => trimSpace(line))
+        .filter((line) => line !== ''),
     ];
   }
   if (!tests.length) {
-    tests = sorted([...setup.kinds!].filter(([, kind]) => kind === 'jbc_test').map(([rel]) => rel));
+    tests = [...setup.kinds!]
+      .filter(([, kind]) => kind === 'jbc_test')
+      .map(([rel]) => rel)
+      .sort(compareCodePoints);
   }
   if (options.limit !== null) {
-    tests = sliceList(tests, null, options.limit);
+    tests = tests.slice(0, options.limit);
   }
-  if (options.keep_logs) {
-    mkdirSync(options.keep_logs, { recursive: true });
+  if (options.keepLogs) {
+    mkdirSync(options.keepLogs, { recursive: true });
   }
   // The unit cache's key, which the workers compute again.
   unit_cache_setting_of(options, root);
@@ -1601,92 +1429,29 @@ async function main(argv: string[]): Promise<void> {
   const count = (state: string) => counts.get(state) ?? 0;
   const report = new Map<string, unknown>([
     ['counts', new Map(STATES.filter((state) => count(state)).map((state) => [state, count(state)]))],
-    ['seconds', new PyFloat(Math.round((performance.now() - started) / 100) / 10)],
+    ['seconds', Math.round((performance.now() - started) / 100) / 10],
     [
       'settings',
       new Map<string, unknown>([
         ['corpus', root],
-        ['catalog', resolve(options.t24_catalog)],
+        ['catalog', resolve(options.t24Catalog)],
         ['includes', options.includes.map(resolve)],
-        ['timeout', options.timeout_float ? new PyFloat(options.timeout) : options.timeout],
+        ['timeout', options.timeout],
       ]),
     ],
     ['tests', results],
   ]);
-  writeFileSync(options.output, json_dumps(report, 1) + '\n', 'utf8');
+  writeFileSync(options.output, JSON.stringify(report, check_corpus.jsonValue, 1) + '\n', 'utf8');
   const summary = STATES.filter((state) => count(state))
     .map((state) => `${count(state)} ${state}`)
     .join(', ');
   process.stderr.write(`${tests.length} tests: ${summary}; wrote ${options.output}\n`);
 }
 
-// ------------------------------------------- json.dumps(report, indent=1)
-
-/** A float, which json.dumps writes as Python's repr (10.0, not 10). */
-class PyFloat {
-  constructor(readonly value: number) {}
-}
-
-function float_repr(x: number): string {
-  if (Number.isNaN(x)) return 'NaN';
-  if (!Number.isFinite(x)) return x > 0 ? 'Infinity' : '-Infinity';
-  if (Object.is(x, -0)) return '-0.0';
-  const exponent = x === 0 ? 0 : Math.floor(Math.log10(Math.abs(x)));
-  if (exponent < -4 || exponent >= 16) {
-    const [mantissa, power] = x.toExponential().split('e') as [string, string];
-    const sign = power.startsWith('-') ? '-' : '+';
-    const digits = power.replace(/^[-+]/, '').padStart(2, '0');
-    return `${mantissa}e${sign}${digits}`;
-  }
-  const text = String(x);
-  return /[.e]/.test(text) ? text : `${text}.0`;
-}
-
-/** A JSON string as json.dumps writes it (ensure_ascii). */
-function json_string(text: string): string {
-  let out = '"';
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    const code = text.charCodeAt(i);
-    if (c === '"') out += '\\"';
-    else if (c === '\\') out += '\\\\';
-    else if (c === '\n') out += '\\n';
-    else if (c === '\r') out += '\\r';
-    else if (c === '\t') out += '\\t';
-    else if (c === '\b') out += '\\b';
-    else if (c === '\f') out += '\\f';
-    else if (code < 0x20 || code > 0x7e) out += '\\u' + code.toString(16).padStart(4, '0');
-    else out += c;
-  }
-  return out + '"';
-}
-
-function json_dumps(value: unknown, indent: number, level = 0): string {
-  const inner = '\n' + ' '.repeat(indent * (level + 1));
-  const outer = '\n' + ' '.repeat(indent * level);
-  if (value === null || value === undefined) return 'null';
-  if (value === true) return 'true';
-  if (value === false) return 'false';
-  if (value instanceof PyFloat) return float_repr(value.value);
-  if (typeof value === 'number') return Number.isInteger(value) ? String(value) : float_repr(value);
-  if (typeof value === 'string') return json_string(value);
-  if (Array.isArray(value)) {
-    if (!value.length) return '[]';
-    return '[' + value.map((item) => inner + json_dumps(item, indent, level + 1)).join(',') + outer + ']';
-  }
-  if (value instanceof Map) {
-    if (!value.size) return '{}';
-    const items = [...value].map(([k, v]) => inner + json_string(String(k)) + ': ' + json_dumps(v, indent, level + 1));
-    return '{' + items.join(',') + outer + '}';
-  }
-  throw new Error(`json_dumps: ${typeof value}`);
-}
-
 // ------------------------------------------------- the unit cache's format
 
-// What pickle does for the cache: a unit's state as JSON, keeping the
-// classes of the objects in it and the objects it refers to more than
-// once (or in a cycle) as one object. An array referred to once is a JSON
+// A unit's state as JSON, keeping the classes of the objects in it and
+// the objects it refers to more than once (or in a cycle) as one object. An array referred to once is a JSON
 // array; every other object is {"t": type, "v": value}, with "i" when it
 // is referred to again, as {"r": i}.
 
@@ -1819,9 +1584,10 @@ function decode_state(data: unknown): unknown {
 
 // ------------------------------------------------------------- BLAKE2b
 
-// hashlib.blake2b(data, digest_size=n), RFC 7693: node:crypto only offers
-// the 64-byte form, and the digest size changes every byte of the digest.
-// unit_index must give Python's numbers, which reach the generated C.
+// BLAKE2b (RFC 7693) with a digest of n bytes: node:crypto only offers the
+// 64-byte form, and the digest size changes every byte of the digest. The
+// numbers unit_index makes with it reach the generated C, so they stay
+// those of BLAKE2b.
 
 const BLAKE2B_IV32 = new Uint32Array([
   0xf3bcc908, 0x6a09e667, 0x84caa73b, 0xbb67ae85, 0xfe94f82b, 0x3c6ef372, 0x5f1d36f1, 0xa54ff53a, 0xade682d1,

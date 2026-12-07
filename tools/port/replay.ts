@@ -42,7 +42,7 @@ import {
   type CompileUnitOptions,
   type MemoryLock,
 } from '../../src/linker.ts';
-import { PyOSError } from '../py_compat.ts';
+import { OSError } from '../../src/errors.ts';
 import { joinPath } from '../../src/paths.ts';
 import {
   renderEmptyArguments,
@@ -143,7 +143,7 @@ class ReplayHost implements Host {
     if (key.startsWith('pkg:')) return readFileSync(path.join(PACKAGE, key.slice(4)));
     const entry = this.job.files[key];
     if (!entry) throw new Miss(`read ${key}`);
-    if ('oserror' in entry) throw new PyOSError(entry.oserror[0], entry.oserror[1], p);
+    if ('oserror' in entry) throw new OSError(entry.oserror[0], entry.oserror[1], p);
     return this.store.blob(entry.blob);
   }
   isFile(p: string): boolean {

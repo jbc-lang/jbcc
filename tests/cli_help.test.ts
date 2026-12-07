@@ -1,5 +1,4 @@
-// A port of tests/test_cli_help.py: --help describes every option in its
-// usage line.
+// --help lists every option under its heading, each with a description.
 import { expect, test } from 'bun:test';
 import path from 'node:path';
 
@@ -10,56 +9,46 @@ async function help_text(command: readonly string[]): Promise<string> {
   return run.stdoutText;
 }
 
+/** The options the help lists: the lines that start with an option. */
+function listed_options(text: string): Set<string> {
+  return new Set([...text.matchAll(/^ {2}(?:-\w, )?(-{1,2}[\w-]+)/gm)].map((m) => m[1]!));
+}
+
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function usageOf(text: string): string {
-  const at = text.indexOf('\n\n');
-  return at < 0 ? text : text.slice(0, at);
-}
-
-function options_in_usage(text: string): Set<string> {
-  return new Set([...usageOf(text).matchAll(/\[(-{1,2}[\w-]+)/g)].map((m) => m[1]!));
-}
-
 function described(text: string, option: string): boolean {
   // Each option sits on its own line with an indented description below.
-  return new RegExp(`^  ${escapeRegExp(option)}\\b.*\\n {8}\\S`, 'm').test(text);
+  return new RegExp(`^ {2}(?:-\\w, )?${escapeRegExp(option)}\\b.*\\n {8}\\S`, 'm').test(text);
 }
 
 test.concurrent('test_jbcc_help_describes_every_option', async () => {
   const text = await help_text(CLI);
+  expect(text.split('\n')[0]).toContain('[-- ARGUMENT ...]');
   for (const heading of ['input:', 'output and build:', 'diagnostics:', 'environment:']) {
     expect(text).toContain(`\n${heading}\n`);
   }
-  const options = options_in_usage(text);
-  options.delete('-h');
-  options.delete('--');
-  for (const option of ['-I', '-o', '--exe', '--run', '--no-builtin-includes']) {
+  const options = listed_options(text);
+  for (const option of ['-I', '-o', '--exe', '--run', '--verbose', '--no-builtin-includes', '--memory-lock']) {
     expect(options.has(option), option).toBe(true);
   }
-  expect(usageOf(text)).toContain('[-- ARGUMENT ...]');
   for (const option of options) expect(described(text, option), option).toBe(true);
 });
 
-// tools/check_corpus.py has not been ported, so its help still comes
-// from Python.
 test.concurrent('test_check_corpus_help_describes_every_option', async () => {
-  const text = await help_text(['python3', path.join(ROOT, 'tools/check_corpus.py')]);
+  const text = await help_text(['bun', path.join(ROOT, 'tools/check_corpus.ts')]);
   for (const heading of [
     'general:',
     'T24 source handling:',
     'T24 selection and exclusion:',
     'T24 R19 components:',
     'T24 testing stubs:',
-    'T24 flags:',
   ]) {
     expect(text).toContain(`\n${heading}\n`);
   }
-  const options = options_in_usage(text);
-  options.delete('-h');
-  for (const option of ['--t24-stub-members', '--t24-relax-access', '-I']) {
+  const options = listed_options(text);
+  for (const option of ['--t24-stub-members', '--t24-relax-access', '-I', '-j']) {
     expect(options.has(option), option).toBe(true);
   }
   for (const option of options) expect(described(text, option), option).toBe(true);

@@ -1,6 +1,5 @@
 /**
  * Several units' generated C in one cc run (tools/check_corpus.ts --c-batch).
- * A port of tools/c_batch.py.
  *
  * Starting cc costs several times what parsing one unit's own C does, so the
  * corpus check can give cc a batch of units at once. Each unit must still be
@@ -24,47 +23,44 @@
  * can only ever pass units, and passes one only when all of its names were
  * renamed.
  *
- * Python works on bytes here. The port reads the C as latin-1 strings, one
- * character per byte, so names are latin-1 strings (Python's bytes), and
- * the patterns use ASCII classes, as bytes patterns do.
+ * The C is read as latin-1 text, one character per byte, so the patterns
+ * use ASCII classes.
  */
 
-import { PyError } from './py_compat.ts';
-import { bytesRstrip, bytesStrip } from './corpus_py.ts';
-
-// PREFIX = b"jbccu%d_"
+/** The prefix of the names of the unit at a position in a batch. */
 export const PREFIX = (number: number): string => `jbccu${number}_`;
 
+/** C's white space (the text is latin-1, so \s would take more). */
 const WS = '[ \\t\\n\\r\\x0b\\x0c]';
+const TRAILING_SPACE = new RegExp(`${WS}+$`);
+const BLANK = new RegExp(`^${WS}*$`);
 
 // String and character literals and comments, which may hold braces.
-// rb'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|/\*.*?\*/|//[^\n]*', re.S
-const _LITERALS = /"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
-// rb"[A-Za-z_]\w*"
-const _IDENTIFIER = /[A-Za-z_][A-Za-z0-9_]*/g;
-// rb"#\s*(\w+)(?:\s+(\w+))?" (match)
-const _DIRECTIVE = new RegExp(`^#${WS}*([A-Za-z0-9_]+)(?:${WS}+([A-Za-z0-9_]+))?`);
-// rb"\([^()]*\)"
-const _PARENTHESES = /\([^()]*\)/g;
-// rb"\([^()]*\)|\{[^{}]*\}|\[[^\[\]]*\]"
-const _GROUPS = /\([^()]*\)|\{[^{}]*\}|\[[^\[\]]*\]/g;
-// rb"\s*(?:([A-Za-z_]\w*)\s*)?;?\s*$" (match; the subject holds no \n)
-const _BLOCK_END = new RegExp(`^${WS}*(?:([A-Za-z_][A-Za-z0-9_]*)${WS}*)?;?${WS}*$`);
-// rb"\)\s*;?\s*$" (search; the subject holds no \n)
-const _PROTOTYPE_END = new RegExp(`\\)${WS}*;?${WS}*$`);
-const _CONDITIONALS = new Set(['ifdef', 'ifndef', 'if', 'else', 'elif', 'endif']);
-const _KEYWORDS = new Set(
+const LITERALS = /"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+const IDENTIFIER = /[A-Za-z_][A-Za-z0-9_]*/g;
+// A directive and its first word.
+const DIRECTIVE = new RegExp(`^#${WS}*([A-Za-z0-9_]+)(?:${WS}+([A-Za-z0-9_]+))?`);
+const PARENTHESES = /\([^()]*\)/g;
+// Innermost groups of brackets.
+const GROUPS = /\([^()]*\)|\{[^{}]*\}|\[[^\[\]]*\]/g;
+// What may follow a block's closing brace: a name and a semicolon.
+const BLOCK_END = new RegExp(`^${WS}*(?:([A-Za-z_][A-Za-z0-9_]*)${WS}*)?;?${WS}*$`);
+// The end of a prototype's last line.
+const PROTOTYPE_END = new RegExp(`\\)${WS}*;?${WS}*$`);
+const CONDITIONALS = new Set(['ifdef', 'ifndef', 'if', 'else', 'elif', 'endif']);
+const KEYWORDS = new Set(
   `auto break case char const continue default do double else enum
     extern float for goto if inline int long register restrict return short
     signed sizeof static struct switch typedef union unsigned void volatile
     while _Bool _Complex _Imaginary`.split(/\s+/),
 );
 
-function _literal(match: string): string {
+/** A literal stands for a value; a comment for nothing. */
+function literalValue(match: string): string {
   return '"\''.includes(match.slice(0, 1)) ? '0' : '';
 }
 
-function _without(pattern: RegExp, text: string): string {
+function without(pattern: RegExp, text: string): string {
   for (;;) {
     const shorter = text.replace(pattern, '');
     if (shorter === text) return text;
@@ -82,7 +78,7 @@ function latin1(data: Uint8Array): string {
 
 /** Every identifier in text, as the header's names for declared(). */
 export function identifiers(text: Uint8Array): Set<string> {
-  return new Set(findall(_IDENTIFIER, latin1(text).replace(_LITERALS, _literal)));
+  return new Set(findall(IDENTIFIER, latin1(text).replace(LITERALS, literalValue)));
 }
 
 export type Declared = [names: string[], typed: string[], macros: string[]];
@@ -99,22 +95,22 @@ export function declared(program: Uint8Array, header_names: ReadonlySet<string>)
   let prototype = false;
 
   const add = (name: string, kind: string): boolean => {
-    if (_KEYWORDS.has(name) || name === 'main') return false;
+    if (KEYWORDS.has(name) || name === 'main') return false;
     if (!names.has(name)) names.set(name, kind);
     if (names.get(name) !== kind) return false;
     return true;
   };
 
-  for (const line of latin1(program).replace(_LITERALS, _literal).split('\n')) {
-    if (!bytesStrip(line)) continue;
+  for (const line of latin1(program).replace(LITERALS, literalValue).split('\n')) {
+    if (BLANK.test(line)) continue;
     const first = line.slice(0, 1);
     if (first === '#') {
-      const directive = _DIRECTIVE.exec(line);
-      if (!directive || bytesRstrip(line).endsWith('\\')) return null;
+      const directive = DIRECTIVE.exec(line);
+      if (!directive || line.replace(TRAILING_SPACE, '').endsWith('\\')) return null;
       if (directive[1] === 'define') {
         if (!directive[2]) return null;
         macros.push(directive[2]);
-      } else if (!_CONDITIONALS.has(directive[1]!)) {
+      } else if (!CONDITIONALS.has(directive[1]!)) {
         return null;
       }
       continue;
@@ -136,13 +132,13 @@ export function declared(program: Uint8Array, header_names: ReadonlySet<string>)
       const typedef = line.startsWith('typedef');
       if (after_parentheses) {
         // A prototype or a definition's head over several lines.
-        const found = findall(_IDENTIFIER, line.split('(')[0]!);
+        const found = findall(IDENTIFIER, line.split('(')[0]!);
         if (typedef || !found.length || !add(found[found.length - 1]!, 'object')) return null;
         prototype = true;
       } else if (after_depth) {
         // A block opens: a struct, an initializer or a body.
-        const head = _without(_GROUPS, _without(_PARENTHESES, line).split('{')[0]!);
-        const found = findall(_IDENTIFIER, head.split('=')[0]!);
+        const head = without(GROUPS, without(PARENTHESES, line).split('{')[0]!);
+        const found = findall(IDENTIFIER, head.split('=')[0]!);
         if (!found.length) return null;
         const tagged = found.length > 1 && ['struct', 'union'].includes(found[found.length - 2]!);
         if (typedef && ['struct', 'union'].includes(found[found.length - 1]!)) {
@@ -151,8 +147,8 @@ export function declared(program: Uint8Array, header_names: ReadonlySet<string>)
           return null;
         }
       } else {
-        const flat = bytesRstrip(_without(_GROUPS, line));
-        const found = findall(_IDENTIFIER, flat.split('=')[0]!);
+        const flat = without(GROUPS, line).replace(TRAILING_SPACE, '');
+        const found = findall(IDENTIFIER, flat.split('=')[0]!);
         if (!found.length || flat.includes(',')) return null;
         if (!flat.endsWith(';')) {
           body_next = true; // a definition's head
@@ -165,14 +161,14 @@ export function declared(program: Uint8Array, header_names: ReadonlySet<string>)
       }
     } else if (!after_depth && !after_parentheses) {
       if (prototype) {
-        if (depth || !_PROTOTYPE_END.test(line)) return null;
-        body_next = !bytesRstrip(line).endsWith(';');
+        if (depth || !PROTOTYPE_END.test(line)) return null;
+        body_next = !line.replace(TRAILING_SPACE, '').endsWith(';');
         prototype = false;
       } else {
         // A block closes; a typedef's or a variable's name may follow.
         const close = line.lastIndexOf('}');
-        if (close < 0) throw new PyError('ValueError', 'subsection not found');
-        const end = _BLOCK_END.exec(line.slice(close + 1));
+        if (close < 0) throw new Error(`no closing brace in ${line}`);
+        const end = BLOCK_END.exec(line.slice(close + 1));
         if (!end) return null;
         if (end[1] && !add(end[1], 'object')) return null;
       }

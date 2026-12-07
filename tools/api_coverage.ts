@@ -1,19 +1,20 @@
 /** Aggregate API observations from the corpus checker and render COVERAGE.md.
- * A port of tools/api_coverage.py.
  *
- * Python's tuple keys, (kind, name) for a catalogue entry and (kind, name,
- * arity, variant) for a form, are Map keys made with key(); the tuple is
- * kept beside its value where it is read back. */
+ *   bun tools/api_coverage.ts REPORT > COVERAGE.md
+ *
+ * REPORT is a check_corpus.ts report made with --api-catalogue. A
+ * catalogue entry is keyed by (kind, name) and a form by (kind, name,
+ * arity, variant): Map keys made with key(), the tuple kept beside its
+ * value where it is read back. */
 
 import { createHash } from 'node:crypto';
-import path from 'node:path';
+import nodePath from 'node:path';
 
-import { decodeUtf8, host, Utf8DecodeError, readText, setHost, type Token } from '../src/core.ts';
-import { ArgumentParser, CliExit } from '../src/cli.ts';
+import { CommandLineExit, parseCommandLine, wrapText } from '../src/command-line.ts';
+import { decodeUtf8, host, readText, setHost, type Token } from '../src/core.ts';
+import { compareCodePoints } from '../src/jbc-text.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { PyPath } from './py_path.ts';
-import { at, isdigit, PyOSError, pyInt, sorted, split, strip } from './py_compat.ts';
-import { fill, Re, splitlines } from './corpus_py.ts';
+import { joinPath } from '../src/paths.ts';
 
 setHost(nodeHost);
 
@@ -36,7 +37,7 @@ export type FormKey = readonly [string, string, number, string | null];
 /** A catalogue entry: (kind, name). */
 export type EntryKey = readonly [string, string];
 
-/** The Map key of a Python tuple key. */
+/** The Map key of a tuple key. */
 export function key(tuple: readonly unknown[]): string {
   return JSON.stringify(tuple);
 }
@@ -418,47 +419,46 @@ export type Entry = {
 
 export type Catalogue = [entries: Map<string, Entry>, fingerprints: Map<string, string>];
 
-/** Python's ValueError, as read_catalogues raises it. */
-export class ValueError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ValueError';
-  }
+/** A catalogue without the entries it should have. */
+export class CatalogueError extends Error {}
+
+const GUIDE = /\]\((https?:\/\/[^)]+)\)/;
+const NOMINAL_ARITY = /^FUNC_PARM([0-3])$/;
+
+/** text without the backquotes around it. */
+function unquote(text: string): string {
+  return text.replace(/^`+|`+$/g, '');
 }
 
-// r"\]\((https?://[^)]+)\)"
-const GUIDE = new Re('\\]\\((https?://[^)]+)\\)');
-// r"FUNC_PARM([0-3])"
-const NOMINAL_ARITY = new Re('FUNC_PARM([0-3])');
-
-export function read_catalogues(directory: PyPath): Catalogue {
+export function read_catalogues(directory: string): Catalogue {
   const entries = new Map<string, Entry>();
   const fingerprints = new Map<string, string>();
   for (const [kind, filename] of CATALOGUES) {
-    const raw = host().readBytes(String(directory.join(filename)));
+    const raw = host().readBytes(joinPath(directory, filename));
     fingerprints.set(filename, createHash('sha256').update(raw).digest('hex'));
     let count = 0;
-    for (const line of splitlines(decodeUtf8(raw))) {
+    for (const line of decodeUtf8(raw).split(/\r\n|\n|\r/)) {
       if (!line.startsWith('|')) continue;
       const cells = line
         .split('|')
         .slice(1, -1)
-        .map((cell) => strip(cell));
+        .map((cell) => cell.trim());
       let name: string;
       let declaration: string;
       let guide_call: string | null;
       if (cells.length === 3 && cells[0]!.startsWith('`') && kind === 'expression') {
-        name = strip(cells[0]!, '`');
-        declaration = strip(cells[1]!, '`');
+        name = unquote(cells[0]!);
+        declaration = unquote(cells[1]!);
         guide_call = null;
-      } else if (cells.length === 4 && isdigit(cells[0]!) && kind === 'defc') {
-        declaration = strip(cells[1]!, '`');
-        name = at(split(split(declaration, '(', 1)[0]!), -1);
-        guide_call = cells[2] !== '—' ? strip(cells[2]!, '`') : null;
+      } else if (cells.length === 4 && /^[0-9]+$/.test(cells[0]!) && kind === 'defc') {
+        declaration = unquote(cells[1]!);
+        // The last word before the parameters.
+        name = declaration.split('(')[0]!.trim().split(/\s+/).at(-1)!;
+        guide_call = cells[2] !== '—' ? unquote(cells[2]!) : null;
       } else {
         continue;
       }
-      const guide = GUIDE.search(at(cells, -1));
+      const guide = GUIDE.exec(cells.at(-1)!);
       const entry: Entry = {
         kind,
         name,
@@ -467,12 +467,12 @@ export function read_catalogues(directory: PyPath): Catalogue {
         guide: guide ? guide[1]! : null,
       };
       entries.set(key([kind, name]), entry);
-      if (kind === 'defc') entry.header_line = pyInt(cells[0]!);
-      const nominal_arity = NOMINAL_ARITY.fullmatch(declaration);
-      if (nominal_arity) entry.nominal_arity = pyInt(nominal_arity[1]!);
+      if (kind === 'defc') entry.header_line = Number(cells[0]!);
+      const nominal_arity = NOMINAL_ARITY.exec(declaration);
+      if (nominal_arity) entry.nominal_arity = Number(nominal_arity[1]!);
       count += 1;
     }
-    if (!count) throw new ValueError(`no ${kind} entries in ${directory.join(filename)}`);
+    if (!count) throw new CatalogueError(`no ${kind} entries in ${joinPath(directory, filename)}`);
   }
   return [entries, fingerprints];
 }
@@ -486,18 +486,19 @@ export function record_calls(calls: Call[]) {
   };
 }
 
-/** path.relative_to(root) (lexical), or null where Python raises
- * ValueError. */
-export function relative_to(p: PyPath, root: PyPath): PyPath | null {
-  if (p.root !== root.root || p.parts.length < root.parts.length) return null;
-  for (let i = 0; i < root.parts.length; i++) if (p.parts[i] !== root.parts[i]) return null;
-  return new PyPath(p.parts.slice(root.parts.length).join('/'));
+/** p relative to root, or null when p is not under root. Both are
+ * paths in joinPath's form; the comparison is by text, not the
+ * filesystem. p relative to itself is '.'. */
+export function relative_to(p: string, root: string): string | null {
+  if (p === root) return '.';
+  if (root === '.') return p.startsWith('/') ? null : p;
+  const prefix = root.endsWith('/') ? root : root + '/';
+  return p.startsWith(prefix) ? p.slice(prefix.length) : null;
 }
 
-export function source_location(path: string, root: PyPath): string {
-  const p = new PyPath(host().resolve(path));
-  const relative = relative_to(p, root);
-  return relative === null ? String(p) : String(relative);
+export function source_location(path: string, root: string): string {
+  const p = joinPath(host().resolve(path));
+  return relative_to(p, root) ?? p;
 }
 
 type Example = { unit: string; file: string; line: number; column: number };
@@ -525,7 +526,7 @@ export class Coverage {
 
   constructor(
     catalogue: Catalogue,
-    readonly root: PyPath,
+    readonly root: string,
   ) {
     [this.entries, this.fingerprints] = catalogue;
   }
@@ -593,7 +594,7 @@ export class Coverage {
   add_snippet(name: string, calls: readonly Call[]): void {
     const keys = new Map<string, FormKey>();
     for (const [form_key] of calls) keys.set(key(form_key), form_key);
-    for (const form_key of sorted(keys.values(), form_order)) {
+    for (const form_key of [...keys.values()].sort(compare_forms)) {
       if (this.entries.has(key(form_key.slice(0, 2)))) this.form(form_key).snippet_references.push(name);
     }
   }
@@ -604,40 +605,61 @@ export class Coverage {
     }
     const rows = new Map<string, [EntryKey, Entry & { forms: Form[] }]>();
     for (const [k, entry] of this.entries) rows.set(k, [[entry.kind, entry.name], { ...entry, forms: [] }]);
-    for (const [form_key, form] of sorted(this.forms.values(), ([form_key]) => form_order(form_key))) {
+    for (const [form_key, form] of [...this.forms.values()].sort(([a], [b]) => compare_forms(a, b))) {
       rows.get(key(form_key.slice(0, 2)))![1].forms.push(form);
-      void form_key;
     }
     return new Map<string, unknown>([
       ['catalogues_sha256', this.fingerprints],
       ['scan', options],
       ['fixture_scan_failures', this.fixture_scan_failures],
-      ['apis', sorted(rows.values(), ([entry_key]) => entry_key).map(([, row]) => row)],
+      [
+        'apis',
+        [...rows.values()]
+          .sort(
+            ([[kindA, nameA]], [[kindB, nameB]]) => compareCodePoints(kindA, kindB) || compareCodePoints(nameA, nameB),
+          )
+          .map(([, row]) => row),
+      ],
     ]);
   }
 }
 
-export function form_order(form_key: FormKey): unknown[] {
-  return [...form_key.slice(0, 3), form_key[3] || ''];
+/** Forms by kind, name, arity and variant (none first). */
+export function compare_forms(a: FormKey, b: FormKey): number {
+  return (
+    compareCodePoints(a[0], b[0]) ||
+    compareCodePoints(a[1], b[1]) ||
+    a[2] - b[2] ||
+    compareCodePoints(a[3] ?? '', b[3] ?? '')
+  );
 }
 
-// any: a form as json.loads gives it back
-export function form_label(form: any): string {
+export function form_label(form: Form): string {
   const arity = form.arity;
   return form.variant || `${arity} ${arity === 1 ? 'argument' : 'arguments'}`;
 }
 
-/** f"{n:,}" */
+/** n with commas between groups of three digits. */
 function thousands(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
-// any: the report as json.loads gives it back
-export function render_markdown(report: any): string {
-  const coverage = report.api_coverage;
-  const apis: any[] = coverage.apis; // any: as above
+/** text broken into lines of at most 88 characters. */
+function fill(text: string): string {
+  return wrapText(text, 88).join('\n');
+}
 
-  const observed = (api: any): boolean => api.forms.some((form: any) => form.occurrences); // any: as above
+/** The parts of a check_corpus report that render_markdown reads. */
+type CoverageReport = {
+  counts: Record<string, number>;
+  api_coverage: { scan: { corpus: string }; apis: (Entry & { forms: Form[] })[] };
+};
+
+export function render_markdown(report: CoverageReport): string {
+  const coverage = report.api_coverage;
+  const apis = coverage.apis;
+
+  const observed = (api: (typeof apis)[number]): boolean => api.forms.some((form) => form.occurrences);
 
   const lines: string[] = [
     '# API coverage',
@@ -648,7 +670,7 @@ export function render_markdown(report: any): string {
     'counts, and example source locations. See the [scan command](README.md#api-coverage)',
     'to reproduce it.',
     '',
-    `The \`${new PyPath(coverage.scan.corpus).name}\` corpus scan passed strict C99 checking ` +
+    `The \`${nodePath.basename(coverage.scan.corpus)}\` corpus scan passed strict C99 checking ` +
       `for ${thousands(report.counts.translated ?? 0)} units.`,
     '',
     '| Catalogue | Entries | Recognized in T24 | No recognized call in T24 |',
@@ -662,10 +684,8 @@ export function render_markdown(report: any): string {
     const found = entries.filter(observed).length;
     lines.push(`| ${title} | ${entries.length} | ${found} | ${entries.length - found} |`);
   }
-  const cited = apis.filter((api) => api.forms.some((form: any) => form.runtime_evidence)).length; // any: as above
-  const fixture_references = apis.filter(
-    (api) => api.forms.some((form: any) => form.snippet_references.length), // any: as above
-  ).length;
+  const cited = apis.filter((api) => api.forms.some((form) => form.runtime_evidence)).length;
+  const fixture_references = apis.filter((api) => api.forms.some((form) => form.snippet_references.length)).length;
   lines.push(
     '',
     `Reviewed runtime assertions are linked for ${cited} APIs. Repo snippets`,
@@ -687,7 +707,7 @@ export function render_markdown(report: any): string {
     }
   }
 
-  const gaps: [string, any][] = []; // any: as above
+  const gaps: [string, Form][] = [];
   for (const api of apis) {
     for (const form of api.forms) {
       if (form.units && !form.runtime_evidence && !form.snippet_references.length) gaps.push([api.name, form]);
@@ -705,7 +725,7 @@ export function render_markdown(report: any): string {
       '| API | Form | T24 units |',
       '|---|---|---:|',
     );
-    for (const [name, form] of sorted(gaps, (item) => -item[1].units).slice(0, 10)) {
+    for (const [name, form] of gaps.sort((a, b) => b[1].units - a[1].units).slice(0, 10)) {
       lines.push(`| \`${name}\` | ${form_label(form)} | ${form.units} |`);
     }
   }
@@ -721,14 +741,14 @@ export function render_markdown(report: any): string {
       [false, 'with no recognized call in T24'],
     ] as const) {
       const names = entries.filter((api) => observed(api) === found).map((api) => `\`${api.name}\``);
-      lines.push('', `### ${title} ${label}`, '', fill(names.join(', ') || 'None.', 88));
+      lines.push('', `### ${title} ${label}`, '', fill(names.join(', ') || 'None.'));
     }
   }
   const outside = apis
     .filter((api) => api.declaration === null && observed(api))
     .map((api) => `\`${api.name}\` (${api.kind})`);
   if (outside.length) {
-    lines.push('', '### Recognized calls outside the catalogues', '', fill(outside.join(', '), 88));
+    lines.push('', '### Recognized calls outside the catalogues', '', fill(outside.join(', ')));
   }
   lines.push(
     '',
@@ -744,51 +764,30 @@ export function render_markdown(report: any): string {
   return lines.join('\n');
 }
 
-const DESCRIPTION = 'Aggregate API observations from the corpus checker and render COVERAGE.md.';
-
-/** argparse with its default HelpFormatter, for this parser's two
- * actions: the invocations padded to the longest, help beside them. */
-class Parser extends ArgumentParser {
-  override formatHelp(): string {
-    const rows = (actions: readonly { optionStrings: string[]; dest: string; help?: string }[]) => {
-      const invocation = (a: (typeof actions)[number]) =>
-        a.optionStrings.length ? a.optionStrings.join(', ') : a.dest;
-      const width = Math.max(...this.actions.map(invocation).map((s) => s.length));
-      return actions.map((a) => `  ${invocation(a).padEnd(width)}  ${a.help ?? ''}`).join('\n');
-    };
-    return (
-      [
-        this.formatUsage().trimEnd(),
-        this.description,
-        `positional arguments:\n${rows(this.groups[0]!.actions)}`,
-        `options:\n${rows(this.groups[1]!.actions)}`,
-      ].join('\n\n') + '\n'
-    );
-  }
-}
+const COMMAND = {
+  name: 'api_coverage.ts',
+  usage: 'REPORT',
+  description: 'Aggregate API observations from the corpus checker and render COVERAGE.md.',
+  options: {},
+  positionals: {
+    name: 'REPORT',
+    min: 1,
+    max: 1,
+    help: 'The JSON report of check_corpus.ts --api-catalogue.',
+  },
+};
 
 function main(argv: readonly string[]): number {
-  const parser = new Parser(path.basename(process.argv[1] ?? 'api_coverage.ts'), DESCRIPTION, '');
-  parser.addArgument(null, {
-    optionStrings: [],
-    dest: 'report',
-    nargs: null,
-    kind: 'store',
-    type: 'path',
-    required: true,
-    help: 'JSON report from check_corpus.py --api-catalogue',
-  });
-  let args: Record<string, unknown>;
+  let report: string;
   try {
-    args = parser.parseArgs(argv);
+    [report] = parseCommandLine(COMMAND, argv).positionals as [string];
   } catch (error) {
-    if (error instanceof CliExit) return error.exitCode;
+    if (error instanceof CommandLineExit) return error.exitCode;
     throw error;
   }
-  host().writeStdout(render_markdown(JSON.parse(readText(String(args.report), 'utf-8'))));
+  // A JSON boundary: the report check_corpus.ts wrote.
+  host().writeStdout(render_markdown(JSON.parse(readText(report, 'utf-8')) as CoverageReport));
   return 0;
 }
 
 if (import.meta.main) process.exit(main(process.argv.slice(2)));
-
-export { PyOSError, Utf8DecodeError };
