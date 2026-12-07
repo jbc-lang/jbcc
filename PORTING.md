@@ -1,5 +1,9 @@
 # Porting guide: compiler.py to TypeScript
 
+> These rules governed the literal port (phases 2–5 of TS-REWRITE.md).
+> TS-ALIGNMENT.md replaces them: new code follows TypeScript conventions,
+> and only the generated C and the diagnostics must stay byte-identical.
+
 Rules for translating `src/jbcc/compiler.py` (the frozen reference) into
 `src/**/*.ts`. The acceptance criterion is byte-identical output, so the
 port is a **literal, function-for-function translation**. TS-REWRITE.md
