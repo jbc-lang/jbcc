@@ -3,40 +3,22 @@
 
 import { Compiler, factKey, isStop } from './compiler.ts';
 import { type Expr, type Token, printStderr } from '../core.ts';
-import {
-  CONCATENATION,
-  OUTPUT_END,
-  RECORD_READS,
-  RECORD_VARIABLES,
-  RESERVED_WORDS,
-  SEQUENTIAL_CHECKED,
-  TAFC_FILE_VARIABLE_STATEMENTS,
-} from '../tables.ts';
+import { CONCATENATION, OUTPUT_END, RESERVED_WORDS } from '../tables.ts';
 import { ForAssignments } from '../matrix.ts';
-import { cString } from '../text.ts';
 import { addAll, difference, intersection, retainAll, union } from './sets.ts';
-import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
+import { matrixSlot } from './matrices.ts';
 import { componentConstant } from './calls.ts';
+import { fileErrorArm, fileSetting } from './files.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
-    recordReadDestination(): [string | null, string];
-    readvStatement(): void;
-    matrixFileStatement(): void;
-    fileKey(opening?: Token | null): [Expr, Expr];
-    fieldFileKey(): [Expr, Expr, Expr];
-    readRecordStatement(): void;
-    recordReadArms(opening: Token, status: string, setting?: Expr): void;
     selectList(keyword: string, options?: { quotedNumber?: boolean }): string;
     listOperand(assigning?: boolean, maximum?: number, options?: { quotedNumber?: boolean }): string;
     clearselectStatement(): void;
     savedListStatement(): void;
     selectStatement(): void;
     readnextCall(): string;
-    closeStatement(): void;
-    statusStatement(): void;
-    openStatement(): void;
-    writeStatement(): void;
+
     caseStatement(): void;
     reportStatement(): void;
     printerStatement(): void;
@@ -57,235 +39,6 @@ declare module './compiler.ts' {
     ioctlExpression(): string;
   }
 }
-
-Compiler.prototype.recordReadDestination = function (this: Compiler): [string | null, string] {
-  if (this.word === '@') {
-    this.advance();
-    if (!RECORD_VARIABLES.has(this.word)) {
-      this.error('expected @ID, @RECORD or @FILENAME as a record read destination');
-    }
-    const slot = RECORD_VARIABLES.get(this.word)!;
-    this.advance();
-    return [null, slot];
-  }
-  const target = this.identifier();
-  return [target.word, this.variableSlot(target)];
-};
-
-Compiler.prototype.readvStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.advance();
-  const [target, out] = this.recordReadDestination();
-  this.expect('FROM');
-  const [handle, key, field] = this.fieldFileKey();
-  const setting = this.fileSetting();
-  const status = `readv_status_${this.temporaries}`;
-  this.temporaries += 1;
-  const update =
-    new Map<string, number>([
-      ['READVU', 1],
-      ['READVL', 2],
-    ]).get(opening.word) ?? 0;
-  this.emit(
-    `int ${status} = jbc_read_field(${handle}, ${key}, ${field}, &${out}, ` +
-      `${setting}, ${update}, ${this.location(opening)});`,
-  );
-  if (target !== null) {
-    this.assigned.add(target);
-  }
-  this.recordReadArms(opening, status);
-};
-
-Compiler.prototype.matrixFileStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.advance();
-  const target = matrixName(this);
-  const matrix = checkedMatrix(this, target);
-  const writing = opening.word === 'MATWRITE' || opening.word === 'MATWRITEU';
-  if (writing) {
-    if (this.word !== 'TO' && this.word !== 'ON') {
-      this.error('expected TO or ON after MATWRITE matrix');
-    }
-    this.advance();
-  } else {
-    this.expect('FROM');
-  }
-  const [handle, key] = this.fileKey(opening);
-  const setting = this.fileSetting();
-  const args = `${handle}, ${key}, ${matrix.base}, ${matrix.rank}, ${matrix.limits}`;
-  if (!writing) {
-    const status = `matread_status_${this.temporaries}`;
-    this.temporaries += 1;
-    const update = opening.word === 'MATREADU' ? 1 : 0;
-    this.emit(`int ${status} = jbc_matread(${args}, ${matrix.count}, ${setting}, ${update});`);
-    this.recordReadArms(opening, status);
-    return;
-  }
-  const keepLock = opening.word === 'MATWRITEU' ? 1 : 0;
-  const call = `jbc_matwrite(${args}, ${setting}, ${keepLock}, ${cString(target.word)}, ${this.location(opening)})`;
-  if (this.word === 'ON') {
-    this.advance();
-    this.expect('ERROR');
-    const status = `matwrite_status_${this.temporaries}`;
-    this.temporaries += 1;
-    this.emit(`int ${status} = ${call};`);
-    this.emit(`if (${status} != 0 && ${status} != 128) {`);
-    const before = new Set<string>(this.assigned);
-    this.clause(opening);
-    retainAll(this.assigned, before);
-    this.emit('}');
-  } else if (String(setting) === 'NULL') {
-    this.emit(`if (${call}) ${this.fileFailed(opening)}`);
-  } else {
-    this.emit(`${call};`);
-  }
-};
-
-Compiler.prototype.fileKey = function (this: Compiler, opening: Token | null = null): [Expr, Expr] {
-  const start = this.current;
-  const key = this.expression();
-  if (this.word === ',') {
-    if (
-      opening !== null &&
-      opening !== undefined &&
-      TAFC_FILE_VARIABLE_STATEMENTS.has(opening.word) &&
-      !(
-        start.kind === 'name' &&
-        (start.equals(this.previous) || (this.matrices.has(start.word) && this.previous!.word === ')'))
-      )
-    ) {
-      this.tafcRejects(`a file after ${opening.word} that is not a variable`, start);
-    }
-    this.handleName(start);
-    this.advance();
-    return [key, this.expression()];
-  }
-  this.handleName();
-  return ['jbc_default_file.value', key];
-};
-
-Compiler.prototype.fieldFileKey = function (this: Compiler): [Expr, Expr, Expr] {
-  const start = this.current;
-  let key: Expr = this.expression();
-  const previous = this.previous;
-  this.expect(',');
-  let field: Expr = this.expression();
-  let handle: Expr = 'jbc_default_file.value';
-  this.handleName();
-  if (this.word === ',') {
-    this.advance();
-    this.fileHandleName = start.equals(previous) && start.kind === 'name' ? cString(start.word) : cString('(UNKNOWN)');
-    [handle, key, field] = [key, field, this.expression()];
-  }
-  return [handle, key, field];
-};
-
-Compiler.prototype.readRecordStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.advance();
-  const [target, out] = this.recordReadDestination();
-  this.expect('FROM');
-  const [handle, key] = this.fileKey(opening);
-  const setting = this.fileSetting();
-  // READL takes a shared lock; within one process it holds the record
-  // as READU does (TAFC PB201214, tests/tafc/shared-locks.b).
-  const update = opening.word === 'READU' || opening.word === 'READXMLU' || opening.word === 'READL';
-  if (update && this.word === 'WAIT') {
-    this.error('READU WAIT requires a backend with timed locks');
-  }
-  const status = `read_status_${this.temporaries}`;
-  this.temporaries += 1;
-  if (opening.word === 'READXML' || opening.word === 'READXMLU') {
-    // The transform uses the file's DICT @READXML style sheet.
-    const reason = cString(`${opening.word} requires an XML backend`);
-    this.emit(
-      `int ${status} = jbc_readxml(${handle}, ${key}, &${out}, ${setting}, ` + `${reason}, ${this.location(opening)});`,
-    );
-    if (target !== null) {
-      this.assigned.add(target);
-    }
-    this.recordReadArms(opening, status);
-    return;
-  }
-  const fn = opening.word === 'READL' ? 'jbc_readl' : update ? 'jbc_readu' : 'jbc_read_record';
-  this.emit(`int ${status} = ${fn}(${handle}, ${key}, &${out}, ${setting});`);
-  if (target !== null) {
-    this.assigned.add(target);
-  }
-  this.recordReadArms(opening, status);
-};
-
-Compiler.prototype.recordReadArms = function (
-  this: Compiler,
-  opening: Token,
-  status: string,
-  setting: Expr = 'NULL',
-): void {
-  const before = new Set<string>(this.assigned);
-  const branches: Set<string>[] = [];
-  if (this.word === 'ON') {
-    this.advance();
-    this.expect('ERROR');
-    this.emit(`if (${status} > 128) {`);
-    this.clause(opening, new Set(['LOCKED', 'THEN', 'ELSE', '\n']));
-    branches.push(this.assigned);
-    this.assigned = new Set<string>(before);
-    this.emit('} else {');
-    this.depth += 1;
-  } else if (opening.word === 'OSREAD') {
-    this.emit(`if (${status} > 128) jbc_numeric_error(${this.location(opening)}, "OSREAD failed");`);
-  } else if (RECORD_READS.has(opening.word) || SEQUENTIAL_CHECKED.has(opening.word)) {
-    const args = this.fileFailureArguments(opening);
-    this.emit(`if (${status} > 128) jbc_check_file(${args});`);
-  }
-  const sequentialOpen = ['OPENSEQ', 'OPENDEV', 'OSOPEN', 'DELETESEQ'].includes(opening.word);
-  if (
-    sequentialOpen ||
-    ['READU', 'READL', 'READXMLU', 'READVU', 'READVL', 'MATREADU', 'RECORDLOCKU'].includes(opening.word)
-  ) {
-    if (this.word === 'LOCKED') {
-      this.advance();
-      this.emit(`if (${status} == JBC_LOCKED) {`);
-      this.clause(opening, new Set(['THEN', 'ELSE', '\n']));
-      branches.push(this.assigned);
-      this.assigned = new Set<string>(before);
-      this.emit('} else {');
-      this.depth += 1;
-    } else if (!sequentialOpen) {
-      // Without LOCKED the statement waits for another process.
-      // The call was emitted before the arms were seen, so the
-      // flag goes around it now, on its line: the jump sites
-      // count the lines of the body.
-      const declaration = `int ${status} = `;
-      for (let at = this.body.length - 1; at > -1; at--) {
-        if (this.body[at]!.trimStart().startsWith(declaration)) {
-          this.body[at] = `jbc_lock_waits = 1; ${this.body[at]!.trimStart()} ` + 'jbc_lock_waits = 0;';
-          break;
-        }
-      }
-      this.emit(
-        `if (${status} == JBC_LOCKED) jbc_numeric_error(${this.location(opening)}, ` +
-          `"${opening.word} cannot wait for a simulated foreign lock");`,
-      );
-    }
-  }
-  if (opening.word === 'RECORDLOCKU' && !this.tafcArm('RECORDLOCKU')) {
-    if (String(setting) === 'NULL') {
-      this.emit(`if (${status}) ${this.fileFailed(opening)}`);
-    }
-  } else if (['WEOFSEQ', 'FLUSH', 'NOBUF'].includes(opening.word) && this.word !== 'THEN' && this.word !== 'ELSE') {
-    if (String(setting) === 'NULL') {
-      this.emit(`if (${status}) ${this.fileFailed(opening)}`);
-    }
-  } else {
-    this.conditionalArms(opening, `!${status}`);
-  }
-  for (const branch of [...branches].reverse()) {
-    this.depth -= 1;
-    this.emit('}');
-    retainAll(this.assigned, branch);
-  }
-};
 
 Compiler.prototype.selectList = function (
   this: Compiler,
@@ -363,7 +116,7 @@ Compiler.prototype.savedListStatement = function (this: Compiler): void {
   if (opening.word === 'GETLIST') {
     const name = this.temporary(this.expression());
     const dest = this.selectList('TO');
-    const setting = this.fileSetting();
+    const setting = fileSetting(this);
     this.conditionalArms(opening, `jbc_readlist(${name}, ${dest}, ${setting})`);
     return;
   }
@@ -374,8 +127,8 @@ Compiler.prototype.savedListStatement = function (this: Compiler): void {
     }
     this.advance();
     const name = this.expression();
-    const setting = this.fileSetting();
-    this.fileErrorArm(opening, `jbc_writelist(${value}, ${name}, ${setting})`, setting);
+    const setting = fileSetting(this);
+    fileErrorArm(this, opening, `jbc_writelist(${value}, ${name}, ${setting})`, setting);
     return;
   }
   const target = this.identifier();
@@ -389,7 +142,7 @@ Compiler.prototype.savedListStatement = function (this: Compiler): void {
       name = this.expression();
     }
   }
-  const setting = this.fileSetting();
+  const setting = fileSetting(this);
   this.assigned.add(target.word);
   this.conditionalArms(opening, `jbc_readlist_from(${name}, &${slot}, ${setting})`);
 };
@@ -410,15 +163,15 @@ Compiler.prototype.selectStatement = function (this: Compiler): void {
     }
   }
   const dest = this.selectList('TO');
-  const setting = this.fileSetting();
+  const setting = fileSetting(this);
   if (sortedSelection) {
-    this.fileErrorArm(opening, `jbc_sselect(${source}, ${dest}, ${setting})`, setting);
+    fileErrorArm(this, opening, `jbc_sselect(${source}, ${dest}, ${setting})`, setting);
     return;
   }
   const call = `jbc_select(${source}, ${dest}, ${setting})`;
   if (this.word === 'ON') {
     // TAFC PB201214 takes ON ERROR after SELECT too.
-    this.fileErrorArm(opening, call, setting);
+    fileErrorArm(this, opening, call, setting);
   } else if (String(setting) === 'NULL') {
     this.emit(`if (!${call}) jbc_numeric_error(${this.location(opening)}, "SELECT requires an open default file");`);
   } else {
@@ -447,127 +200,12 @@ Compiler.prototype.readnextCall = function (this: Compiler): string {
     this.assigned.add(target.word);
   }
   const source = this.selectList('FROM');
-  const setting = this.fileSetting();
+  const setting = fileSetting(this);
   // A Token is a non-empty tuple, so `if key:` is a None test.
   if (key !== null) {
     this.assigned.add(key.word);
   }
   return `jbc_readnext(${source}, &${out}, ${mv}, ${setting}, ${this.location(opening)})`;
-};
-
-Compiler.prototype.closeStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.advance();
-  let multiple = false;
-  while (true) {
-    const target = this.identifier();
-    const slot = this.variableSlot(target);
-    const call = `jbc_close_file(&${slot})`;
-    if (!multiple && this.word === 'ON') {
-      this.advance();
-      this.expect('ERROR');
-      this.emit(`if (!${call}) {`);
-      const before = new Set<string>(this.assigned);
-      this.clause(opening);
-      retainAll(this.assigned, before);
-      this.emit('}');
-      return;
-    }
-    // CLOSE of a variable that holds no file does nothing, as in
-    // TAFC PB201214 (tests/tafc/close-not-file.b).
-    this.emit(`${call};`);
-    if (this.word !== ',') {
-      return;
-    }
-    this.advance();
-    multiple = true;
-  }
-};
-
-Compiler.prototype.statusStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.advance();
-  const target = this.identifier();
-  const slot = this.variableSlot(target);
-  this.expect('FROM');
-  const handle = this.expression();
-  const setting = this.fileSetting();
-  this.assigned.add(target.word);
-  this.usesSession = true; // field 30 is the user
-  const call = `jbc_file_status(${handle}, &${slot}, ${setting}, ${this.location(opening)})`;
-  this.conditionalArms(opening, call);
-};
-
-Compiler.prototype.openStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.usesHashedFiles = true;
-  this.advance();
-  let section: Expr = '""';
-  let name = this.expression();
-  if (this.word === ',') {
-    this.advance();
-    section = this.temporary(name);
-    name = this.expression();
-  }
-  let slot = 'jbc_default_file';
-  let scope = 'NULL';
-  if (this.word === 'TO') {
-    this.advance();
-    const settingClause =
-      (this.word as string) === 'SETTING' &&
-      this.following!.kind === 'name' &&
-      !['THEN', 'ELSE', 'SETTING', 'ON'].includes(this.following!.word);
-    const errorClause = (this.word as string) === 'ON' && this.following!.word === 'ERROR';
-    if ((this.word as string) !== 'THEN' && (this.word as string) !== 'ELSE' && !settingClause && !errorClause) {
-      const target = this.identifier();
-      slot = this.variableSlot(target);
-      this.assigned.add(target.word);
-      const matrix = this.matrices.get(target.word);
-      if (
-        this.routine &&
-        !this.formals.has(target.word) &&
-        !this.commonScalars.has(target.word) &&
-        !(matrix && matrix!.commonBlock !== null && matrix!.commonBlock !== undefined)
-      ) {
-        this.opensLocalFiles = true;
-        scope = 'frame';
-      }
-    }
-  }
-  const setting = this.fileSetting();
-  const status = `open_status_${this.temporaries}`;
-  this.temporaries += 1;
-  this.emit(`int ${status} = jbc_open_file(${section}, ${name}, &${slot}, ${scope}, ${setting});`);
-  this.recordReadArms(opening, status);
-};
-
-Compiler.prototype.writeStatement = function (this: Compiler): void {
-  const opening = this.current;
-  this.advance();
-  const op = opening.word;
-  const value = this.expression();
-  if (this.word !== 'ON' && this.word !== 'TO') {
-    this.error(`expected ON or TO after ${op} value`);
-  }
-  this.advance();
-  if (op === 'WRITEV' || op === 'WRITEVU') {
-    const [handle, key, field] = this.fieldFileKey();
-    const setting = this.fileSetting();
-    const keepLock = op === 'WRITEVU' ? 1 : 0;
-    const call =
-      `jbc_write_field(${handle}, ${key}, ${field}, ${value}, ${setting}, ` + `${keepLock}, ${this.location(opening)})`;
-    this.fileErrorArm(opening, call, setting);
-    return;
-  }
-  const [handle, key] = this.fileKey(opening);
-  const setting = this.fileSetting();
-  const keepLock = op === 'WRITEU' ? 1 : 0;
-  const call = `jbc_write_record(${handle}, ${key}, ${value}, ${setting}, ${keepLock})`;
-  if (op === 'WRITE' && this.tafcArm('WRITE')) {
-    this.conditionalArms(opening, call);
-  } else {
-    this.fileErrorArm(opening, call, setting);
-  }
 };
 
 Compiler.prototype.caseStatement = function (this: Compiler): void {

@@ -15,6 +15,7 @@ import {
   kindString,
 } from '../render.ts';
 import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
+import { fileErrorArm } from './files.ts';
 
 export function parameter(c: Compiler): [Token, boolean] {
   const isMatrix = c.word === 'MAT';
@@ -135,7 +136,7 @@ export function calljStatement(c: Compiler): void {
   const result = '&' + c.variableSlot(target);
   c.assigned.add(target.word);
   const call = `jbc_callj(${className}, ${method}, ${argument}, ${result}, ${c.location(opening)})`;
-  c.fileErrorArm(opening, call, result);
+  fileErrorArm(c, opening, call, result);
 }
 
 export function functionCall(c: Compiler): string | null {

@@ -35,6 +35,25 @@ import {
   subroutineName,
   utfCall,
 } from './calls.ts';
+import {
+  clearfileStatement,
+  closeStatement,
+  deleteStatement,
+  fileErrorArm,
+  fileKey,
+  fileLockStatement,
+  fileSetting,
+  matrixFileStatement,
+  openStatement,
+  readRecordStatement,
+  readvStatement,
+  recordReadArms,
+  sequentialStatement,
+  statusStatement,
+  tapeStatement,
+  transactionStatement,
+  writeStatement,
+} from './files.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
@@ -66,7 +85,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.matrixFileStatement();
+    matrixFileStatement(this);
   } else if (this.word === 'MATBUILD') {
     matbuildStatement(this);
   } else if (
@@ -200,9 +219,9 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
     !(this.matrices.has(this.word) && this.following!.word === '(')
   ) {
-    this.transactionStatement();
+    transactionStatement(this);
   } else if (this.word === 'TRANSACTION' && ['START', 'COMMIT', 'ABORT'].includes(this.following!.word)) {
-    this.transactionStatement();
+    transactionStatement(this);
   } else if (
     ['STOP', 'ABORT'].includes(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&
@@ -215,16 +234,16 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
     if (['DELETE', 'DELETEU'].includes(this.word)) {
-      this.deleteStatement();
+      deleteStatement(this);
     } else {
-      this.clearfileStatement();
+      clearfileStatement(this);
     }
   } else if (
     ['FILELOCK', 'FILEUNLOCK'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.fileLockStatement();
+    fileLockStatement(this);
   } else if (
     this.word === 'RELEASE' &&
     !this.matrices.has(this.word) &&
@@ -233,10 +252,10 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     const opening = this.current;
     this.advance();
     const onError = (this.word as string) === 'ON' && this.following!.word === 'ERROR';
-    const [handle, key] = onError || !this.word || OUTPUT_END.has(this.word) ? ['NULL', 'NULL'] : this.fileKey();
+    const [handle, key] = onError || !this.word || OUTPUT_END.has(this.word) ? ['NULL', 'NULL'] : fileKey(this);
     const call = `jbc_release_lock(${handle}, ${key})`;
     if ((this.word as string) === 'ON') {
-      this.fileErrorArm(opening, `jbc_file_succeeded(${call})`, 'NULL');
+      fileErrorArm(this, opening, `jbc_file_succeeded(${call})`, 'NULL');
     } else {
       this.emit(`${call};`);
     }
@@ -247,25 +266,25 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     const opening = this.current;
     this.advance();
-    const [handle, key] = this.fileKey();
-    const setting = this.fileSetting();
+    const [handle, key] = fileKey(this);
+    const setting = fileSetting(this);
     const status = `lock_status_${this.temporaries}`;
     this.temporaries += 1;
     this.emit(`int ${status} = jbc_recordlocku(${handle}, ${key}, ${setting});`);
-    this.recordReadArms(opening, status, setting);
+    recordReadArms(this, opening, status, setting);
   } else if (
     this.word === 'READ' ||
     (['READU', 'READL', 'READXML', 'READXMLU'].includes(this.word) &&
       !this.matrices.has(this.word) &&
       !ASSIGNMENT_PREFIXES.has(this.following!.word))
   ) {
-    this.readRecordStatement();
+    readRecordStatement(this);
   } else if (
     ['READV', 'READVU', 'READVL'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.readvStatement();
+    readvStatement(this);
   } else if (
     ['READLIST', 'WRITELIST', 'GETLIST', 'DELETELIST'].includes(this.word) &&
     !this.matrices.has(this.word) &&
@@ -280,7 +299,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.advance();
     const source = this.temporary(this.expression());
     const dest = this.selectList('TO', { quotedNumber: true });
-    const setting = this.fileSetting();
+    const setting = fileSetting(this);
     this.emit(`jbc_formlist(${source}, ${dest}, ${setting});`);
   } else if (
     this.word === 'SELECTE' &&
@@ -289,7 +308,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   ) {
     this.advance();
     const dest = this.selectList('TO', { quotedNumber: true });
-    const setting = this.fileSetting();
+    const setting = fileSetting(this);
     this.emit(`jbc_selecte(${dest}, ${setting});`);
   } else if (
     (SELECT_WORDS.has(this.word) || this.word === 'READNEXT' || this.word === 'CLEARSELECT') &&
@@ -309,7 +328,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.tapeStatement();
+    tapeStatement(this);
   } else if (
     [
       'OPENSEQ',
@@ -340,23 +359,23 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.sequentialStatement();
+    sequentialStatement(this);
   } else if (
     this.word === 'OPEN' ||
     (this.word === 'OPENPATH' && !this.matrices.has(this.word) && !ASSIGNMENT_PREFIXES.has(this.following!.word))
   ) {
-    this.openStatement();
+    openStatement(this);
   } else if (this.word === 'CLOSE' && !this.matrices.has(this.word) && !ASSIGNMENT_PREFIXES.has(this.following!.word)) {
-    this.closeStatement();
+    closeStatement(this);
   } else if (this.word === 'STATUS' && this.following!.kind === 'name' && !this.matrices.has(this.word)) {
-    this.statusStatement();
+    statusStatement(this);
   } else if (
     this.word === 'WRITE' ||
     (['WRITEU', 'WRITEV', 'WRITEVU'].includes(this.word) &&
       !this.matrices.has(this.word) &&
       !ASSIGNMENT_PREFIXES.has(this.following!.word))
   ) {
-    this.writeStatement();
+    writeStatement(this);
   } else if (this.word === 'BEGIN') {
     this.caseStatement();
   } else if (this.word === 'CALL') {
