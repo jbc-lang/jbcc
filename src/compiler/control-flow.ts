@@ -8,6 +8,7 @@ import { LOOP_BOUNDARIES, OUTPUT_END, RESERVED_WORDS } from '../tables.ts';
 import { addAll, difference, intersection, retainAll, union } from './sets.ts';
 import { ForAssignments } from '../matrix.ts';
 import { arithmetic, expression, recordedExpression, replayedExpression } from './expressions.ts';
+import { sequence, statementBoundaryIsTarget } from './statements.ts';
 
 export function conditional(c: Compiler): void {
   const opening = c.current;
@@ -79,7 +80,7 @@ export function conditionalArms(
 }
 
 export function clause(c: Compiler, opening: Token | null, inlineStops: Set<string> | null = null): void {
-  if (c.word === 'END' && !c.statementBoundaryIsTarget()) {
+  if (c.word === 'END' && !statementBoundaryIsTarget(c)) {
     c.advance();
     return;
   }
@@ -88,14 +89,14 @@ export function clause(c: Compiler, opening: Token | null, inlineStops: Set<stri
   c.depth += 1;
   if (c.word === '\n') {
     c.advance();
-    c.sequence(new Set(['END']), opening);
+    sequence(c, new Set(['END']), opening);
     c.expect('END');
   } else {
     const stops = union(
       inlineStops !== null && inlineStops.size > 0 ? inlineStops : new Set(['ELSE', '\n']),
       intersection(c.statementStops, LOOP_BOUNDARIES),
     );
-    c.sequence(stops, opening);
+    sequence(c, stops, opening);
   }
   c.depth -= 1;
 }
@@ -139,7 +140,7 @@ export function caseStatement(c: Compiler): void {
     c.emit(`if (jbc_truth(${condition})) {`);
     c.depth += 1;
     addAll(c.assigned, c.assignmentFacts.get(factKey(condition, true)) ?? []);
-    c.sequence(new Set(['CASE', 'END']), opening);
+    sequence(c, new Set(['CASE', 'END']), opening);
     if (!exhaustive && String(condition) !== '""' && String(condition) !== '"0"') {
       outcomes.push(c.assigned);
       addAll(possible, c.assigned);
@@ -195,7 +196,7 @@ export function guard(c: Compiler): Set<string> {
 export function guardedBody(c: Compiler, opening: Token, terminator: string): Set<string> | null {
   let exits: Set<string> | null = null;
   while (true) {
-    c.sequence(new Set(['WHILE', 'UNTIL', terminator]), opening);
+    sequence(c, new Set(['WHILE', 'UNTIL', terminator]), opening);
     if (c.word === terminator) {
       return exits;
     }
