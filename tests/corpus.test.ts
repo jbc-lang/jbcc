@@ -44,9 +44,27 @@ async function stdoutOf(command: readonly string[]): Promise<string> {
 }
 
 /** The JSON a command that must succeed prints. */
-// any: a JSON report
-async function reportOf(command: readonly string[]): Promise<any> {
-  return JSON.parse(await stdoutOf(command));
+/** check_corpus's JSON report, read without checks. */
+type Report = any; // any: a JSON report
+
+/** An include lookup of a file's report. */
+type IncludeLookup = { file: string; rule: string; target: string; status: string; resolved?: string; domain?: string };
+
+/** An API of the report's api_coverage, and its forms. */
+type ApiEntry = { kind: string; name: string; guide: string; nominal_arity: number; forms: ApiForm[] };
+type ApiForm = {
+  variant: string;
+  arity: number;
+  occurrences: number;
+  units: number;
+  c99_checked_units: number;
+  jbcc_support: string;
+  example: { unit: string; file: string; line: number; column: number };
+};
+
+/** The JSON report of a check_corpus command that must succeed. */
+async function reportOf(command: readonly string[]): Promise<Report> {
+  return JSON.parse(await stdoutOf(command)) as Report;
 }
 
 /** Make a SQLite catalog database from an SQL script. */
@@ -631,30 +649,24 @@ test.concurrent('corpus API coverage counts parsed calls by form', async () => {
   const fixture = path.join(ROOT, 'tests/corpus/api-coverage');
   const command = [...CHECK_CORPUS, path.join(fixture, 'corpus'), '--api-catalogue', path.join(fixture, 'spec')];
   const report = await reportOf(command);
-  const entries = new Map<
-    string,
-    any
-  > // any: the report's JSON
-  (
-    report.api_coverage.apis.map((api: any) => [`${api.kind}\0${api.name}`, api]), // any: as above
-  );
-  const entry = (kind: string, name: string) => entries.get(`${kind}\0${name}`);
+  const apis: ApiEntry[] = report.api_coverage.apis;
+  const entries = new Map(apis.map((api) => [`${api.kind}\0${api.name}`, api]));
+  const entry = (kind: string, name: string) => entries.get(`${kind}\0${name}`)!;
   expect(entry('expression', 'ABS').guide).toBe('https://jbc-lang.org/pages/abs.html');
   expect(entry('expression', 'ABS').nominal_arity).toBe(1);
-  expect(entry('expression', 'ABS').forms.some((form: any) => form.occurrences)).toBe(false); // any: as above
+  expect(entry('expression', 'ABS').forms.some((form) => form.occurrences)).toBe(false);
   expect(entry('defc', 'Unused').forms).toEqual([]);
   const bitorForms = entry('expression', 'BITOR').forms;
   expect(bitorForms.length).toBe(1);
-  const [bitor] = bitorForms;
-  const expected = { arity: 2, occurrences: 4, units: 3, c99_checked_units: 2 };
-  expect(Object.fromEntries(Object.keys(expected).map((k) => [k, bitor[k]]))).toEqual(expected);
+  const bitor = bitorForms[0]!;
+  expect([bitor.arity, bitor.occurrences, bitor.units, bitor.c99_checked_units]).toEqual([2, 4, 3, 2]);
   expect(bitor.example).toEqual({ unit: 'main.b', file: 'I_EXAMPLE', line: 1, column: 16 });
   const nativeForms = entry('defc', 'CExample').forms;
   expect(nativeForms.length).toBe(1);
-  const [native] = nativeForms;
+  const native = nativeForms[0]!;
   expect([native.occurrences, native.jbcc_support]).toEqual([1, 'backend required']);
   const forms = Object.fromEntries(
-    entry('expression', 'ENCRYPT').forms.map((form: any) => [form.variant, form.jbcc_support]), // any: as above
+    entry('expression', 'ENCRYPT').forms.map((form) => [form.variant, form.jbcc_support]),
   );
   expect(forms).toEqual({
     'method 1 (ROT13)': 'ROT13 implemented',
@@ -714,8 +726,7 @@ test.concurrent('corpus index resolves and reports component includes', async ()
     { kind: 'using', name: 'BB.Billing', file: main, line: 2, column: 8 },
   ]);
   const traces = files[main].include_lookups;
-  expect(traces.map((e: any) => [e.file, e.rule, e.resolved])).toEqual([
-    // any: the report's JSON
+  expect(traces.map((e: IncludeLookup) => [e.file, e.rule, e.resolved])).toEqual([
     [main, 'source directory', 'AA/Account/Private/I_Local'],
     [main, 'component', 'AA/Account/Public/I_Choice'],
     ['AA/Account/Public/I_Choice', 'release index', 'BB/Billing/Public/I_Global'],
@@ -753,8 +764,7 @@ test.concurrent('corpus generates domain inserts from catalogued classes', async
   const files = report.files;
   const uses = 'Shop/Shop_Orders/Source/Private/Uses.b';
   const domain = 'Shop/Shop_Orders/Definition/OrderDomain.domain';
-  expect(files[uses].include_lookups.map((e: any) => [e.target, e.status, e.domain ?? null])).toEqual([
-    // any: as above
+  expect(files[uses].include_lookups.map((e: IncludeLookup) => [e.target, e.status, e.domain ?? null])).toEqual([
     ['I_OrderService_Line', 'generated', domain],
     ['I_OrderService_Header', 'resolved', null],
   ]);
