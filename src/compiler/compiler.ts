@@ -10,6 +10,7 @@ import { directiveError } from '../lexer.ts';
 import { routineSignature, routineSymbol } from '../render.ts';
 import { cString } from '../text.ts';
 import type { CommonBlock, ForAssignments, Matrix } from '../matrix.ts';
+import { RuntimeFeatures } from './features.ts';
 import { parseUnit, renderUnit } from './unit.ts';
 
 /** api_call(token, arity, kind, form): the --api-scan hook. */
@@ -101,9 +102,8 @@ export class Compiler {
   gosubSites: Map<number, readonly number[]>;
   hasUnstructuredJumps: boolean;
   hasIndirectCall: boolean;
-  usesUtf: boolean;
-  usesCallonexit: boolean;
-  usesSubroutineExists: boolean;
+  /** The parts of the C runtime the unit uses. */
+  readonly features = new RuntimeFeatures();
   opensLocalFiles: boolean;
   forStack: number[];
   forAssignments: ForAssignments[];
@@ -126,25 +126,6 @@ export class Compiler {
   loopExitAssignments: Map<number, Set<string>>;
   loops: number;
   needsArguments: boolean;
-  usesSession: boolean;
-  usesUserstats: boolean;
-  usesStartupClock: boolean;
-  usesMath: boolean;
-  terminal: boolean;
-  usesSequential: boolean;
-  usesSavedLists: boolean;
-  usesHashedFiles: boolean;
-  usesReport: boolean;
-  usesHush: boolean;
-  usesSleep: boolean;
-  usesTimestamp: boolean;
-  usesExecute: boolean;
-  usesPutenv: boolean;
-  usesRegexp: boolean;
-  usesXml: boolean;
-  usesHostInfo: boolean;
-  usesCache: boolean;
-  usesChdir: boolean;
   hasGoto: boolean;
   setsPrecision: boolean;
   defaultPrecision: number | null;
@@ -239,9 +220,6 @@ export class Compiler {
     this.targets = new Map();
     this.calls = [];
     this.hasIndirectCall = false;
-    this.usesUtf = false;
-    this.usesCallonexit = false;
-    this.usesSubroutineExists = false;
     this.opensLocalFiles = false;
     this.references = [];
     this.gotoSites = new Map();
@@ -268,25 +246,6 @@ export class Compiler {
     this.loopExitAssignments = new Map();
     this.loops = 0;
     this.needsArguments = false;
-    this.usesSession = false;
-    this.usesUserstats = false;
-    this.usesStartupClock = false;
-    this.usesMath = false;
-    this.terminal = false;
-    this.usesSequential = false;
-    this.usesSavedLists = false;
-    this.usesHashedFiles = false;
-    this.usesReport = false;
-    this.usesHush = false;
-    this.usesSleep = false;
-    this.usesTimestamp = false;
-    this.usesExecute = false;
-    this.usesPutenv = false;
-    this.usesRegexp = false;
-    this.usesXml = false;
-    this.usesHostInfo = false;
-    this.usesCache = false;
-    this.usesChdir = false;
     this.hasGoto = false;
     this.setsPrecision = false;
     // The first PRECISION in a unit is its default from the start, as

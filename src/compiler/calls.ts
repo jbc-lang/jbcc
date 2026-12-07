@@ -193,7 +193,7 @@ export function subroutineExistsCall(c: Compiler): string {
   if (target !== null) {
     c.assigned.add(target);
   }
-  c.usesSubroutineExists = true;
+  c.features.subroutineExists = true;
   return `jbc_subroutine_exists(${name}, ${info})`;
 }
 
@@ -342,7 +342,7 @@ export function isUtfCall(c: Compiler, word: string): boolean {
  * UTF.addParam(X) needs: the test reads X back after UTF.runTest(). */
 export function utfCall(c: Compiler, { statement = false }: { statement?: boolean } = {}): string {
   const target = c.identifier();
-  c.usesUtf = true;
+  c.features.utf = true;
   const args = utfArguments(c);
   const vector = args.length > 0 ? `(jbc_utf_argument[]){${args.join(', ')}}` : 'NULL';
   const call = `jbc_utf(${cString(target.word.slice(4))}, ${args.length}, ${vector}, ` + `${c.location(target)})`;
@@ -482,7 +482,7 @@ export function runtimeCFunctionCall(c: Compiler, target: Token, count: number):
     c.error(`too ${many} arguments for DEFC '${target.word}'`, target);
   }
   c.recordApiCall(target, count, 'defc');
-  c.usesCache = true;
+  c.features.cache = true;
   // re.sub(r'(?<!^)(?=[A-Z])', '_', target.word[5:]).lower()
   const name = target.word
     .slice(5)

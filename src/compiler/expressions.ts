@@ -134,7 +134,7 @@ export function expressionTail(
     } else if (operator === 'MATCH' || operator === 'MATCHES') {
       call = `jbc_matches(${left}, ${right})`;
     } else if (operator === '^' || operator === '**') {
-      c.usesMath = true;
+      c.features.math = true;
       call = `jbc_pwr(${left}, ${right}, ${c.location(token)})`;
       const folded = foldConstants(operator, left, right);
       if (folded !== null && folded !== undefined) {
@@ -317,19 +317,19 @@ export function primary(c: Compiler, locateSource = false): Expr {
     if (c.word === 'DAY' || c.word === 'MONTH' || c.word === 'YEAR') {
       // The day of the month, the month and the two-digit year of
       // @DATE, as TAFC PB201214 gives them.
-      c.usesStartupClock = true;
+      c.features.startupClock = true;
       const part = c.word[0]!;
       c.advance();
       const value = c.temporary(`jbc_startup_date_part('${part}', ${c.location(target)})`);
       return postfix(c, value, locateSource);
     }
     if (c.word === 'UID') {
-      c.usesSession = true;
+      c.features.session = true;
       c.advance();
       return postfix(c, c.temporary('jbc_uid()'), locateSource);
     }
     if (c.word === 'DATE' || c.word === 'TIME') {
-      c.usesStartupClock = true;
+      c.features.startupClock = true;
       // DATE and TIME are ASCII, so toLowerCase is Python's lower().
       const fn = `jbc_startup_${c.word.toLowerCase()}`;
       c.advance();
@@ -337,12 +337,12 @@ export function primary(c: Compiler, locateSource = false): Expr {
       return postfix(c, value, locateSource);
     }
     if (c.word === 'WHO') {
-      c.usesSession = true;
+      c.features.session = true;
       c.advance();
       return postfix(c, c.temporary('jbc_login_name()'), locateSource);
     }
     if (c.word === 'LOGNAME' || c.word === 'ACCOUNT') {
-      c.usesSession = true;
+      c.features.session = true;
       c.advance();
       return postfix(c, c.temporary('jbc_account_name()'), locateSource);
     }
@@ -350,47 +350,47 @@ export function primary(c: Compiler, locateSource = false): Expr {
       if (c.word !== 'TERM.TYPE') {
         c.tafcRejects(`@${c.word}`);
       }
-      c.usesSession = true;
+      c.features.session = true;
       c.advance();
       return postfix(c, c.temporary('jbc_terminal_type()'), locateSource);
     }
     if (c.word === 'TTY' || c.word === 'USER.TYPE') {
-      c.usesSession = true;
+      c.features.session = true;
       c.advance();
       return postfix(c, c.temporary('jbc_terminal_name()'), locateSource);
     }
     if (c.word === 'LPTRHIGH') {
       c.hostOnly(c.current, '@LPTRHIGH');
-      c.usesReport = true;
+      c.features.report = true;
       c.advance();
       return postfix(c, c.temporary('jbc_lptrhigh()'), locateSource);
     }
     if (c.word === 'PATH') {
-      c.usesSession = true;
+      c.features.session = true;
       c.advance();
       return postfix(c, c.temporary(`jbc_account_path(${c.location(target)})`), locateSource);
     }
     if (c.word === 'PID') {
-      c.usesSession = true;
+      c.features.session = true;
       c.advance();
       return postfix(c, c.temporary('jbc_process_id()'), locateSource);
     }
     if (c.word === 'USER.ROOT') {
-      c.usesSession = true;
+      c.features.session = true;
       c.advance();
       return postfix(c, c.temporary('jbc_user_root()'), locateSource);
     }
     if (c.word === 'USERSTATS') {
       c.hostOnly(c.current, '@USERSTATS');
-      c.usesSession = true;
-      c.usesUserstats = true;
+      c.features.session = true;
+      c.features.userstats = true;
       c.needsArguments = true;
       c.advance();
       const call = `jbc_userstats(${c.location(target)})`;
       return postfix(c, c.temporary(call), locateSource);
     }
     if (c.word === 'USERNO' || c.word === 'USER.NO' || c.word === 'USER_NO' || c.word === 'UDTNO') {
-      c.usesSession = true;
+      c.features.session = true;
       c.advance();
       const value = c.temporary(`jbc_port_number(${c.location(target)})`);
       return postfix(c, value, locateSource);
@@ -405,7 +405,7 @@ export function primary(c: Compiler, locateSource = false): Expr {
       return postfix(c, c.temporary('jbc_timezone()'), locateSource);
     }
     if (c.word === 'PARASENTENCE') {
-      c.usesSession = true;
+      c.features.session = true;
       c.needsArguments = true;
       c.advance();
       return postfix(c, 'jbc_para_sentence()', locateSource);
@@ -463,7 +463,7 @@ export function primary(c: Compiler, locateSource = false): Expr {
   } else if (word === 'GETCWD' && c.following!.word === '(') {
     const opening = c.current;
     c.hostOnly(opening);
-    c.usesChdir = true;
+    c.features.chdir = true;
     c.advance();
     c.advance();
     const target = c.identifier();
@@ -578,7 +578,7 @@ export function primary(c: Compiler, locateSource = false): Expr {
       while (true) {
         const index = args.length;
         if (word === 'FILEINFO') {
-          c.usesSession = true; // field 30 is the user
+          c.features.session = true; // field 30 is the user
         }
         if (
           word === 'FILEINFO' &&
@@ -701,29 +701,29 @@ export function primary(c: Compiler, locateSource = false): Expr {
         ] as string[]
       ).includes(word)
     ) {
-      c.usesMath = true;
+      c.features.math = true;
     }
     if (word === 'REGEXP') {
-      c.usesRegexp = true;
+      c.features.regexp = true;
     }
     if (word === 'DELENV') {
       c.hostOnly(target);
-      c.usesPutenv = true;
+      c.features.putenv = true;
     }
     if (word === 'DIR' || word === 'GETUSERNAME' || word === 'GETUSERGROUP') {
       c.hostOnly(target);
-      c.usesHostInfo = true;
+      c.features.hostInfo = true;
     }
     if (word === 'CALLONEXIT') {
-      c.usesCallonexit = true;
+      c.features.callonexit = true;
     }
     if (word === 'PUTENV') {
       c.hostOnly(target);
-      c.usesPutenv = true;
+      c.features.putenv = true;
     }
     if (word === 'CHDIR') {
       c.hostOnly(target);
-      c.usesChdir = true;
+      c.features.chdir = true;
     }
     if (word === 'SENTENCE') {
       c.needsArguments = true;
@@ -734,7 +734,7 @@ export function primary(c: Compiler, locateSource = false): Expr {
     }
     if (word === 'KEYIN' || word === 'IN') {
       c.hostOnly(target);
-      c.terminal = true;
+      c.features.terminal = true;
       word = 'KEYIN';
       args.push(c.location(target));
     }
@@ -743,11 +743,11 @@ export function primary(c: Compiler, locateSource = false): Expr {
         word,
       )
     ) {
-      c.usesTimestamp = true;
+      c.features.timestamp = true;
     }
     if (word === 'SYSTEM') {
-      c.terminal = true;
-      c.usesSession = true;
+      c.features.terminal = true;
+      c.features.session = true;
       c.needsArguments = true;
     }
     if (
@@ -854,7 +854,7 @@ export function primary(c: Compiler, locateSource = false): Expr {
       word = 'CRYPT';
     }
     if (word === 'TRANS' || word === 'XLATE') {
-      c.usesHashedFiles = true;
+      c.features.hashedFiles = true;
     }
     if (word === 'XLATE') {
       word = 'TRANS';
@@ -979,7 +979,7 @@ export function indexExpressions(c: Compiler): Expr[] {
 }
 
 export function cursorExpression(c: Compiler, opening: Token): Expr {
-  c.terminal = true;
+  c.features.terminal = true;
   c.expect('(');
   const col = expression(c);
   let row: Expr = 'NULL';
@@ -1080,7 +1080,7 @@ export function xmlTransformExpression(c: Compiler): Expr {
   c.recordApiCall(opening, status === 'NULL' ? 2 : 3);
   const reason = cString(`${opening.word} requires an XML backend`);
   if (opening.word !== 'DYNTOXMLEXT') {
-    c.usesXml = true;
+    c.features.xml = true;
   }
   return c.temporary(`jbc_xml_transform(${value}, ${stylesheet}, ${status}, ${reason}, ${c.location(opening)})`);
 }

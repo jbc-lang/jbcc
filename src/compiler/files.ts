@@ -20,7 +20,7 @@ import { expression, ignoredExpression } from './expressions.ts';
 
 export function openStatement(c: Compiler): void {
   const opening = c.current;
-  c.usesHashedFiles = true;
+  c.features.hashedFiles = true;
   c.advance();
   let section: Expr = '""';
   let name = expression(c);
@@ -99,7 +99,7 @@ export function statusStatement(c: Compiler): void {
   const handle = expression(c);
   const setting = fileSetting(c);
   c.assigned.add(target.word);
-  c.usesSession = true; // field 30 is the user
+  c.features.session = true; // field 30 is the user
   const call = `jbc_file_status(${handle}, &${slot}, ${setting}, ${c.location(opening)})`;
   conditionalArms(c, opening, call);
 }
@@ -525,7 +525,7 @@ export function sequentialStatement(c: Compiler): void {
   c.hostOnly(opening);
   const op = opening.word;
   c.advance();
-  c.usesSequential = true;
+  c.features.sequential = true;
   let call: string;
   if (op === 'OPENSEQ' || op === 'OPENDEV' || op === 'OSOPEN') {
     const osopen = op === 'OSOPEN';

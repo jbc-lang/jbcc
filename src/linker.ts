@@ -6,6 +6,7 @@ import { joinPath, parentPath } from './paths.ts';
 import { ShellSyntaxError, joinShellWords, splitShellWords } from './shell.ts';
 import { compareCodePoints } from './jbc-text.ts';
 import { Compiler } from './compiler/index.ts';
+import { FEATURE_MACROS } from './compiler/features.ts';
 import { Preprocessor } from './preprocessor.ts';
 import { SOURCE_ENCODINGS } from './tables.ts';
 import { cString } from './text.ts';
@@ -374,8 +375,8 @@ export function linkParts(
     throw new Diagnostic('expected one main program among the input files');
   }
   programs[0]!.needsArguments = units.some((unit) => unit.needsArguments);
-  programs[0]!.usesSession = units.some((unit) => unit.usesSession);
-  programs[0]!.usesStartupClock = units.some((unit) => unit.usesStartupClock);
+  programs[0]!.features.session = units.some((unit) => unit.features.session);
+  programs[0]!.features.startupClock = units.some((unit) => unit.features.startupClock);
   const layouts = new Map<string, Shape[]>();
   for (const unit of units) {
     for (const [name, block] of unit.commons as Map<string, { shapes: Shape[]; token: Token }>) {
@@ -471,7 +472,7 @@ export function linkParts(
   if (('size' in builtinUsed ? builtinUsed.size : builtinUsed.length) > 0) {
     printStderr(builtinIncludeNote(builtinUsed), '');
   }
-  const libraries = units.some((unit) => unit.usesMath) ? ['-lm'] : [];
+  const libraries = units.some((unit) => unit.features.math) ? ['-lm'] : [];
   return new LinkedParts({
     features: features,
     runtime: runtime,
@@ -509,7 +510,7 @@ export function unitDeclarations(unit: Compiler, parts: LinkedParts): string | n
   if (unit.hasIndirectCall) {
     lines.push(INDIRECT_CALL_DECLARATIONS);
   }
-  if (unit.usesSubroutineExists) {
+  if (unit.features.subroutineExists) {
     lines.push(SUBROUTINE_EXISTS_DECLARATION);
   }
   const empty = new Map<string, string>();
@@ -551,28 +552,9 @@ export function renderUtfStub(name: string, kinds: readonly boolean[], isFunctio
 }
 
 export function runtimeFeatures(units: readonly Compiler[]): string {
-  const flags: string[] = [];
-  if (units.some((unit) => unit.usesCallonexit)) flags.push('#define JBC_CALLONEXIT 1');
-  if (units.some((unit) => unit.usesMath)) flags.push('#define JBC_MATH 1');
-  if (units.some((unit) => unit.usesExecute)) flags.push('#define JBC_EXECUTE 1');
-  if (units.some((unit) => unit.usesPutenv)) flags.push('#define JBC_PUTENV 1');
-  if (units.some((unit) => unit.usesRegexp)) flags.push('#define JBC_REGEXP 1');
-  if (units.some((unit) => unit.usesXml)) flags.push('#define JBC_XML 1');
-  if (units.some((unit) => unit.usesCache)) flags.push('#define JBC_CACHE 1');
-  if (units.some((unit) => unit.usesHostInfo)) flags.push('#define JBC_HOST_INFO 1');
-  if (units.some((unit) => unit.usesChdir)) flags.push('#define JBC_CHDIR 1');
-  if (units.some((unit) => unit.usesHush)) flags.push('#define JBC_HUSH 1');
-  if (units.some((unit) => unit.usesTimestamp)) flags.push('#define JBC_TIMESTAMP 1');
-  if (units.some((unit) => unit.usesSleep)) flags.push('#define JBC_SLEEP 1');
-  if (units.some((unit) => unit.usesSequential)) flags.push('#define JBC_SEQUENTIAL 1');
-  if (units.some((unit) => unit.usesSavedLists)) flags.push('#define JBC_SAVED_LISTS 1');
-  if (units.some((unit) => unit.usesHashedFiles)) flags.push('#define JBC_HASHED_FILES 1');
-  if (units.some((unit) => unit.usesReport)) flags.push('#define JBC_REPORT 1');
-  if (units.some((unit) => unit.terminal)) flags.push('#define JBC_TERMINAL 1');
-  if (units.some((unit) => unit.usesSession)) flags.push('#define JBC_SESSION 1');
-  if (units.some((unit) => unit.usesUserstats)) flags.push('#define JBC_USERSTATS 1');
-  if (units.some((unit) => unit.usesUtf)) flags.push('#define JBC_UTF 1');
-  return flags.join('\n');
+  return FEATURE_MACROS.filter(([feature]) => units.some((unit) => unit.features[feature]))
+    .map(([, macro]) => `#define ${macro} 1`)
+    .join('\n');
 }
 
 /** What building an executable needs from the operating system:

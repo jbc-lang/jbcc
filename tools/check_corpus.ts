@@ -1074,7 +1074,7 @@ export function check(
     const prototypes = [...externals].map(
       ([symbol, [kinds, is_function]]) => COMPILER.routine_signature(symbol, kinds, is_function) + ';',
     );
-    if (unit.routine && (unit.hasIndirectCall || unit.usesCallonexit)) prototypes.push(unit.signature() + ';');
+    if (unit.routine && (unit.hasIndirectCall || unit.features.callonexit)) prototypes.push(unit.signature() + ';');
     prototypes.push(COMPILER.render_indirect_calls([unit]));
     prototypes.push(COMPILER.render_utf_targets([unit]));
     prototypes.push(COMPILER.render_exit_callbacks([unit]));

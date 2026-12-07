@@ -251,10 +251,10 @@ export function renderUnit(
   if (!c.routine) {
     // The default select list an EXECUTE caller passed.
     lines.push('    jbc_init_lists();');
-    if (c.usesStartupClock) {
+    if (c.features.startupClock) {
       lines.push('    jbc_init_startup_clock();');
     }
-    if (c.usesSession) {
+    if (c.features.session) {
       lines.push('    jbc_init_session();');
     }
     if (c.needsArguments) {
@@ -279,7 +279,7 @@ export function renderUnit(
   }
   const precision = c.defaultPrecision == null ? DEFAULT_PRECISION : c.defaultPrecision;
   lines.push(`    jbc_precision = ${precision};`);
-  const seqScope = Boolean(c.routine) && (c.usesSequential || c.calls.length > 0 || c.hasIndirectCall);
+  const seqScope = Boolean(c.routine) && (c.features.sequential || c.calls.length > 0 || c.hasIndirectCall);
   if (seqScope) {
     lines.push('#ifdef JBC_SEQUENTIAL', '    ++jbc_seq_depth;', '#endif');
   }

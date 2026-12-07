@@ -57,6 +57,7 @@ import { Diagnostic, NumericConstant, Token, setHost, host, type Host } from '..
 import { PyPath } from './py_path.ts';
 import { Rational, casefold, repr, rsplit, sorted, sliceList, strip, upper } from './py_compat.ts';
 import { Compiler } from '../src/compiler/index.ts';
+import { RuntimeFeatures } from '../src/compiler/features.ts';
 import { compileUnit, linkParts, unitDeclarations, SEPARATE_HOOKS, type LinkedParts } from '../src/linker.ts';
 import { compatibleCallKinds } from '../src/render.ts';
 import { CommonBlock, ForAssignments, Matrix } from '../src/matrix.ts';
@@ -1697,6 +1698,7 @@ const CLASSES = new Map<Function, string>([
   [Matrix, 'Matrix'],
   [ForAssignments, 'ForAssignments'],
   [ConditionalDirective, 'ConditionalDirective'],
+  [RuntimeFeatures, 'RuntimeFeatures'],
 ]);
 const CLASS_NAMES = new Map([...CLASSES].map(([cls, name]) => [name, cls]));
 

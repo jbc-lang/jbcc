@@ -17,7 +17,7 @@ export function printStatement(c: Compiler): void {
   let destination = opening.word === 'PRINT' ? 'jbc_print_channel' : 'JBC_SCREEN';
   if (opening.word === 'PRINT' && c.word === 'ON') {
     c.hostOnly(opening, 'PRINT ON');
-    c.usesReport = true;
+    c.features.report = true;
     c.advance();
     let unit: Expr = primary(c);
     while ((c.word as string) === '+' || (c.word as string) === '-') {
@@ -68,7 +68,7 @@ export function printerStatement(c: Compiler): void {
     c.advance();
     unit = primary(c);
   }
-  c.usesReport = true;
+  c.features.report = true;
   c.emit(`jbc_printer(JBC_PRINTER_${mode}, ${unit}, ${c.location(opening)});`);
 }
 
@@ -76,7 +76,7 @@ export function reportStatement(c: Compiler): void {
   const opening = c.current;
   c.hostOnly(opening);
   c.advance();
-  c.usesReport = true;
+  c.features.report = true;
   let unit: Expr = 'NULL';
   if (c.word === 'ON') {
     c.advance();
@@ -98,7 +98,7 @@ export function executeStatement(c: Compiler, stops: Stops): void {
   const opening = c.current;
   c.hostOnly(opening);
   c.advance();
-  c.usesExecute = c.usesHashedFiles = true;
+  c.features.execute = c.features.hashedFiles = true;
   const clauses = ['CAPTURING', 'RETURNING', 'SETTING', 'RTNLIST', 'PASSLIST', 'PASSDATA', 'RTNDATA'];
   const command = expression(c, 1, [], false, clauses);
   const outputs = new Map<string, Expr>();

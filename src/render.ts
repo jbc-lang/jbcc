@@ -170,7 +170,7 @@ export function renderUtfTargets(
   tables: ReadonlyMap<string, string> | null = null,
   routines: ReadonlyMap<string, string> | null = null,
 ): string {
-  if (!units.some((unit) => unit.usesUtf)) {
+  if (!units.some((unit) => unit.features.utf)) {
     return '';
   }
   const lines = [
@@ -281,7 +281,7 @@ export function renderExitCallbacks(units: readonly Compiler[]): string {
     '    (void)name;',
     '    (void)length;',
   ];
-  for (const unit of units.some((u) => u.usesCallonexit) ? units : []) {
+  for (const unit of units.some((u) => u.features.callonexit) ? units : []) {
     const formals = [...unit.formals.values()];
     if (!unit.routine || unit.isFunction || !(formals.length === 1 && formals[0] === false)) {
       continue;
@@ -296,7 +296,7 @@ export function renderExitCallbacks(units: readonly Compiler[]): string {
 }
 
 export function renderSubroutineExists(units: readonly Compiler[]): string {
-  if (!units.some((unit) => unit.usesSubroutineExists)) {
+  if (!units.some((unit) => unit.features.subroutineExists)) {
     return '';
   }
   const lines = [

@@ -138,7 +138,7 @@ export function savedListStatement(c: Compiler): void {
   const opening = c.current;
   c.hostOnly(opening);
   c.advance();
-  c.usesSavedLists = true;
+  c.features.savedLists = true;
   if (opening.word === 'DELETELIST') {
     c.emit(`jbc_deletelist(${expression(c)}, ${c.location(opening)});`);
     return;

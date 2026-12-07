@@ -247,7 +247,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
     c.hostOnly(opening);
     const enabled = Number((c.word as string) === 'ON');
     c.advance();
-    c.terminal = true;
+    c.features.terminal = true;
     c.emit(`jbc_break_key(${enabled}, ${c.location(opening)});`);
   } else if (c.word === 'DEBUG' && !c.matrices.has(c.word) && !ASSIGNMENT_PREFIXES.has(c.following!.word)) {
     const opening = c.current;
@@ -470,7 +470,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
     const opening = c.current;
     c.hostOnly(opening);
     c.advance();
-    c.usesHush = true;
+    c.features.hush = true;
     let state;
     if (['ON', 'OFF'].includes(c.word)) {
       state = (c.word as string) === 'ON' ? '"1"' : '"0"';
@@ -492,7 +492,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
   ) {
     c.hostOnly(c.current);
     c.advance();
-    c.terminal = true;
+    c.features.terminal = true;
     let state;
     if (['ON', 'OFF'].includes(c.word)) {
       state = Number((c.word as string) === 'ON');
@@ -508,14 +508,14 @@ export function statement(c: Compiler, stops: Set<string>): void {
   ) {
     const opening = c.current;
     c.advance();
-    c.usesSleep = true;
+    c.features.sleep = true;
     const duration = !c.word || OUTPUT_END.has(c.word) ? '"1"' : expression(c);
     c.emit(`jbc_sleep(${duration}, ${c.location(opening)});`);
   } else if (c.statementWord('RQM')) {
     // RQM is SLEEP under another name (guide, RQM).
     const opening = c.current;
     c.advance();
-    c.usesSleep = true;
+    c.features.sleep = true;
     const duration = !c.word || OUTPUT_END.has(c.word) ? '"1"' : expression(c);
     c.emit(`jbc_sleep(${duration}, ${c.location(opening)});`);
   } else if (c.statementWord('OUT')) {
@@ -555,7 +555,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
     const opening = c.current;
     c.hostOnly(opening);
     c.advance();
-    c.usesSleep = true;
+    c.features.sleep = true;
     const timeout = !c.word || OUTPUT_END.has(c.word) ? 'NULL' : expression(c);
     c.emit(`jbc_pause(${timeout}, ${c.location(opening)});`);
   } else if (c.statementWord('WAKE')) {
@@ -564,7 +564,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
   } else if (c.statementWord('IN')) {
     const opening = c.current;
     c.hostOnly(opening, 'IN');
-    c.terminal = true;
+    c.features.terminal = true;
     c.advance();
     const target = c.identifier();
     const slot = variableSlot(c, target);
@@ -593,7 +593,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
   } else if (c.statementWord('CHAIN') || c.statementWord('ENTER')) {
     const opening = c.current;
     c.hostOnly(opening);
-    c.usesExecute = c.usesHashedFiles = true;
+    c.features.execute = c.features.hashedFiles = true;
     c.advance();
     let command;
     if (opening.word === 'ENTER' && c.word === '@') {
@@ -635,7 +635,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
   ) {
     const opening = c.current;
     c.advance();
-    c.usesSleep = true;
+    c.features.sleep = true;
     const duration = !c.word || OUTPUT_END.has(c.word) ? '"1"' : expression(c);
     c.emit(`jbc_msleep(${duration}, ${c.location(opening)});`);
   } else if (c.word === 'RANDOMIZE' && !ASSIGNMENT_PREFIXES.has(c.following!.word) && !c.matrices.has(c.word)) {
@@ -654,7 +654,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
   ) {
     const opening = c.current;
     c.advance();
-    c.terminal = true;
+    c.features.terminal = true;
     c.hostOnly(opening);
     c.emit(`jbc_inputclear(${c.location(opening)});`);
   } else if (
@@ -672,7 +672,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
   ) {
     const opening = c.current;
     c.advance();
-    c.terminal = true;
+    c.features.terminal = true;
     if (opening.word === 'PROMPT') {
       c.emit(`jbc_input_prompt = ${expression(c)};`);
     } else {
@@ -760,7 +760,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
     c.emit(`jbc_assign_value(&${slot}, ${expression(c)});`);
   } else if (c.word === '@' && c.following!.word === 'USER.ROOT') {
     const target = c.current;
-    c.usesSession = true;
+    c.features.session = true;
     c.advance();
     c.advance();
     c.expect('=');
