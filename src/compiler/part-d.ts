@@ -15,40 +15,7 @@ import {
 import { ForAssignments } from '../matrix.ts';
 import { type CallKinds, compatibleCallKinds, directArguments } from '../render.ts';
 import { cString } from '../text.ts';
-
-// Local set helpers.
-
-/** a &= b, a.intersection_update(b): in place, as the Python mutates the
- * same set object that other lists may hold. */
-function intersectionUpdate<T>(a: Set<T>, b: { has(value: T): boolean }): void {
-  for (const value of a) if (!b.has(value)) a.delete(value);
-}
-
-/** a.update(b) */
-function update<T>(a: Set<T>, b: Iterable<T>): void {
-  for (const value of b) a.add(value);
-}
-
-/** a & b, a new set */
-function intersection<T>(a: Iterable<T>, b: { has(value: T): boolean }): Set<T> {
-  const result = new Set<T>();
-  for (const value of a) if (b.has(value)) result.add(value);
-  return result;
-}
-
-/** a - b, a new set */
-function difference<T>(a: Iterable<T>, b: { has(value: T): boolean }): Set<T> {
-  const result = new Set<T>();
-  for (const value of a) if (!b.has(value)) result.add(value);
-  return result;
-}
-
-/** a | b, a.union(b), a new set */
-function union<T>(a: Iterable<T>, b: Iterable<T>): Set<T> {
-  const result = new Set<T>(a);
-  for (const value of b) result.add(value);
-  return result;
-}
+import { addAll, difference, intersection, retainAll, union } from './sets.ts';
 
 // any: a component member is the tuple (access, kind, signature, owner)
 // read from the T24 export; signature is a tuple of booleans or None.
@@ -179,7 +146,7 @@ Compiler.prototype.matrixFileStatement = function (this: Compiler): void {
     this.emit(`if (${status} != 0 && ${status} != 128) {`);
     const before = new Set<string>(this.assigned);
     this.clause(opening);
-    intersectionUpdate(this.assigned, before);
+    retainAll(this.assigned, before);
     this.emit('}');
   } else if (String(setting) === 'NULL') {
     this.emit(`if (${call}) ${this.fileFailed(opening)}`);
@@ -330,7 +297,7 @@ Compiler.prototype.recordReadArms = function (
   for (const branch of [...branches].reverse()) {
     this.depth -= 1;
     this.emit('}');
-    intersectionUpdate(this.assigned, branch);
+    retainAll(this.assigned, branch);
   }
 };
 
@@ -516,7 +483,7 @@ Compiler.prototype.closeStatement = function (this: Compiler): void {
       this.emit(`if (!${call}) {`);
       const before = new Set<string>(this.assigned);
       this.clause(opening);
-      intersectionUpdate(this.assigned, before);
+      retainAll(this.assigned, before);
       this.emit('}');
       return;
     }
@@ -659,12 +626,12 @@ Compiler.prototype.caseStatement = function (this: Compiler): void {
     }
     this.emit(`if (jbc_truth(${condition})) {`);
     this.depth += 1;
-    update(this.assigned, this.assignmentFacts.get(factKey(condition, true)) ?? []);
+    addAll(this.assigned, this.assignmentFacts.get(factKey(condition, true)) ?? []);
     this.sequence(new Set(['CASE', 'END']), opening);
     if (!exhaustive && String(condition) !== '""' && String(condition) !== '"0"') {
       outcomes.push(this.assigned);
-      update(possible, this.assigned);
-      update(possible, this.maybeAssigned);
+      addAll(possible, this.assigned);
+      addAll(possible, this.maybeAssigned);
       exhaustive = String(condition) === '"1"';
     }
     this.emit('break;');
@@ -807,7 +774,7 @@ Compiler.prototype.exitStatement = function (this: Compiler): void {
   } else if (this.loopStack.length > 0) {
     const loop = this.loopStack.at(-1)!;
     if (this.loopExitAssignments.has(loop)) {
-      intersectionUpdate(this.loopExitAssignments.get(loop)!, this.assigned);
+      retainAll(this.loopExitAssignments.get(loop)!, this.assigned);
     } else {
       this.loopExitAssignments.set(loop, new Set<string>(this.assigned));
     }
@@ -826,7 +793,7 @@ Compiler.prototype.clearStatement = function (this: Compiler): void {
       if (token.kind === 'name' && token.word !== 'IF') this.clearAssignments.add(token.word);
     }
   }
-  update(this.assigned, this.clearAssignments);
+  addAll(this.assigned, this.clearAssignments);
   this.emit(`clear_locals_${this.unit}(frame);`);
 };
 
@@ -868,7 +835,7 @@ Compiler.prototype.guard = function (this: Compiler): Set<string> {
   const condition = this.expression();
   this.emit(`if (${until ? '' : '!'}jbc_truth(${condition})) break;`);
   const exitAssigned = union(this.assigned, this.assignmentFacts.get(factKey(condition, until)) ?? []);
-  update(this.assigned, this.assignmentFacts.get(factKey(condition, !until)) ?? []);
+  addAll(this.assigned, this.assignmentFacts.get(factKey(condition, !until)) ?? []);
   return exitAssigned;
 };
 
@@ -960,7 +927,7 @@ Compiler.prototype.forStatement = function (this: Compiler): void {
   // A plain assignment in the loop can supply a read on a later iteration.
   const assignments = this.forAssignments.pop()!;
   if (this.forAssignments.length > 0) {
-    update(this.forAssignments.at(-1)!.initializers, assignments.initializers);
+    addAll(this.forAssignments.at(-1)!.initializers, assignments.initializers);
   }
   for (const [message, token, warn] of assignments.reads) {
     if (!assignments.initializers.has(token.word)) {
@@ -968,7 +935,7 @@ Compiler.prototype.forStatement = function (this: Compiler): void {
     }
   }
   // The first bounds check can skip the body, so check its new scalars on read.
-  update(this.maybeAssigned, intersection(difference(this.assigned, before), this.names));
+  addAll(this.maybeAssigned, intersection(difference(this.assigned, before), this.names));
   this.assigned = before;
   if (!wasAssigned) {
     // Under prime a loop that does not run leaves it unassigned.
@@ -1005,7 +972,7 @@ Compiler.prototype.loopStatement = function (this: Compiler): void {
   }
   if (exits !== null) {
     // A later iteration can exit before revisiting an assignment.
-    update(this.maybeAssigned, intersection(difference(this.assigned, exits), this.names));
+    addAll(this.maybeAssigned, intersection(difference(this.assigned, exits), this.names));
     this.assigned = exits;
   }
 };

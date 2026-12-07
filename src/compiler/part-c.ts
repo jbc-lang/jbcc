@@ -19,42 +19,12 @@ import {
   foldConstants,
 } from '../tables.ts';
 import { cString } from '../text.ts';
+import { addAll, difference, intersection, retainAll, union } from './sets.ts';
 
 /** map.get(key) for a key that must be there. */
 function item<V>(map: ReadonlyMap<string, V>, key: string): V {
   if (!map.has(key)) throw new Error(`no entry for '${key}'`);
   return map.get(key) as V;
-}
-
-/** a | b for sets. */
-function union<T>(a: Iterable<T>, b: Iterable<T>): Set<T> {
-  const result = new Set<T>(a);
-  for (const value of b) result.add(value);
-  return result;
-}
-
-/** a & b for sets. */
-function intersection<T>(a: Iterable<T>, b: { has(value: T): boolean }): Set<T> {
-  const result = new Set<T>();
-  for (const value of a) if (b.has(value)) result.add(value);
-  return result;
-}
-
-/** a - b for sets. */
-function difference<T>(a: Iterable<T>, b: { has(value: T): boolean }): Set<T> {
-  const result = new Set<T>();
-  for (const value of a) if (!b.has(value)) result.add(value);
-  return result;
-}
-
-/** a &= b: keeps the same set object, as Python's in-place operator. */
-function intersectInPlace<T>(a: Set<T>, b: { has(value: T): boolean }): void {
-  for (const value of [...a]) if (!b.has(value)) a.delete(value);
-}
-
-/** set.update(values). */
-function update<T>(a: Set<T>, values: Iterable<T>): void {
-  for (const value of values) a.add(value);
 }
 
 declare module './core.ts' {
@@ -309,7 +279,7 @@ Compiler.prototype.logicalExpression = function (
   const before = new Set(this.assigned);
   const both = evaluateAt === '1'; // AND needs both true, OR needs both false.
   const leftFacts = this.assignmentFacts.get(factKey(left, both)) ?? new Set<string>();
-  update(this.assigned, leftFacts);
+  addAll(this.assigned, leftFacts);
   const right = this.expression(item(PRECEDENCE, operator) + 1, colonStops, locateSource, formatStops);
   const facts = union(leftFacts, this.assignmentFacts.get(factKey(right, both)) ?? new Set<string>());
   if (facts.size > 0) {
@@ -330,7 +300,7 @@ Compiler.prototype.conditionalExpression = function (this: Compiler): string {
   const before = new Set(this.assigned);
   this.emit(`if (jbc_truth(${condition})) {`);
   this.depth += 1;
-  update(this.assigned, this.assignmentFacts.get(factKey(condition, true)) ?? []);
+  addAll(this.assigned, this.assignmentFacts.get(factKey(condition, true)) ?? []);
   const yes = this.expression();
   this.expect('ELSE');
   this.emit(`${result} = ${yes};`);
@@ -427,13 +397,13 @@ Compiler.prototype.conditionalArms = function (
   this.emit(`if (${inverted ? '!' : ''}${condition}) {`);
   const before = new Set(this.assigned);
   const beforeMaybe = new Set(this.maybeAssigned);
-  update(this.assigned, this.assignmentFacts.get(factKey(expression, !inverted)) ?? []);
+  addAll(this.assigned, this.assignmentFacts.get(factKey(expression, !inverted)) ?? []);
   this.clause(opening);
   const taken = this.assigned;
   const takenMaybe = this.maybeAssigned;
   this.assigned = before;
   this.maybeAssigned = beforeMaybe;
-  update(this.assigned, this.assignmentFacts.get(factKey(expression, inverted)) ?? []);
+  addAll(this.assigned, this.assignmentFacts.get(factKey(expression, inverted)) ?? []);
   if (!inverted && (this.word as string) === 'ELSE') {
     this.advance();
     this.emit('} else {');
@@ -456,11 +426,11 @@ Compiler.prototype.conditionalArms = function (
       possible = this.assigned;
     }
   } else {
-    update(this.maybeAssigned, takenMaybe);
+    addAll(this.maybeAssigned, takenMaybe);
   }
   this.assigned = intersection(taken, this.assigned);
   // CLEAR anticipates names even when no variable slot exists yet.
-  update(this.maybeAssigned, intersection(difference(possible, this.assigned), this.names));
+  addAll(this.maybeAssigned, intersection(difference(possible, this.assigned), this.names));
   this.emit('}');
 };
 
@@ -621,7 +591,7 @@ Compiler.prototype.removeStatement = function (this: Compiler): void {
   const status = this.identifier();
   const setting = this.variableSlot(status);
   this.emit(`jbc_remove(&${out}, &${array}, &${setting}, ` + `${cString(source.word)}, ${this.location(source)});`);
-  update(this.assigned, [target.word, status.word]);
+  addAll(this.assigned, [target.word, status.word]);
 };
 
 Compiler.prototype.findStatement = function (this: Compiler): void {
@@ -652,7 +622,7 @@ Compiler.prototype.findStatement = function (this: Compiler): void {
   }
   for (let i = 0, n = 3 - slots.length; i < n; i++) slots.push('NULL');
   // A miss leaves the slots untouched. Reads still check them at runtime.
-  update(this.assigned, targets);
+  addAll(this.assigned, targets);
   const substring = Number(opening.word === 'FINDSTR');
   const call =
     `jbc_find(${substring}, ${needle}, ${source}, ${occurrence}, ${slots.join(', ')}, ` + `${this.location(opening)})`;
@@ -915,7 +885,7 @@ Compiler.prototype.fileErrorArm = function (this: Compiler, opening: Token, call
     this.emit(`if (!${call}) {`);
     const before = new Set(this.assigned);
     this.clause(opening);
-    intersectInPlace(this.assigned, before);
+    retainAll(this.assigned, before);
     this.emit('}');
   } else if (setting === 'NULL') {
     this.emit(`if (!${call}) ${this.fileFailed(opening)}`);
@@ -1050,7 +1020,7 @@ Compiler.prototype.executeStatement = function (this: Compiler, stops: Stops): v
     outputs.set(clause, '&' + this.variableSlot(target));
     assigned.push(target.word);
   }
-  update(this.assigned, assigned);
+  addAll(this.assigned, assigned);
   this.emit(
     `jbc_execute(${command}, ${outputs.get('CAPTURING') ?? 'NULL'}, ` +
       `${outputs.get('RETURNING') ?? 'NULL'}, ${outputs.get('RTNLIST') ?? 'NULL'}, ` +
@@ -1295,7 +1265,7 @@ Compiler.prototype.sequentialStatement = function (this: Compiler): void {
       const before = new Set(this.assigned);
       this.emit(`if (!${call}) {`);
       this.clause(opening);
-      intersectInPlace(this.assigned, before);
+      retainAll(this.assigned, before);
       this.emit('}');
     } else if (this.tafcArm(op)) {
       this.conditionalArms(opening, call);
