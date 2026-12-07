@@ -4,17 +4,16 @@
 
 import { Diagnostic, SourceLimitError, Token, type Expr } from './core.ts';
 import { compileProgram, readRuntime } from './linker.ts';
-import { PyPath } from './path.ts';
 
 export { Diagnostic, SourceLimitError, readRuntime };
 
-export type IncludeResolver = (source: PyPath, name: string, line: number, column: number) => PyPath | null;
-export type SourceFilter = (path: PyPath, source: string) => string;
+export type IncludeResolver = (source: string, name: string, line: number, column: number) => string | null;
+export type SourceFilter = (path: string, source: string) => string;
 
 /** Standalone C for a main program and its linked routines. emulation is
  * 'prime' (the default, as T24 runs) or 'jbase'. */
 export function translate(
-  paths: readonly PyPath[],
+  paths: readonly string[],
   {
     includeResolver,
     includeDepth = null,
@@ -27,7 +26,7 @@ export function translate(
     emulation?: string;
   },
 ): string {
-  const resolve = (source: PyPath, name: string, _directories: unknown, token: Token) =>
+  const resolve = (source: string, name: string, _directories: unknown, token: Token) =>
     includeResolver(source, name, token.line, token.column);
   const [source] = compileProgram(paths, [], [], [], [], {
     browser: true,

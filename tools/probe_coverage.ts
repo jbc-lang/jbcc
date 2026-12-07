@@ -26,7 +26,7 @@ import path from 'node:path';
 
 import { setHost } from '../src/core.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { PyPath } from '../src/path.ts';
+import { joinPath } from '../src/paths.ts';
 import { sliceList } from './py_compat.ts';
 import { TAFC_OBSERVED } from '../tests/tafc_observed.ts';
 import * as count_usage from './count_usage.ts';
@@ -263,7 +263,7 @@ async function main(argv: string[]): Promise<void> {
     else args.jobs = count_usage.intArgument(USAGE, PROG, value);
   }
   // str(Path(folder)) as the report names it.
-  const folders = args.corpus ? args.corpus.map((folder) => String(new PyPath(folder))) : DEFAULT_CORPORA.filter(isDir);
+  const folders = args.corpus ? args.corpus.map((folder) => joinPath(folder)) : DEFAULT_CORPORA.filter(isDir);
   const units = corpus_units(folders);
   const scratch = mkdtempSync(path.join(os.tmpdir(), 'probe-coverage-'));
   let probes: string[];

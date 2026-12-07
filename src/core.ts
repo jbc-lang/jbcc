@@ -6,7 +6,7 @@
 
 import { OSError } from './errors.ts';
 import { Rational } from './rational.ts';
-import { PyPath } from './path.ts';
+import { joinPath } from './paths.ts';
 
 // ------------------------------------------------------------------ Token
 
@@ -17,7 +17,7 @@ export class Token {
     readonly kind: string,
     readonly line: number,
     readonly column: number,
-    readonly path: PyPath,
+    readonly path: string,
   ) {}
 
   /** token._replace(**fields) */
@@ -39,17 +39,17 @@ export class Token {
       other.kind === this.kind &&
       other.line === this.line &&
       other.column === this.column &&
-      other.path.toString() === this.path.toString()
+      other.path === this.path
     );
   }
 
   /** A Map or Set key with the same equality as equals(). */
   key(): string {
-    return [this.word, this.kind, this.line, this.column, this.path.toString()].join('\0');
+    return [this.word, this.kind, this.line, this.column, this.path].join('\0');
   }
 
   /** Destructuring: const [word, kind, line, column, path] = token. */
-  *[Symbol.iterator](): Generator<string | number | PyPath> {
+  *[Symbol.iterator](): Generator<string | number> {
     yield this.word;
     yield this.kind;
     yield this.line;
@@ -252,16 +252,17 @@ export function decode(bytes: Uint8Array, encoding: string): string {
 
 export interface Host {
   /** The bytes of a file; throws OSError when it cannot be read. */
-  readBytes(path: PyPath): Uint8Array;
-  /** Path.is_file() */
-  isFile(path: PyPath): boolean;
-  /** Path.resolve() (not strict) */
-  resolve(path: PyPath): PyPath;
+  readBytes(path: string): Uint8Array;
+  /** Whether the path names a regular file (Path.is_file()). */
+  isFile(path: string): boolean;
+  /** The absolute path with symbolic links resolved as far as it exists
+   * (Path.resolve(), not strict). */
+  resolve(path: string): string;
   /** os.getcwd() */
   cwd(): string;
   /** The directory that holds jbc.c, jbc.h and include/JBC.h (the
    * Python package directory, src/jbcc). */
-  packageDir(): PyPath;
+  packageDir(): string;
   /** print(..., file=sys.stderr) and sys.stdout writes. */
   writeStderr(text: string): void;
   writeStdout(text: string): void;
@@ -282,15 +283,15 @@ export function host(): Host {
 
 /** Path.read_text(encoding=encoding): strict decoding, then universal
  * newlines ("\r\n" and "\r" become "\n"). */
-export function readText(path: PyPath, encoding: string): string {
+export function readText(path: string, encoding: string): string {
   const text = decode(host().readBytes(path), encoding);
   return text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
 }
 
 /** A path inside the package directory, as Path(__file__).with_name(...)
  * builds it in Python. */
-export function packagePath(...segments: string[]): PyPath {
-  return host().packageDir().join(...segments);
+export function packagePath(...segments: string[]): string {
+  return joinPath(host().packageDir(), ...segments);
 }
 
 /** Whether two arrays hold the same items in the same order; null and
@@ -305,4 +306,4 @@ export function printStderr(text: string, end = '\n'): void {
   host().writeStderr(text + end);
 }
 
-export { OSError, PyPath };
+export { OSError };

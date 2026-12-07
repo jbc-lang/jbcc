@@ -16,7 +16,7 @@ import {
   PyUnicodeDecodeError,
   SourceEncodingError,
 } from './core.ts';
-import { PyPath } from './path.ts';
+import { joinPath } from './paths.ts';
 import { OSError, quoteText } from './errors.ts';
 import { trimSpace } from './jbc-text.ts';
 import { EMULATIONS, SOURCE_ENCODINGS } from './tables.ts';
@@ -36,10 +36,10 @@ export interface CliSystem extends DriverSystem {
   /** NamedTemporaryFile(dir=path.parent, delete=False) written with
    * text as UTF-8, then os.replace onto path; the temporary file is
    * removed if anything fails. */
-  writeFileAtomic(path: PyPath, text: string): void;
+  writeFileAtomic(path: string, text: string): void;
   /** Path.absolute(): the path joined to the working directory, not
    * normalized. */
-  absolute(path: PyPath): PyPath;
+  absolute(path: string): string;
   /** Called right after compile_program returns or throws. */
   onProgram?(result: { source: string; libraries: string[] } | { error: unknown }): void;
 }
@@ -510,7 +510,8 @@ export class ArgumentParser {
         throw new ArgumentError(action, `invalid int value: ${quoteText(argString)}`);
       }
     }
-    return action.type === 'path' ? new PyPath(argString) : argString;
+    // A path argument is printed in diagnostics as pathlib prints it.
+    return action.type === 'path' ? joinPath(argString) : argString;
   }
 
   checkValue(action: Action, value: unknown): void {
@@ -941,8 +942,8 @@ export function main(argv: readonly string[], system: CliSystem = nodeSystem): n
   const usage = cli.formatUsage();
   cli.usage = usage.slice('usage: '.length).trimEnd() + ' [-- ARGUMENT ...]';
   const args = cli.parseArgs(argv);
-  const o = args.o as PyPath | null;
-  const source = args.source as PyPath[];
+  const o = args.o as string | null;
+  const source = args.source as string[];
   if (o === null && !args.run) {
     cli.error('the following arguments are required: -o');
   }
@@ -953,7 +954,7 @@ export function main(argv: readonly string[], system: CliSystem = nodeSystem): n
     cli.error('arguments after -- need --run');
   }
   try {
-    if (o !== null && source.some((p) => host().resolve(o).equals(host().resolve(p)))) {
+    if (o !== null && source.some((p) => host().resolve(o) === host().resolve(p))) {
       throw new Diagnostic('source and output paths must differ');
     }
     let result: string;
@@ -961,7 +962,7 @@ export function main(argv: readonly string[], system: CliSystem = nodeSystem): n
     try {
       [result, libraries] = compileProgram(
         source,
-        args.directories as PyPath[],
+        args.directories as string[],
         args.memory_files as string[],
         args.memory_dicts as string[],
         args.memory_locks as MemoryLock[],
@@ -984,11 +985,11 @@ export function main(argv: readonly string[], system: CliSystem = nodeSystem): n
     if (args.exe || args.run) {
       const directory = o === null ? system.makeTempDir({ prefix: 'jbcc-' }) : null;
       try {
-        const binary = o ?? new PyPath(directory!).join('program');
+        const binary = o ?? joinPath(directory!, 'program');
         buildExecutable(result, binary, libraries, { verbose: args.verbose as boolean }, system);
         if (args.run) {
           const completed = runDriverCommand(
-            [String(system.absolute(binary)), ...programArguments],
+            [system.absolute(binary), ...programArguments],
             { verbose: args.verbose as boolean },
             system,
           );

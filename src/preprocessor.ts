@@ -10,7 +10,7 @@ import {
   host,
   readText,
 } from './core.ts';
-import { PyPath } from './path.ts';
+import { joinPath, parentPath } from './paths.ts';
 import { trimSpaceStart } from './jbc-text.ts';
 import { EQUATE_OPERATORS } from './tables.ts';
 import {
@@ -150,13 +150,13 @@ function indexWords(words: Iterable<Token>, i: number): Token {
   return (words as Token[])[i]!;
 }
 
-export type SourceFilter = (path: PyPath, source: string) => string;
+export type SourceFilter = (path: string, source: string) => string;
 export type IncludeResolver = (
-  path: PyPath,
+  path: string,
   name: string,
-  directories: readonly PyPath[],
+  directories: readonly string[],
   opening: Token,
-) => PyPath | null | undefined;
+) => string | null | undefined;
 
 export interface PreprocessorOptions {
   sourceFilter?: SourceFilter | null;
@@ -179,7 +179,7 @@ export class Preprocessor {
   builtinUsed: Set<string>;
   includeDepth: number | null;
   expansionSteps: number | null;
-  directories: readonly PyPath[];
+  directories: readonly string[];
   encoding: string;
   sourceFilter: SourceFilter | null;
   includeResolver: IncludeResolver | null;
@@ -189,7 +189,7 @@ export class Preprocessor {
   directDefinitions: Set<string>;
 
   constructor(
-    directories: readonly PyPath[],
+    directories: readonly string[],
     encoding = 'utf-8',
     {
       sourceFilter = null,
@@ -355,7 +355,7 @@ export class Preprocessor {
   directive(
     match: PyMatch,
     line: string,
-    path: PyPath,
+    path: string,
     n: number,
     conditions: ConditionalDirective[],
   ): void {
@@ -411,7 +411,7 @@ export class Preprocessor {
     }
   }
 
-  packageDirective(directive: PyMatch, line: string, path: PyPath, number: number): void {
+  packageDirective(directive: PyMatch, line: string, path: string, number: number): void {
     const kind = directive.group(1)!.toLowerCase();
     const opening = new Token(
       '$' + kind.toUpperCase(),
@@ -440,7 +440,7 @@ export class Preprocessor {
 
   /** jpp looks for the file of an $INSERT or INCLUDE in a branch it
    * skips too, and stops when there is none (TAFC PB201214). */
-  strictInactiveInclude(line: string, path: PyPath, number: number): void {
+  strictInactiveInclude(line: string, path: string, number: number): void {
     const include = reFullmatch(INCLUDE, line);
     if (!include || trimSpaceStart(line).startsWith('#')) {
       return;
@@ -450,8 +450,8 @@ export class Preprocessor {
     let found: boolean;
     if (this.includeResolver === null) {
       found = false;
-      for (const directory of [path.parent, ...this.directories]) {
-        if (host().isFile(directory.join(name))) {
+      for (const directory of [parentPath(path), ...this.directories]) {
+        if (host().isFile(joinPath(directory, name))) {
           found = true;
           break;
         }
@@ -467,7 +467,7 @@ export class Preprocessor {
     }
   }
 
-  *read(path: PyPath, parents: readonly PyPath[] = []): Generator<Token> {
+  *read(path: string, parents: readonly string[] = []): Generator<Token> {
     let source: string;
     try {
       source = readText(path, this.encoding);
@@ -543,10 +543,10 @@ export class Preprocessor {
           name = fsdecode(encode(name, this.encoding));
         }
         const opening = newline.replace({ column: 1 });
-        let child: PyPath | null = null;
+        let child: string | null = null;
         if (this.includeResolver === null) {
-          for (const directory of [path.parent, ...this.directories]) {
-            const candidate = directory.join(name);
+          for (const directory of [parentPath(path), ...this.directories]) {
+            const candidate = joinPath(directory, name);
             if (host().isFile(candidate)) {
               child = candidate;
               break;
@@ -568,8 +568,7 @@ export class Preprocessor {
           throw new SourceLimitError(`${path}:${n}:${opening.column}: include depth limit exceeded`);
         }
         const ancestors = [...parents, host().resolve(path)];
-        const resolved = host().resolve(child!).toString();
-        if (ancestors.some((ancestor) => ancestor.toString() === resolved)) {
+        if (ancestors.includes(host().resolve(child!))) {
           directiveError(newline.replace({ column: 1 }), `recursive include '${name}'`);
         }
         yield* this.read(child!, ancestors);

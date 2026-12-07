@@ -46,7 +46,7 @@ import { ArgumentParser, BlockHelpFormatter, CliExit, optionHelp, type Action, t
 import { directiveError } from '../src/lexer.ts';
 import { compileProgram, compileUnit, readRuntime, runtimeFeatures } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { PyPath } from '../src/path.ts';
+import { PyPath } from './py_path.ts';
 import { casefold, PyError, PyOSError, pyEquals, rsplit, sorted } from './py_compat.ts';
 import {
   compatibleCallKinds,
@@ -75,6 +75,16 @@ setHost(nodeHost);
 
 export const ROOT = new PyPath(realpathSync(nodePath.resolve(import.meta.dir, '..')));
 /** The compiler's API, as Python's check_corpus.COMPILER module. */
+/** Path.resolve() and Path.is_file() through the Host, which takes path
+ * strings. */
+function resolve(path: PyPath): PyPath {
+  return new PyPath(host().resolve(String(path)));
+}
+
+function is_file(path: PyPath): boolean {
+  return host().isFile(String(path));
+}
+
 export const COMPILER = {
   compile_unit: compileUnit,
   compile_program: compileProgram,
@@ -368,7 +378,7 @@ export function fix_t24_source(
   ) {
     return source;
   }
-  const relative = relative_to(host().resolve(path), root);
+  const relative = relative_to(resolve(path), root);
   if (relative === null) return source;
   let rule: SourceFix | undefined;
   if (String(relative) === String(new PyPath(path.name))) {
@@ -379,7 +389,7 @@ export function fix_t24_source(
       rule = release_fixes.get(String(relative));
     } else if (
       String(relative.parent) === String(folder) &&
-      (path.name !== 'COMPARE.DB.JBASE' || host().isFile(root.join(folder, 'JBC.h')))
+      (path.name !== 'COMPARE.DB.JBASE' || is_file(root.join(folder, 'JBC.h')))
     ) {
       rule = release_fixes.get(path.name);
     }
@@ -426,7 +436,7 @@ export function group(message: string): string {
 
 /** sqlite3.connect(catalogue.resolve().as_uri() + "?mode=ro", uri=True) */
 function connect(catalogue: PyPath): Database {
-  return new Database(String(host().resolve(catalogue)), { readonly: true });
+  return new Database(String(resolve(catalogue)), { readonly: true });
 }
 
 export function read_file_kinds(catalogue: PyPath, extract: string): Map<string, string> {
@@ -535,7 +545,7 @@ export class IncludeIndex {
     readonly root: PyPath,
     domain_inserts: PyPath | null = null,
   ) {
-    this.domain_inserts = domain_inserts ? host().resolve(domain_inserts) : null;
+    this.domain_inserts = domain_inserts ? resolve(domain_inserts) : null;
     if (catalogue === null) return; // from_state fills it
     const db = connect(catalogue);
     try {
@@ -585,7 +595,7 @@ export class IncludeIndex {
     lookups.push(entry);
 
     const found = (candidate: PyPath, rule: string): PyPath => {
-      candidate = host().resolve(candidate);
+      candidate = resolve(candidate);
       Object.assign(entry, { status: 'resolved', rule, resolved: display_path(candidate, this.root) });
       return candidate;
     };
@@ -595,7 +605,7 @@ export class IncludeIndex {
       const names = candidates.map((candidate) => String(candidate));
       // Byte-identical copies, as R19's two I_DAS.POR.CLG.IN.SETTLEMENT
       // .PENDING, make the choice irrelevant: take the first, report all.
-      const contents = new Set(candidates.map((c) => Buffer.from(host().readBytes(this.root.join(c))).toString('latin1')));
+      const contents = new Set(candidates.map((c) => Buffer.from(host().readBytes(String(this.root.join(c)))).toString('latin1')));
       if (contents.size === 1) {
         const result = found(this.root.join(candidates[0]!), rule);
         Object.assign(entry, { identical_copies: names });
@@ -606,16 +616,16 @@ export class IncludeIndex {
     };
 
     let candidate = path.parent.join(name);
-    if (host().isFile(candidate)) {
+    if (is_file(candidate)) {
       return found(candidate, !new PyPath(name).isAbsolute() ? 'source directory' : 'absolute path');
     }
-    const candidates = (this.includes.get(name) ?? []).filter((relative) => host().isFile(this.root.join(relative)));
+    const candidates = (this.includes.get(name) ?? []).filter((relative) => is_file(this.root.join(relative)));
     const scope = this.scopes.get(String(new PyPath(source)));
     const local = candidates.filter((relative) => scope && pyEquals(this.scopes.get(String(relative)) ?? null, scope));
     if (local.length) return choose(local, 'component');
     for (const directory of directories) {
       candidate = directory.join(name);
-      if (host().isFile(candidate)) return found(candidate, 'include search path');
+      if (is_file(candidate)) return found(candidate, 'include search path');
     }
     if (candidates.length) return choose(candidates, 'release index');
     const generated = this.generate_domain_insert(name, token, entry);
@@ -643,14 +653,14 @@ export class IncludeIndex {
     const relative = sorted(models.keys())[0]!;
     const path = this.domain_inserts.join(name);
     const text = domain_insert_text(name, cls, service, relative, models.get(relative)!);
-    if (!host().isFile(path) || read_text(path) !== text) {
+    if (!is_file(path) || read_text(path) !== text) {
       mkdirSync(String(path.parent), { recursive: true });
       const temporary = path.withName(`.${name}.${process.pid}`);
       writeFileSync(String(temporary), encodeUtf8(text));
       renameSync(String(temporary), String(path));
     }
     Object.assign(entry, { status: 'generated', rule: 'domain model', domain: relative });
-    return host().resolve(path);
+    return resolve(path);
   }
 }
 
@@ -966,11 +976,12 @@ export function check(
     suppressed_next_warnings += 1;
   };
 
-  const filter_source = (source_path: PyPath, source: string): string => {
+  const filter_source = (source_text: string, source: string): string => {
+    const source_path = new PyPath(source_text);
     if (
       stub_r07_la_parameter &&
       source_path.name === R07_LA_PARAMETER_STUB.name &&
-      String(host().resolve(source_path)) === String(R07_LA_PARAMETER_STUB) &&
+      String(resolve(source_path)) === String(R07_LA_PARAMETER_STUB) &&
       !stubs.length
     ) {
       stubs.push(source_path.name);
@@ -984,10 +995,18 @@ export function check(
     const source_filter = t24_source_fixes || stub_r07_la_parameter ? filter_source : null;
     const resolver =
       include_index !== null
-        ? (p: PyPath, name: string, dirs: readonly PyPath[], token: Token) =>
-            include_index.resolve(p, name, dirs, token, lookups)
+        ? (p: string, name: string, dirs: readonly string[], token: Token) => {
+            const found = include_index.resolve(
+              new PyPath(p),
+              name,
+              dirs.map((d) => new PyPath(d)),
+              token,
+              lookups,
+            );
+            return found === null ? null : String(found);
+          }
         : null;
-    const unit = COMPILER.compile_unit(path, directories, 0, {
+    const unit = COMPILER.compile_unit(String(path), directories.map(String), 0, {
       sourceEncoding: source_encoding,
       separateExternalArities: true,
       deferUnassignedReads: defer_unassigned_reads,
@@ -1152,7 +1171,7 @@ export function with_directive_metadata(result: CheckResult, root: PyPath): Chec
     name: token.word,
     line: token.line,
     column: token.column,
-    file: display_path(token.path, root),
+    file: display_path(new PyPath(token.path), root),
   }));
   return [...result.slice(0, 9), metadata] as unknown as CheckResult<DirectiveMetadata>;
 }
@@ -1551,6 +1570,21 @@ function build_parser(): ArgumentParser {
   return parser;
 }
 
+/** The parsed options, with the path arguments (path strings in pathlib's
+ * form, src/paths.ts) as PyPaths. */
+function parse_options(parser: ArgumentParser, argv: readonly string[]): Options {
+  const args = parser.parseArgs(argv);
+  const path = (value: unknown) => (value === null ? null : new PyPath(value as string));
+  return {
+    ...args,
+    directory: new PyPath(args.directory as string),
+    includes: (args.includes as string[]).map((p) => new PyPath(p)),
+    api_catalogue: path(args.api_catalogue),
+    t24_catalog: path(args.t24_catalog),
+    t24_domain_inserts: path(args.t24_domain_inserts),
+  } as Options;
+}
+
 /** The parsed options, as main reads them. */
 type Options = {
   directory: PyPath;
@@ -1603,7 +1637,7 @@ function is_dir(path: PyPath): boolean {
  * worker; here a worker reads them from the parent's shared file
  * (write_shared) instead of building them again. */
 function setup(parser: ArgumentParser, options: Options, collect_apis: boolean, shared: string | null = null): Setup {
-  const root = host().resolve(options.directory);
+  const root = resolve(options.directory);
   if (!is_dir(root) || options.j < 1) parser.error('expected a corpus directory and a positive job count');
   let c_batch_size = options.c_batch;
   if (c_batch_size === null) c_batch_size = options.no_runtime_object ? 1 : C_BATCH;
@@ -1635,7 +1669,7 @@ function setup(parser: ArgumentParser, options: Options, collect_apis: boolean, 
         include_index = new IncludeIndex(options.t24_catalog, root, options.t24_domain_inserts);
       }
       if (options.t24_component_calls) {
-        component_members = read_component_members(options.t24_catalog, root);
+        component_members = read_component_members(String(options.t24_catalog), String(root));
         if (options.t24_stub_members) stub_component_members(component_members);
       }
     } catch (error) {
@@ -1738,7 +1772,7 @@ function to_json(result: TaskResult): unknown {
 }
 
 function from_json(value: any): TaskResult { // any: the JSON a worker wrote
-  for (const r of value.results) r[6] = r[6].map(([form, p, line, column]: [unknown, string, number, number]) => [form, new PyPath(p), line, column]);
+  for (const r of value.results) r[6] = r[6].map(([form, p, line, column]: [unknown, string, number, number]) => [form, p, line, column]);
   return value as TaskResult;
 }
 
@@ -1807,7 +1841,7 @@ async function worker_main(): Promise<number> {
     const message = JSON.parse(line);
     if (state === null) {
       const parser = build_parser();
-      const options = parser.parseArgs(message.argv) as Options;
+      const options = parse_options(parser, message.argv);
       state = setup(parser, options, options.api_catalogue !== null, message.shared);
       initialize_worker(state.include_index, state.component_members, state.runtime_directory);
       continue;
@@ -1833,7 +1867,7 @@ export async function main(argv: readonly string[]): Promise<number> {
 
 async function scan_corpus(argv: readonly string[]): Promise<number> {
   const parser = build_parser();
-  const options = parser.parseArgs(argv) as Options;
+  const options = parse_options(parser, argv);
   const state = setup(parser, options, options.api_catalogue !== null);
   let coverage: Coverage | null = null;
   if (options.api_catalogue !== null) {
@@ -1971,7 +2005,7 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
       const calls: Call[] = [];
       const relative = String(relative_to(path, ROOT));
       try {
-        COMPILER.compile_unit(path, [], 0, {
+        COMPILER.compile_unit(String(path), [], 0, {
           apiCall: record_calls(calls),
           // A snippet that tests TAFJ's syntax says so.
           tafjSyntax: readFileSync(String(path)).includes('--tafj-syntax'),
@@ -1992,13 +2026,13 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
     }
     const scan_settings: Record<string, unknown> = {
       corpus: String(root),
-      includes: options.includes.map((p) => String(host().resolve(p))),
+      includes: options.includes.map((p) => String(resolve(p))),
       source_encoding: options.source_encoding,
       defer_unassigned_reads: options.defer_unassigned_reads,
       t24_source_fixes: options.t24_source_fixes,
     };
     Object.assign(scan_settings, report.get('selection') ?? {});
-    if (options.t24_catalog !== null) scan_settings.t24_catalog = String(host().resolve(options.t24_catalog));
+    if (options.t24_catalog !== null) scan_settings.t24_catalog = String(resolve(options.t24_catalog));
     if (options.stub_r07_la_parameter) scan_settings.stub_r07_la_parameter = true;
     if (options.t24_stub_void_results) scan_settings.t24_stub_void_results = true;
     if (options.t24_stub_members) scan_settings.t24_stub_members = true;

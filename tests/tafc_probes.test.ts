@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import * as crosscheck from '../tools/tafc_crosscheck/crosscheck.ts';
-import { PyPath } from '../src/path.ts';
+import { PyPath } from '../tools/py_path.ts';
 import { split } from '../tools/py_compat.ts';
 import { CLI, ROOT, check, compiler, run } from './support.ts';
 

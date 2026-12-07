@@ -3,7 +3,6 @@
 // helpers around them. Token (lines 939-944) lives in src/core.ts.
 
 import { Diagnostic, Token } from './core.ts';
-import { PyPath } from './path.ts';
 import { trimSpace } from './jbc-text.ts';
 import {
   ASSIGNMENT_PREFIXES,
@@ -124,7 +123,7 @@ export function routineNameAt(
   line: string,
   offset: number,
   n: number,
-  path: PyPath,
+  path: string,
   call: boolean,
 ): [Token | null, number] {
   const bare = BARE_ROUTINE_NAME.match(line, offset);
@@ -163,7 +162,7 @@ export function routineNameAt(
 export function lexLine(
   line: string,
   n: number,
-  path: PyPath,
+  path: string,
   words: Token[],
   parentheses: number,
   { sourceLine = false }: { sourceLine?: boolean } = {},
@@ -449,7 +448,7 @@ export function directiveError(token: Token, message: string): never {
 }
 
 // compiler.py:1246
-export function sourceNulError(path: PyPath, line: number, offset: number): never {
+export function sourceNulError(path: string, line: number, offset: number): never {
   throw new Diagnostic(`${path}:${line}:${offset + 1}: NUL bytes in source are unsupported`);
 }
 

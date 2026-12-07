@@ -4,7 +4,7 @@ import { copyFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { translate } from '../src/browser.ts';
-import { PyPath, setHost, type Host } from '../src/core.ts';
+import { setHost, type Host } from '../src/core.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { ROOT, check, compiler, jbcc, tmp_path } from './support.ts';
 
@@ -53,7 +53,7 @@ function browser_translate(source: string): { c: string; stderr: string } {
   const capturing: Host = { ...nodeHost, writeStderr: (text: string) => void (stderr += text) };
   setHost(capturing);
   try {
-    const c = translate([new PyPath(main)], { includeResolver: () => null });
+    const c = translate([main], { includeResolver: () => null });
     return { c, stderr };
   } finally {
     setHost(nodeHost);

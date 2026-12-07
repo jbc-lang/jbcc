@@ -54,7 +54,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { Database } from 'bun:sqlite';
 
 import { Diagnostic, NumericConstant, Token, setHost, host, type Host } from '../src/core.ts';
-import { PyPath } from '../src/path.ts';
+import { PyPath } from './py_path.ts';
 import { Rational, casefold, repr, rsplit, sorted, sliceList, strip, upper } from './py_compat.ts';
 import { Compiler } from '../src/compiler/index.ts';
 import { compileUnit, linkParts, unitDeclarations, SEPARATE_HOOKS, type LinkedParts } from '../src/linker.ts';
@@ -175,7 +175,7 @@ export function read_targets(
   }
   // The catalog leaves out `module method`; the definitions have them.
   const known = new Set(methods.map(([component, method]) => `${component}\0${method}`));
-  for (const [qualified, routine] of read_component_methods(new PyPath(catalogue), new PyPath(extract_root))) {
+  for (const [qualified, routine] of read_component_methods(catalogue, extract_root)) {
     const [component, method] = rsplit(qualified, '.', 1) as [string, string];
     if (!known.has(`${component}\0${method}`)) {
       methods.push([component, method, routine]);
@@ -276,6 +276,7 @@ const CACHE_SOURCES = [
   ...typescript_files(nodePath.join(ROOT, 'src/compiler')),
   nodePath.join(import.meta.dir, 'check_corpus.ts'),
   nodePath.join(import.meta.dir, 't24_components.ts'),
+  nodePath.join(import.meta.dir, 'py_path.ts'),
 ];
 
 /** The key of the run's translated units: jbcc's compiler, the corpus
@@ -338,7 +339,7 @@ function store_unit(entry: string, kind: string, state: unknown): void {
 
 /** A compiled unit, from the worker's cache or the cache on disk when
  * one has it. A Diagnostic is cached as well, and raised again. */
-function compile_cached(path: string, root: string, directories: PyPath[], { cache = true } = {}): Compiler {
+function compile_cached(path: string, root: string, directories: string[], { cache = true } = {}): Compiler {
   let unit: Compiler | Diagnostic | null;
   if (cache && unit_cache.has(path)) {
     unit = unit_cache.get(path)!;
@@ -378,18 +379,26 @@ function compile_cached(path: string, root: string, directories: PyPath[], { cac
 }
 
 /** The unit for path, or the Diagnostic that rejects it. */
-function translate(path: string, root: string, directories: PyPath[]): Compiler | Diagnostic {
+function translate(path: string, root: string, directories: string[]): Compiler | Diagnostic {
   const resolver = check_corpus.worker_include_index;
   const lookups: check_corpus.Lookup[] = [];
   try {
-    return compileUnit(new PyPath(path), directories, unit_index(path), {
+    return compileUnit(path, directories, unit_index(path), {
       sourceEncoding: 'bytes',
       deferUnassignedReads: true,
-      sourceFilter: (source_path: PyPath, source: string) =>
-        check_corpus.fix_t24_source(source_path, source, { root: new PyPath(root), fixes: [] }),
+      sourceFilter: (source_path: string, source: string) =>
+        check_corpus.fix_t24_source(new PyPath(source_path), source, { root: new PyPath(root), fixes: [] }),
       includeResolver: resolver
-        ? (source: PyPath, name: string, directories: readonly PyPath[], opening: Token) =>
-            resolver.resolve(source, name, directories, opening, lookups)
+        ? (source: string, name: string, directories: readonly string[], opening: Token) => {
+            const found = resolver.resolve(
+              new PyPath(source),
+              name,
+              directories.map((d) => new PyPath(d)),
+              opening,
+              lookups,
+            );
+            return found === null ? null : String(found);
+          }
         : null,
       builtinIncludes: false,
       componentMembers: check_corpus.worker_component_members,
@@ -491,7 +500,7 @@ function real_routines(
   test: string,
   callers: Compiler[],
   root: string,
-  directories: PyPath[],
+  directories: string[],
   exclude: Set<string>,
 ): Compiler[] {
   const source = latin1(readFileSync(test));
@@ -526,7 +535,7 @@ function real_callees(
   callers: Compiler[],
   stubbed: Set<string>,
   root: string,
-  directories: PyPath[],
+  directories: string[],
   exclude: Set<string>,
   leaves = false,
 ): Compiler[] {
@@ -608,7 +617,7 @@ function link_units(
   test: string,
   target: string,
   root: string,
-  directories: PyPath[],
+  directories: string[],
   real = true,
 ): [Compiler[], number] {
   const units = [compile_cached(test, root, directories, { cache: false }), compile_cached(target, root, directories)];
@@ -671,7 +680,7 @@ function build(
   path: string,
   target_path: string,
   root: string,
-  directories: PyPath[],
+  directories: string[],
   aliases: Map<string, string>,
   real: boolean,
 ): Built {
@@ -872,7 +881,7 @@ function log_name(relative: string): string {
 
 type RunOptions = {
   root: string;
-  directories: PyPath[];
+  directories: string[];
   targets: Map<string, string>;
   aliases: Map<string, string>;
   timeout: number;
@@ -1264,7 +1273,7 @@ function usage_error(message: string): never {
 
 /** Path.resolve() */
 function resolve(path: string): string {
-  return String(nodeHost.resolve(new PyPath(path)));
+  return nodeHost.resolve(path);
 }
 
 /** Every file under directory whose name matches I_F.*, as rglob finds them. */
@@ -1298,11 +1307,11 @@ function read_setup(options: Options, root: string, with_kinds: boolean) {
       new PyPath(root),
       options.t24_domain_inserts !== null ? new PyPath(options.t24_domain_inserts) : null,
     );
-    const members = read_component_members(catalogue, new PyPath(root));
+    const members = read_component_members(options.t24_catalog, root);
     check_corpus.stub_component_members(members);
     const [targets, aliases, method_routines] = read_targets(options.t24_catalog, nodePath.basename(root), root);
-    const accessors = read_component_properties(catalogue, new PyPath(root));
-    const table_files = read_component_tables(catalogue, new PyPath(root));
+    const accessors = read_component_properties(options.t24_catalog, root);
+    const table_files = read_component_tables(options.t24_catalog, root);
     return { kinds, include_index, members, targets, aliases, method_routines, accessors, table_files };
   } catch (error) {
     if (error instanceof Error && !(error instanceof TypeError) && !(error instanceof ReferenceError)) {
@@ -1357,7 +1366,7 @@ function directories_of(options: Options): [string | null, string | null] {
 function run_options(options: Options, root: string, targets: Map<string, string>, aliases: Map<string, string>): RunOptions {
   return {
     root,
-    directories: [new PyPath(root), ...options.includes.map((p) => new PyPath(p))],
+    directories: [root, ...options.includes],
     targets,
     aliases,
     timeout: options.timeout,
@@ -1645,7 +1654,6 @@ function json_dumps(value: unknown, indent: number, level = 0): string {
 const CLASSES = new Map<Function, string>([
   [Object, 'O'],
   [Token, 'Token'],
-  [PyPath, 'PyPath'],
   [Rational, 'Rational'],
   [CommonBlock, 'CommonBlock'],
   [Matrix, 'Matrix'],

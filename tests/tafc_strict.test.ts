@@ -10,7 +10,7 @@ import { expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
-import { Diagnostic, PyPath, setHost } from '../src/core.ts';
+import { Diagnostic, setHost } from '../src/core.ts';
 import { compileUnit } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { ROOT, jbcc, tmp_path } from './support.ts';
@@ -32,8 +32,7 @@ const ACCEPTS = sources('accepts');
 // The sources are compiled alone, as jcompile -c compiles them: a lone
 // subroutine, or a program whose CALL has no routine to link.
 function compile_alone(source: string, options: { tafcStrict?: boolean } = {}) {
-  const file = new PyPath(source);
-  return compileUnit(file, [file.parent], 0, {
+  return compileUnit(source, [path.dirname(source)], 0, {
     separateExternalArities: true,
     deferUnassignedReads: true,
     ...options,

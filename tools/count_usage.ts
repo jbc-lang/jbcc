@@ -26,7 +26,6 @@ import path from 'node:path';
 import { setHost, type Token } from '../src/core.ts';
 import { lexLine } from '../src/lexer.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { PyPath } from '../src/path.ts';
 import { isdigit, strip, upper } from './py_compat.ts';
 
 export const ROOT = path.resolve(import.meta.dir, '..');
@@ -117,14 +116,13 @@ export function load_keywords(file: string): void {
 
 function* lines_tokens(file: string): Generator<Token[]> {
   const text = readFileSync(file).toString('latin1');
-  const source = new PyPath(file);
   let parentheses = 0;
   let n = 0;
   for (const line of text.replaceAll('\r', '').split('\n')) {
     n += 1;
     const words: Token[] = [];
     try {
-      [parentheses] = lexLine(line, n, source, words, parentheses);
+      [parentheses] = lexLine(line, n, file, words, parentheses);
     } catch {
       parentheses = 0;
       continue;

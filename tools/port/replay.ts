@@ -43,7 +43,7 @@ import {
   type MemoryLock,
 } from '../../src/linker.ts';
 import { PyOSError } from '../py_compat.ts';
-import { PyPath } from '../../src/path.ts';
+import { joinPath } from '../../src/paths.ts';
 import {
   renderEmptyArguments,
   renderExitCallbacks,
@@ -105,11 +105,10 @@ function hashText(text: string): string {
 /** The replay needed something the job did not record. */
 class Miss extends Error {}
 
-function fileKey(p: PyPath | string): string {
-  const text = String(p);
-  const absolute = path.resolve(text);
+function fileKey(p: string): string {
+  const absolute = path.resolve(p);
   if (absolute.startsWith(PACKAGE + path.sep)) return 'pkg:' + absolute.slice(PACKAGE.length + 1);
-  return text;
+  return p;
 }
 
 /** Resolve the longest existing prefix of p on the real filesystem, then
@@ -139,28 +138,28 @@ class ReplayHost implements Host {
     readonly store: Store,
     readonly job: Job,
   ) {}
-  readBytes(p: PyPath): Uint8Array {
+  readBytes(p: string): Uint8Array {
     const key = fileKey(p);
     if (key.startsWith('pkg:')) return readFileSync(path.join(PACKAGE, key.slice(4)));
     const entry = this.job.files[key];
     if (!entry) throw new Miss(`read ${key}`);
-    if ('oserror' in entry) throw new PyOSError(entry.oserror[0], entry.oserror[1], String(p));
+    if ('oserror' in entry) throw new PyOSError(entry.oserror[0], entry.oserror[1], p);
     return this.store.blob(entry.blob);
   }
-  isFile(p: PyPath): boolean {
+  isFile(p: string): boolean {
     const key = fileKey(p);
     if (key.startsWith('pkg:')) return existsSync(path.join(PACKAGE, key.slice(4)));
     if (!(key in this.job.probes)) throw new Miss(`probe ${key}`);
     return this.job.probes[key]!;
   }
-  resolve(p: PyPath): PyPath {
-    return new PyPath(resolveRecorded(String(p), this.job.cwd));
+  resolve(p: string): string {
+    return resolveRecorded(p, this.job.cwd);
   }
   cwd(): string {
     return this.job.cwd;
   }
-  packageDir(): PyPath {
-    return new PyPath(PACKAGE);
+  packageDir(): string {
+    return PACKAGE;
   }
   writeStderr(text: string): void {
     this.stderr += text;
@@ -177,7 +176,7 @@ class ReplayHost implements Host {
 
 /** A token as the recorder wrote it: word, kind, line, column, path. */
 function tokenRecord(t: Token | null | undefined): unknown {
-  return t ? [t.word, t.kind, t.line, t.column, String(t.path)] : null;
+  return t ? [t.word, t.kind, t.line, t.column, t.path] : null;
 }
 
 /** A value as the recorder's plain() wrote it. */
@@ -185,7 +184,6 @@ function plain(value: unknown): unknown {
   if (value === null || value === undefined) return null;
   if (typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') return value;
   if (value instanceof String) return value.toString();
-  if (value instanceof PyPath) return String(value);
   if (value instanceof Token) return { token: tokenRecord(value) };
   if (value instanceof Map) {
     const out: Record<string, unknown> = {};
@@ -310,7 +308,7 @@ function callbacks(recorded: Record<string, Json>, store: Store, job: Job, colle
   const r: Record<string, Json> = {};
   for (const [name, value] of Object.entries(recorded)) r[name] = unpack(store, value);
   if (r.source_filter === 'recorded') {
-    r.source_filter = (p: PyPath, source: string) => {
+    r.source_filter = (p: string, source: string) => {
       const entry = job.filters[fileKey(p)];
       if (!entry) throw new Miss(`filter ${p}`);
       if (store.text(entry.input) !== source) collected.filter_input_differs.push(fileKey(p));
@@ -318,7 +316,7 @@ function callbacks(recorded: Record<string, Json>, store: Store, job: Job, colle
     };
   }
   if (r.include_resolver === 'recorded') {
-    r.include_resolver = (source: PyPath, name: string, _directories: unknown, opening: Token) => {
+    r.include_resolver = (source: string, name: string, _directories: unknown, opening: Token) => {
       const key = [fileKey(source), name, String(opening.line), String(opening.column)].join('\0');
       if (!(key in job.resolves)) throw new Miss(`resolve ${JSON.stringify(key)}`);
       const found = job.resolves[key];
@@ -326,7 +324,7 @@ function callbacks(recorded: Record<string, Json>, store: Store, job: Job, colle
         if (found.raise.error !== 'Diagnostic') throw new Miss(`resolver raised ${found.raise.error}`);
         throw new Diagnostic(found.raise.message);
       }
-      return found === null || found === undefined ? null : new PyPath(found);
+      return found ?? null;
     };
   }
   if (r.next_warning === 'recorded') r.next_warning = (m: string) => collected.next_warnings.push(m);
@@ -386,7 +384,7 @@ function replayUnit(store: Store, job: Job, collected: Collected): Json {
   const options = unitOptions(kwargs, store, job, collected);
   let outputs: Json;
   try {
-    const unit = compileUnit(new PyPath(p), directories.map((d: string) => new PyPath(d)), args[0] ?? 0, options);
+    const unit = compileUnit(p, directories, args[0] ?? 0, options);
     try {
       outputs = { unit: unitSummary(unit) };
     } catch (e) {
@@ -407,8 +405,8 @@ function replayProgram(store: Store, job: Job, collected: Collected): Json {
   const options = programOptions(kwargs, store, job, collected);
   try {
     const [source, libraries] = compileProgram(
-      paths.map((p: string) => new PyPath(p)),
-      directories.map((d: string) => new PyPath(d)),
+      paths,
+      directories,
       (args[0] ?? []) as string[],
       (args[1] ?? []) as string[],
       (args[2] ?? []) as MemoryLock[],
@@ -427,12 +425,12 @@ function replayMain(job: Job, replayHost: ReplayHost): Json {
   // Nothing is built or run: the C main would build is the program.
   const system: CliSystem = {
     writeFileAtomic: () => {},
-    makeTempDir: () => new PyPath('/replay-temp'),
+    makeTempDir: () => '/replay-temp',
     removeDir: () => {},
     writeFile: () => {},
     replace: () => {},
     run: () => 0,
-    absolute: (p: PyPath) => (p.isAbsolute() ? p : new PyPath(job.cwd, p)),
+    absolute: (p: string) => (path.isAbsolute(p) ? p : joinPath(job.cwd, p)),
     prog: job.inputs.prog ?? 'jbcc',
     onProgram: (result) => {
       program = 'error' in result ? errorRecord(result.error) : { source: programHash(result.source), libraries: [...result.libraries] };

@@ -5,7 +5,6 @@
 
 import { Diagnostic, NumericConstant, Token } from '../core.ts';
 import type { Expr } from '../core.ts';
-import type { PyPath } from '../path.ts';
 import { Rational } from '../rational.ts';
 import {
   BUILTINS,
@@ -75,7 +74,7 @@ export class Compiler {
   stubCFunctions: boolean;
   tafjLiterals: boolean;
   tafjSyntax: boolean;
-  path: PyPath;
+  path: string;
   unit: number;
   encoding: string;
   separateExternalArities: boolean;
@@ -185,7 +184,7 @@ export class Compiler {
   tokens!: Token[];
 
   constructor(
-    path: PyPath,
+    path: string,
     unit = 0,
     encoding = 'utf-8',
     {
@@ -489,7 +488,7 @@ export class Compiler {
   }
 
   location(token: Token): string {
-    return `${cString(token.path.toString())}, ${token.line}, ${token.column}`;
+    return `${cString(token.path)}, ${token.line}, ${token.column}`;
   }
 
   recordApiCall(token: Token, arity: number, kind = 'expression', form: string | null = null): void {

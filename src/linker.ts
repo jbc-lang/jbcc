@@ -2,7 +2,7 @@
 // program, and building an executable with the C compiler.
 
 import { Diagnostic, host, packagePath, printStderr, readText, type Token } from './core.ts';
-import { PyPath } from './path.ts';
+import { joinPath, parentPath } from './paths.ts';
 import { ShellSyntaxError, joinShellWords, splitShellWords } from './shell.ts';
 import { compareCodePoints } from './jbc-text.ts';
 import { Compiler } from './compiler/index.ts';
@@ -56,8 +56,8 @@ function sourceEncodingOf(sourceEncoding: string): string {
 }
 
 export function compileUnit(
-  path: PyPath,
-  directories: readonly PyPath[],
+  path: string,
+  directories: readonly string[],
   index = 0,
   {
     sourceEncoding = 'utf-8',
@@ -122,8 +122,8 @@ export function compileUnit(
 // guide's examples translate; see src/jbcc/include/JBC.h.
 // BUILTIN_INCLUDES depends on the Host's package directory, so it is a
 // function rather than a constant computed at import time.
-export function builtinIncludes(): ReadonlyMap<string, PyPath> {
-  return new Map([['JBC.h', packagePath('include').join('JBC.h')]]);
+export function builtinIncludes(): ReadonlyMap<string, string> {
+  return new Map([['JBC.h', packagePath('include', 'JBC.h')]]);
 }
 
 export function builtinIncludeNote(names: Iterable<string>): string {
@@ -184,8 +184,8 @@ export type MemoryLock = readonly [string, string];
  * utf_routines name component tables' files and component methods'
  * routines (link_units). */
 export function compileProgram(
-  paths: readonly PyPath[],
-  directories: readonly PyPath[],
+  paths: readonly string[],
+  directories: readonly string[],
   memoryFiles: readonly string[] = [],
   memoryDicts: readonly string[] = [],
   memoryLocks: readonly MemoryLock[] = [],
@@ -218,7 +218,7 @@ export function compileProgram(
   // A T24 unit test (*.tut) was written for TAFJ, which may take a word
   // jbccom reserves as a name; so may the routines it is built with.
   unitOptions = { ...(unitOptions ?? {}) };
-  if (paths.some((path) => String(path).endsWith('.tut'))) {
+  if (paths.some((path) => path.endsWith('.tut'))) {
     if (!('tafjSyntax' in unitOptions)) unitOptions.tafjSyntax = true;
   }
   for (let i = 0; i < paths.length; i++) {
@@ -587,13 +587,13 @@ export interface DriverSystem {
    * be started. */
   run(command: readonly string[]): number;
   /** tempfile.mkdtemp(prefix=prefix, dir=dir) */
-  makeTempDir(options: { dir?: PyPath | null; prefix?: string }): PyPath;
+  makeTempDir(options: { dir?: string | null; prefix?: string }): string;
   /** shutil.rmtree(path), as TemporaryDirectory's cleanup does. */
-  removeDir(path: PyPath): void;
+  removeDir(path: string): void;
   /** Path.write_text(text, encoding='utf-8') */
-  writeFile(path: PyPath, text: string): void;
+  writeFile(path: string, text: string): void;
   /** os.replace(source, destination) */
-  replace(source: PyPath, destination: PyPath): void;
+  replace(source: string, destination: string): void;
 }
 
 export function runDriverCommand(
@@ -609,7 +609,7 @@ export function runDriverCommand(
 
 export function buildExecutable(
   source: string,
-  output: PyPath,
+  output: string,
   libraries: readonly string[],
   { verbose }: { verbose: boolean },
   system: DriverSystem,
@@ -629,12 +629,12 @@ export function buildExecutable(
     throw new Diagnostic('CC must name a C compiler');
   }
   // Linking beside the destination keeps the final rename atomic.
-  const directory = system.makeTempDir({ dir: output.parent });
+  const directory = system.makeTempDir({ dir: parentPath(output) });
   try {
-    const cFile = new PyPath(directory).join('program.c');
-    const binary = new PyPath(directory).join('program');
+    const cFile = joinPath(directory, 'program.c');
+    const binary = joinPath(directory, 'program');
     system.writeFile(cFile, source);
-    const command = [...compiler, '-std=c99', String(cFile), ...libraries, ...flags, '-o', String(binary)];
+    const command = [...compiler, '-std=c99', cFile, ...libraries, ...flags, '-o', binary];
     const completed = runDriverCommand(command, { verbose: verbose }, system);
     if (completed.returncode) {
       throw new Diagnostic(`C compiler exited with status ${completed.returncode}`);

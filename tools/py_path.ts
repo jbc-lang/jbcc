@@ -1,8 +1,9 @@
-// pathlib.PurePosixPath, for the parts jbcc uses: building paths, str(),
-// parent, name and joining. str() of a PyPath is exactly what Python
-// prints for the same path, which diagnostics and generated C depend on.
-// Filesystem access (is_file, read_text, resolve) goes through the Host
-// (src/core.ts), so the playground and the harness can supply their own.
+// pathlib.PurePosixPath for the corpus tools (check_corpus, api_coverage,
+// run_tuts, tafc_crosscheck), whose reports print paths as the Python tools
+// did and take parents, names, stems and relative paths the pathlib way.
+// The compiler takes plain path strings (src/paths.ts); these tools pass
+// String(path) to it. This goes with the tools' rewrite (TS-ALIGNMENT.md,
+// step 6).
 
 export class PyPath {
   /** "/" for an absolute path, "//" for one with exactly two leading

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { decodeUtf8, host, PyUnicodeDecodeError, readText, setHost, type Token } from '../src/core.ts';
 import { ArgumentParser, CliExit } from '../src/cli.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { PyPath } from '../src/path.ts';
+import { PyPath } from './py_path.ts';
 import { at, isdigit, PyOSError, pyInt, sorted, split, strip } from './py_compat.ts';
 import { fill, Re, splitlines } from './corpus_py.ts';
 
@@ -168,7 +168,7 @@ export function read_catalogues(directory: PyPath): Catalogue {
   const entries = new Map<string, Entry>();
   const fingerprints = new Map<string, string>();
   for (const [kind, filename] of CATALOGUES) {
-    const raw = host().readBytes(directory.join(filename));
+    const raw = host().readBytes(String(directory.join(filename)));
     fingerprints.set(filename, createHash('sha256').update(raw).digest('hex'));
     let count = 0;
     for (const line of splitlines(decodeUtf8(raw))) {
@@ -211,7 +211,7 @@ export function read_catalogues(directory: PyPath): Catalogue {
 }
 
 /** A recorded call: (form, path, line, column). */
-export type Call = readonly [FormKey, PyPath, number, number];
+export type Call = readonly [FormKey, string, number, number];
 
 export function record_calls(calls: Call[]) {
   return function record(token: Token, arity: number, kind: string, form: string | null): void {
@@ -227,8 +227,8 @@ export function relative_to(p: PyPath, root: PyPath): PyPath | null {
   return new PyPath(p.parts.slice(root.parts.length).join('/'));
 }
 
-export function source_location(p: PyPath, root: PyPath): string {
-  p = host().resolve(p);
+export function source_location(path: string, root: PyPath): string {
+  const p = new PyPath(host().resolve(path));
   const relative = relative_to(p, root);
   return relative === null ? String(p) : String(relative);
 }
@@ -516,7 +516,7 @@ function main(argv: readonly string[]): number {
     if (error instanceof CliExit) return error.exitCode;
     throw error;
   }
-  host().writeStdout(render_markdown(JSON.parse(readText(args.report as PyPath, 'utf-8'))));
+  host().writeStdout(render_markdown(JSON.parse(readText(String(args.report), 'utf-8'))));
   return 0;
 }
 

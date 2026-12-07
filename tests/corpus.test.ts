@@ -11,7 +11,6 @@ import path from 'node:path';
 import { setHost } from '../src/core.ts';
 import { compileProgram, type CompileUnitOptions } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { PyPath } from '../src/path.ts';
 import { splitlines } from '../tools/corpus_py.ts';
 import * as runtime_object from '../tools/runtime_object.ts';
 import { property_bindings, read_component_members, read_component_methods } from '../tools/t24_components.ts';
@@ -964,7 +963,7 @@ async function utf_build(
       }
     : undefined;
   const [source] = compileProgram(
-    sources.map((s) => new PyPath(path.join(TESTCASES, s))),
+    sources.map((s) => path.join(TESTCASES, s)),
     [],
     [],
     [],
@@ -1230,7 +1229,7 @@ test.concurrent('test_component_readers_take_domains_module_methods_and_text_con
       " ('sample-r19', 'Shop/Shop.Orders.component', 'component', 'Shop.Orders')," +
       " ('sample-r19', 'Shop/OrderDomain.domain', 'domain', NULL);",
   );
-  const members = read_component_members(new PyPath(catalog), new PyPath(root));
+  const members = read_component_members(catalog, root);
   expect(members.get('shop.orders.allids')).toEqual(['public', 'constant', 'ALL.IDS', 'shop.orders']);
   expect(members.get('shop.orders.line.total')).toEqual(['module', 'constant', '3', 'shop.orders']);
   expect(members.get('shop.orders.line.count')).toEqual(['module', 'constant', '4', 'shop.orders']);
@@ -1239,7 +1238,7 @@ test.concurrent('test_component_readers_take_domains_module_methods_and_text_con
     '2',
     '3',
   ]);
-  expect(Object.fromEntries(read_component_methods(new PyPath(catalog), new PyPath(root)))).toEqual({
+  expect(Object.fromEntries(read_component_methods(catalog, root))).toEqual({
     'Shop.Orders.place': 'ORDER.PLACE',
     'Shop.Orders.check': 'OrdersService.check',
   });

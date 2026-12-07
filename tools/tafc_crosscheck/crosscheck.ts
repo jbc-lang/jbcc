@@ -39,7 +39,7 @@ import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { Diagnostic, SourceEncodingError, PyUnicodeDecodeError, setHost } from '../../src/core.ts';
 import { compileUnit } from '../../src/linker.ts';
 import { nodeHost } from '../../src/node-host.ts';
-import { PyPath } from '../../src/path.ts';
+import { PyPath } from '../py_path.ts';
 import { PyOSError, rstrip, split, strip } from '../py_compat.ts';
 import { ArgumentParser, INT, PATH, run_main, sys_exit } from './argparse.ts';
 
@@ -1006,7 +1006,7 @@ export function jbcc_compile_one(path: string): [number, string] {
   setHost(nodeHost);
   const file = new PyPath(path);
   try {
-    compileUnit(file, [file.parent], 0, {
+    compileUnit(String(file), [String(file.parent)], 0, {
       separateExternalArities: true,
       deferUnassignedReads: true,
       tafcStrict: true,

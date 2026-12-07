@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { encodeUtf8, type Host } from './core.ts';
-import { PyPath } from './path.ts';
+import { joinPath } from './paths.ts';
 import { OSError } from './errors.ts';
 import type { CliSystem } from './cli.ts';
 
@@ -59,8 +59,8 @@ function writeAll(fd: number, text: string): void {
 
 /** Path.resolve() (strict=False): absolute, symlinks resolved as far as
  * the path exists, '..' and '.' removed. */
-function resolvePath(path: PyPath): PyPath {
-  const absolute = path.isAbsolute() ? String(path) : nodePath.join(process.cwd(), String(path));
+function resolvePath(path: string): string {
+  const absolute = nodePath.isAbsolute(path) ? path : nodePath.join(process.cwd(), path);
   let resolved = '/';
   for (const part of absolute.split('/')) {
     if (part === '' || part === '.') continue;
@@ -85,20 +85,20 @@ function resolvePath(path: PyPath): PyPath {
       resolved = candidate;
     }
   }
-  return new PyPath(resolved);
+  return resolved;
 }
 
 export const nodeHost: Host = {
-  readBytes(path: PyPath): Uint8Array {
+  readBytes(path: string): Uint8Array {
     try {
-      return new Uint8Array(fs.readFileSync(String(path)));
+      return new Uint8Array(fs.readFileSync(path));
     } catch (error) {
-      throw toOSError(error, String(path));
+      throw toOSError(error, path);
     }
   },
-  isFile(path: PyPath): boolean {
+  isFile(path: string): boolean {
     try {
-      return fs.statSync(String(path)).isFile();
+      return fs.statSync(path).isFile();
     } catch {
       return false;
     }
@@ -107,9 +107,9 @@ export const nodeHost: Host = {
   cwd(): string {
     return process.cwd();
   },
-  packageDir(): PyPath {
+  packageDir(): string {
     // The directory that holds jbc.c: src/jbcc beside this file.
-    return new PyPath(fileURLToPath(new URL('./jbcc/', import.meta.url)));
+    return fileURLToPath(new URL('./jbcc', import.meta.url));
   },
   writeStderr(text: string): void {
     writeAll(2, text);
@@ -145,13 +145,13 @@ export const nodeSystem: CliSystem = {
     return signal !== undefined ? -signal : 1;
   },
 
-  makeTempDir({ dir = null, prefix = 'tmp' }: { dir?: PyPath | null; prefix?: string }): PyPath {
-    const parent = dir === null ? tempDirectory() : String(dir);
+  makeTempDir({ dir = null, prefix = 'tmp' }: { dir?: string | null; prefix?: string }): string {
+    const parent = dir === null ? tempDirectory() : dir;
     for (;;) {
       const candidate = nodePath.join(parent, tempName(prefix));
       try {
         fs.mkdirSync(candidate, { mode: 0o700 });
-        return new PyPath(nodePath.isAbsolute(candidate) ? candidate : nodePath.resolve(candidate));
+        return nodePath.resolve(candidate);
       } catch (error) {
         if ((error as { code?: string }).code === 'EEXIST') continue;
         throw toOSError(error, candidate);
@@ -159,32 +159,32 @@ export const nodeSystem: CliSystem = {
     }
   },
 
-  removeDir(path: PyPath): void {
-    fs.rmSync(String(path), { recursive: true, force: true });
+  removeDir(path: string): void {
+    fs.rmSync(path, { recursive: true, force: true });
   },
 
-  writeFile(path: PyPath, text: string): void {
+  writeFile(path: string, text: string): void {
     try {
-      fs.writeFileSync(String(path), encodeUtf8(text));
+      fs.writeFileSync(path, encodeUtf8(text));
     } catch (error) {
-      throw toOSError(error, String(path));
+      throw toOSError(error, path);
     }
   },
 
-  replace(source: PyPath, destination: PyPath): void {
+  replace(source: string, destination: string): void {
     try {
-      fs.renameSync(String(source), String(destination));
+      fs.renameSync(source, destination);
     } catch (error) {
-      throw toOSError(error, String(source));
+      throw toOSError(error, source);
     }
   },
 
-  writeFileAtomic(path: PyPath, text: string): void {
+  writeFileAtomic(path: string, text: string): void {
     // NamedTemporaryFile(dir=path.parent, delete=False): mode 0600, then
     // os.replace, removing the temporary file if anything fails.
     let name: string | null = null;
     for (;;) {
-      const candidate = nodePath.join(String(path.parent), tempName('tmp'));
+      const candidate = nodePath.join(nodePath.dirname(path), tempName('tmp'));
       try {
         const fd = fs.openSync(candidate, 'wx', 0o600);
         name = candidate;
@@ -201,7 +201,7 @@ export const nodeSystem: CliSystem = {
       }
     }
     try {
-      fs.renameSync(name, String(path));
+      fs.renameSync(name, path);
     } catch (error) {
       throw toOSError(error, name);
     } finally {
@@ -209,7 +209,7 @@ export const nodeSystem: CliSystem = {
     }
   },
 
-  absolute(path: PyPath): PyPath {
-    return path.isAbsolute() ? path : new PyPath(process.cwd(), path);
+  absolute(path: string): string {
+    return nodePath.isAbsolute(path) ? path : joinPath(process.cwd(), path);
   },
 };

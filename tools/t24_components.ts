@@ -8,10 +8,10 @@
  * errors="surrogateescape") reads them, universal newlines included. */
 
 import { Database } from 'bun:sqlite';
+import * as nodePath from 'node:path';
 
 import { host, setHost } from '../src/core.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { PyPath } from '../src/path.ts';
 import { casefold, lstrip, pyEquals, pyInt, rsplit, strip } from './py_compat.ts';
 import { BOL, Counter, EOL, NS, Re, S, W, readTextSurrogateescape } from './corpus_py.ts';
 
@@ -24,13 +24,13 @@ export type Member = readonly [string, string, any];
 export type OwnedMember = readonly [string, string, any, string]; // any: as Member
 
 /** Path.read_text(encoding="utf-8", errors="surrogateescape") */
-function read_text(path: PyPath): string {
+function read_text(path: string): string {
   return readTextSurrogateescape(host().readBytes(path));
 }
 
 /** sqlite3.connect(catalogue.resolve().as_uri() + "?mode=ro", uri=True) */
-function connect(catalogue: PyPath): Database {
-  return new Database(String(host().resolve(catalogue)), { readonly: true });
+function connect(catalogue: string): Database {
+  return new Database(host().resolve(catalogue), { readonly: true });
 }
 
 /** re.sub(r"/\*.*?\*\/", "", source, flags=re.S) */
@@ -235,19 +235,19 @@ export const DOMAIN_REFERENCE = new Re(`(?<!${W})(${W}+):${W}+`, 'u');
 export type DomainClasses = Map<string, string | string[]>;
 
 /** Domain name -> {class: [field, ...]} from the R19 .domain files. */
-export function read_domains(catalogue: PyPath, root: PyPath): Map<string, DomainClasses> {
+export function read_domains(catalogue: string, root: string): Map<string, DomainClasses> {
   const db = connect(catalogue);
   let rows: [string][];
   try {
     rows = db
       .query("SELECT rel FROM file_path WHERE extract = ? AND kind = 'domain' ORDER BY rel")
-      .values(root.name) as [string][];
+      .values(nodePath.basename(root)) as [string][];
   } finally {
     db.close();
   }
   const domains = new Map<string, DomainClasses>();
   for (const [relative] of rows) {
-    const source = read_text(root.join(relative));
+    const source = read_text(nodePath.join(root, relative));
     const name = DOMAIN_NAME.search(source);
     const start = source.indexOf('Classes');
     if (!name || start < 0) continue;
@@ -267,8 +267,8 @@ export function read_domains(catalogue: PyPath, root: PyPath): Map<string, Domai
  * built that way. A component sees the domains its definition names in
  * types (LocalClearingDomain:ClrRequest) and those in its folder. */
 export function domain_fields(
-  catalogue: PyPath,
-  root: PyPath,
+  catalogue: string,
+  root: string,
   components: readonly (readonly [string, string])[],
 ): Map<string, Map<string, number>> {
   const domains = read_domains(catalogue, root);
@@ -280,7 +280,7 @@ export function domain_fields(
   }
   const fields = new Map<string, Map<string, number>>();
   for (const [component, relative] of components) {
-    const source = read_text(root.join(relative));
+    const source = read_text(nodePath.join(root, relative));
     const names = [
       ...(by_folder.get(rsplit(relative, '/', 1)[0]!) ?? []),
       ...(DOMAIN_REFERENCE.findall(source) as string[]).filter((name) => domains.has(name)),
@@ -301,7 +301,7 @@ export function domain_fields(
   return fields;
 }
 
-function catalogued_components(catalogue: PyPath, root: PyPath): [string, string][] {
+function catalogued_components(catalogue: string, root: string): [string, string][] {
   const db = connect(catalogue);
   try {
     return db
@@ -309,22 +309,22 @@ function catalogued_components(catalogue: PyPath, root: PyPath): [string, string
         'SELECT component_name, rel FROM file_path ' +
           "WHERE extract = ? AND kind = 'component' AND component_name IS NOT NULL ORDER BY rel",
       )
-      .values(root.name) as [string, string][];
+      .values(nodePath.basename(root)) as [string, string][];
   } finally {
     db.close();
   }
 }
 
-export function read_component_members(catalogue: PyPath, root: PyPath): Map<string, OwnedMember> {
+export function read_component_members(catalogue: string, root: string): Map<string, OwnedMember> {
   const components = catalogued_components(catalogue, root);
   if (!components.length) {
-    throw new ValueError(`no component definitions for extract '${root.name}' in ${catalogue}`);
+    throw new ValueError(`no component definitions for extract '${nodePath.basename(root)}' in ${catalogue}`);
   }
   const by_component = new Map<string, Map<string, Member>>();
   const conflicts = new Map<string, Set<string>>();
   for (const [component, relative] of components) {
     const owner = casefold(component);
-    const source = read_text(root.join(relative));
+    const source = read_text(nodePath.join(root, relative));
     const declared = [...declarations(source)].map(([name, member]) => [casefold(name), member] as const);
     const names = new Counter();
     names.update(declared.map(([name]) => name));
@@ -413,11 +413,11 @@ export function* property_bindings(source: string): Generator<[string, Binding]>
 
 /** Accessor member (casefolded, as component calls name it) ->
  * (operation, insert, variable, rank), for every catalogued component. */
-export function read_component_properties(catalogue: PyPath, root: PyPath): Map<string, Binding> {
+export function read_component_properties(catalogue: string, root: string): Map<string, Binding> {
   const components = catalogued_components(catalogue, root);
   const accessors = new Map<string, Binding>();
   for (const [component, relative] of components) {
-    const source = read_text(root.join(relative));
+    const source = read_text(nodePath.join(root, relative));
     for (const [name, binding] of property_bindings(source)) {
       const key = casefold(`${component}.${name}`);
       if (!accessors.has(key)) accessors.set(key, binding);
@@ -431,11 +431,11 @@ export const TABLE_FILE = new Re(`${BOL}[ \\t]*t24:[ \\t]*([${WC}.$%]+)[ \\t]*${
 
 /** Component table (casefolded, as component calls name it, such as
  * ac.accountopening.account) -> the T24 file it binds (ACCOUNT). */
-export function read_component_tables(catalogue: PyPath, root: PyPath): Map<string, string> {
+export function read_component_tables(catalogue: string, root: string): Map<string, string> {
   const components = catalogued_components(catalogue, root);
   const tables = new Map<string, string>();
   for (const [component, relative] of components) {
-    const source = without_comments(read_text(root.join(relative)));
+    const source = without_comments(read_text(nodePath.join(root, relative)));
     for (const [, table, body] of TABLE.findall(source) as string[][]) {
       const bound = TABLE_FILE.search(body!);
       if (bound) {
@@ -454,11 +454,11 @@ export const METHOD_ROUTINE = new Re(`\\{${S}*jBC:[ \\t]*([${WC}.$%]+)[ \\t]*\\r
  * routine that implements it. The catalog's method table leaves out
  * `module method` (4,693 in R19), so this reads the definitions; a
  * method bound to `jBC: variable` has no fixed routine. */
-export function read_component_methods(catalogue: PyPath, root: PyPath): Map<string, string> {
+export function read_component_methods(catalogue: string, root: string): Map<string, string> {
   const components = catalogued_components(catalogue, root);
   const methods = new Map<string, string>();
   for (const [component, relative] of components) {
-    const source = without_comments(read_text(root.join(relative)));
+    const source = without_comments(read_text(nodePath.join(root, relative)));
     for (const match of METHOD.finditer(source)) {
       const match_end = match.index + match[0].length;
       const body = METHOD_ROUTINE.match(source, source[match_end - 1] === '{' ? match_end - 1 : match_end);
