@@ -96,14 +96,35 @@ checks below, and each step ends with the full replay.
   built from strings (`'tafjSyntax' in`, the CLI's unit options) or
   spread and cast into option objects (two Bun tests).
 
-### Step 2: the Python helpers
+### Step 2: the Python helpers (done for the compiler)
 
-Replace the helpers in `src/py.ts` one at a time, most used first:
-`slice` (47 uses), `at`, `count`, `index`, `split`, `strip`, `truthy`,
-`pyEquals`, `sorted`, `repr`, `isdigit`. Kind 1 becomes native code. Kind 2
-moves to a small jBC text module (for example `src/text.ts`) under names
-that say what jBC needs. `PyError` and `PyOSError` become specific error
-classes. `src/py.ts` is deleted at the end of the step.
+- `src/` no longer imports Python helpers. Native code took the place of
+  `truthy` (typed tests: `x`, `.length > 0`, `.size > 0`, `!== null`),
+  `at`, `slice`, `sliceList`, `times`, `count`, `index`, `contains`
+  (`isStop` for the compiler's stop words), `partition`, `rsplit`,
+  `strip` with explicit characters, `pyEquals` (`Token.equals`, a small
+  `sameItems`), `tupleKey` (`factKey`), and `upper`, `lower` and
+  `casefold`, whose arguments are ASCII names or words that cannot match
+  a component member's key. `isdigit` and `int()` read number tokens,
+  which hold only ASCII digits, so they became `/^[0-9]+$/` and `Number`.
+- Kind 2 kept, in `src/jbc-text.ts` with tests in `tests/text.test.ts`:
+  `trimSpace` and `trimSpaceStart` (Python's `str.isspace()` white space,
+  which `trim` is not: U+001C-U+001F and U+0085 in, U+FEFF out) for
+  source lines in the lexer and preprocessor; `compareCodePoints` for the
+  names jbcc sorts into the C (code point order, not UTF-16 unit order).
+  Lines of generated C are trimmed with `trimStart`.
+- Errors: `OSError` in `src/errors.ts` keeps the text
+  `[Errno 2] No such file or directory: 'x'`, quoting with `quoteText`
+  (Python's `repr()`, pinned in `tests/errors.test.ts`); CC and CC_FLAGS
+  are split by `src/shell.ts` with a `ShellSyntaxError`; internal
+  invariants throw plain `Error`s. `Rational` is in `src/rational.ts`,
+  and folding checks for a zero divisor instead of catching one.
+- The CLI keeps small local `dedent` and `parseInteger` until step 6.
+- `src/py.ts` moved to `tools/py_compat.ts` (with `tools/unicode-data.ts`),
+  because the tools and two Bun suites still use its helpers. It
+  re-exports `OSError` as `PyOSError`, `Rational` and the shell functions
+  from `src/`, so the tools' `instanceof` checks see the compiler's
+  errors. It goes with the tools in step 6.
 
 ### Step 3: paths
 
@@ -159,7 +180,7 @@ differ (16 tests in the R19 TUT run).
 
 ## Done when
 
-- `src/py.ts`, `src/path.ts`, `tools/corpus_py.ts` and the argparse copies
+- `tools/py_compat.ts`, `src/path.ts`, `tools/corpus_py.ts` and the argparse copies
   are gone, and no name starts with `Py` or `py`.
 - No snake_case function or method names, and no `any` outside
   deliberate JSON boundaries.
