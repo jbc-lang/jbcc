@@ -199,7 +199,25 @@ Done when a full corpus scan with the TypeScript `check_corpus` gives the
 same JSON report as the last Python scan, and a TUT run gives the same
 report as the last Python TUT run.
 
+Status: done on `port/harness`. The corpus reports are byte-identical on
+R07, R10, R12, R13 and R19; the R19 TUT report matches apart from 16
+tests whose output depends on the date or time of the run.
+
+### Phase 5a: TypeScript realignment
+
+Parked before phase 6. The literal port reads as Python written in
+TypeScript: Python's string helpers, `PyPath`, snake_case names, a
+`Compiler` split by `compiler.py` line ranges, and copies of argparse and
+`json.dumps`. Phase 6 waits until the compiler reads as if it had been
+written in TypeScript from the start. TS-ALIGNMENT.md on `port/harness` has
+the steps and the checks.
+
+Only the generated C and the compiler's diagnostics stay byte-identical.
+Tool output, CLI help and error text, and report formatting may change.
+
 ### Phase 6: the playground
+
+Starts after phase 5a.
 
 - Replace the Pyodide worker with a direct import of `browser.ts`.
   `browser.py` and `jbcc-wheel.mjs` go away; the playground pins
