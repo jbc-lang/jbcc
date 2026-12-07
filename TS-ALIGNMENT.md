@@ -410,8 +410,21 @@ differ (16 tests in the R19 TUT run).
 - The compiler is split by concern, not by `compiler.py` line ranges.
   *Holds* (step 5).
 - The full replay passes, and the corpus and TUT runs agree by content
-  with the phase 5 reports. *The replay holds* (every step, last at the
-  end of step 7). *Left:* step 6 compared the tools by content on R19's
-  ST components, all of R13 and `run_tuts --limit 200`; the full corpus
-  scans (R07–R19) and the whole R19 TUT run are still to be compared with
-  the phase 5 reports on hpz before the realignment merges.
+  with the phase 5 reports. *Holds.* The replay passes at every step,
+  last at the end of step 7. On hpz at 45abd96, compared by content with
+  the reports of the Python and the pre-step-6 tools:
+  - the full R19 corpus scan: the JSON is equal, and so is stderr as
+    sorted lines;
+  - R13 with `--api-catalogue`, and R13 with `--tafc-strict`: the JSON is
+    equal, and so is stderr as sorted lines; `api_coverage`'s markdown is
+    byte for byte the same;
+  - the whole R19 TUT run (26,307 tests): every count is the same except
+    that one timeout now passes (`EB.HANDLE.DEADLOCK_01`). 24 tests differ
+    in detail, and each one depends on the date or the time: 18 differed
+    in phase 5 as well; `checkSyncDate` and `CALC.PROCESSING.TIME` show
+    the date of the run; and `selectPreBulk` and
+    `DFE.OUTWARD.FILE.EXTRACT.POST_03`, rerun under Python on the same
+    day, give the TypeScript's results.
+
+  R07–R12 are only on the Mac, so they were not rescanned. The replay
+  covers their units' C.
