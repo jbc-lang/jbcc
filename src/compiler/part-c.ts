@@ -1,7 +1,7 @@
 // Compiler methods expression … sequential_statement (compiler.py lines
-// 2896–4049), attached to the class declared in ./core.ts.
+// 2896–4049), attached to the class declared in ./compiler.ts.
 
-import { Compiler, type Stops, isStop, factKey } from './core.ts';
+import { Compiler, type Stops, isStop, factKey } from './compiler.ts';
 import { type Expr, NumericConstant, Token } from '../core.ts';
 import {
   ASSIGNMENT_PREFIXES,
@@ -27,7 +27,7 @@ function item<V>(map: ReadonlyMap<string, V>, key: string): V {
   return map.get(key) as V;
 }
 
-declare module './core.ts' {
+declare module './compiler.ts' {
   interface Compiler {
     expression(minimum?: number, colonStops?: Stops, locateSource?: boolean, formatStops?: Stops): Expr;
     isFormatMask(): boolean;

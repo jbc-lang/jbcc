@@ -1,6 +1,6 @@
 // compiler.py lines 5196-5883: Compiler methods call_symbol ... step_value.
 
-import { Compiler, factKey } from './core.ts';
+import { Compiler, factKey } from './compiler.ts';
 import { Token, type Expr, sameItems } from '../core.ts';
 import { C_FUNCTION_TYPES, RUNTIME_C_FUNCTIONS, SYSTEM_CONSTANTS } from '../tables.ts';
 import { cString } from '../text.ts';
@@ -13,7 +13,7 @@ type Bound = number | string;
  * omitted ("") argument. */
 type ArgumentKind = boolean | null;
 
-declare module './core.ts' {
+declare module './compiler.ts' {
   interface Compiler {
     callSymbol(name: string, kinds: readonly ArgumentKind[]): string;
     cFunctionDeclaration(): void;

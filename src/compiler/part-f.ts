@@ -1,6 +1,6 @@
 // Compiler methods `statement` … `render` (compiler.py lines 5884–7115).
 
-import { Compiler } from './core.ts';
+import { Compiler } from './compiler.ts';
 import { Token, printStderr, sameItems } from '../core.ts';
 import { compareCodePoints } from '../jbc-text.ts';
 import {
@@ -21,7 +21,7 @@ import { cString } from '../text.ts';
 import { ForAssignments, Matrix, matrixDeclarations } from '../matrix.ts';
 import { routineParameters, routineSignature, routineSymbol } from '../render.ts';
 
-declare module './core.ts' {
+declare module './compiler.ts' {
   interface Compiler {
     statement(stops: Set<string>): void;
     statementBoundaryIsTarget(): boolean;

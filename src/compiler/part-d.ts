@@ -1,7 +1,7 @@
 // Compiler methods record_read_destination … component_call
 // (src/jbcc/compiler.py lines 4050–5195).
 
-import { Compiler, isStop, factKey } from './core.ts';
+import { Compiler, isStop, factKey } from './compiler.ts';
 import { type Expr, type Token, printStderr } from '../core.ts';
 import {
   CONCATENATION,
@@ -21,7 +21,7 @@ import { addAll, difference, intersection, retainAll, union } from './sets.ts';
 // read from the T24 export; signature is a tuple of booleans or None.
 type ComponentMember = any;
 
-declare module './core.ts' {
+declare module './compiler.ts' {
   interface Compiler {
     recordReadDestination(): [string | null, string];
     readvStatement(): void;
