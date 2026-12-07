@@ -56,6 +56,15 @@ import {
 } from './files.ts';
 import { clearselectStatement, readnextCall, savedListStatement, selectList, selectStatement } from './select-lists.ts';
 import { executeStatement, getArgumentStatement, printStatement, printerStatement, reportStatement } from './io.ts';
+import {
+  changeOrConvertStatement,
+  delStatement,
+  findStatement,
+  groupstoreStatement,
+  insStatement,
+  locateStatement,
+  removeStatement,
+} from './dynamic-arrays.ts';
 
 declare module './compiler.ts' {
   interface Compiler {
@@ -96,21 +105,21 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       !this.matrices.has(this.word) &&
       !ASSIGNMENT_PREFIXES.has(this.following!.word))
   ) {
-    this.changeOrConvertStatement();
+    changeOrConvertStatement(this);
   } else if (this.word === 'INS') {
-    this.insStatement();
+    insStatement(this);
   } else if (this.word === 'DEL') {
-    this.delStatement();
+    delStatement(this);
   } else if (this.word === 'REMOVE') {
-    this.removeStatement();
+    removeStatement(this);
   } else if (
     ['FIND', 'FINDSTR'].includes(this.word) &&
     !this.matrices.has(this.word) &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word)
   ) {
-    this.findStatement();
+    findStatement(this);
   } else if (this.word === 'LOCATE') {
-    this.locateStatement();
+    locateStatement(this);
   } else if (this.word === 'NULL') {
     this.advance();
   } else if (this.word === 'PRECISION') {
@@ -608,7 +617,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     this.advance();
     this.emit(`jbc_printerr(${this.expression()}, ${this.location(opening)});`);
   } else if (this.statementWord('GROUPSTORE')) {
-    this.groupstoreStatement();
+    groupstoreStatement(this);
   } else if (
     this.word === 'MSLEEP' &&
     !ASSIGNMENT_PREFIXES.has(this.following!.word) &&

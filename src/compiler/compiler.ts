@@ -38,6 +38,7 @@ import {
   utfCall,
 } from './calls.ts';
 import { readnextCall } from './select-lists.ts';
+import { arrayUpdateFunction, removeExpression } from './dynamic-arrays.ts';
 
 /** api_call(token, arity, kind, form): the --api-scan hook. */
 export type ApiCall = (token: Token, arity: number, kind: string, form: string | null) => void;
@@ -743,7 +744,7 @@ export class Compiler {
     } else if (XML_TRANSFORMS.has(word) && this.following!.word === '(') {
       return this.postfix(this.xmlTransformExpression(), locateSource);
     } else if (word === 'REMOVE' && this.following!.word === '(') {
-      return this.postfix(this.removeExpression(), locateSource);
+      return this.postfix(removeExpression(this), locateSource);
     } else if (word === 'INDICES' && this.following!.word === '(') {
       const opening = this.current;
       this.advance();
@@ -823,7 +824,7 @@ export class Compiler {
       }
       return this.postfix(value, locateSource);
     } else if ((word === 'INSERT' || word === 'REPLACE') && this.following!.word === '(') {
-      const value = this.arrayUpdateFunction();
+      const value = arrayUpdateFunction(this);
       return this.postfix(value, locateSource);
     } else if (BUILTINS.has(word) && this.following!.word === '(') {
       const target = this.current;
