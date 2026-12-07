@@ -1,5 +1,3 @@
-// A port of tools/tafc_deep_dive/dispatch.py.
-//
 // Which values a TAFC runtime function tells apart (TAFC-DEEP-DIVE.md).
 //
 // Many jBC functions start by comparing one integer, such as SYSTEM's
@@ -16,13 +14,12 @@
 
 import { readFileSync } from 'node:fs';
 
-import { split, strip } from '../py_compat.ts';
-import { ArgumentParser, INT, PATH, run_main } from '../tafc_crosscheck/argparse.ts';
-import { splitlines } from '../tafc_crosscheck/crosscheck.ts';
-import { pyIntBase } from './pyint.ts';
+import { type Command, parseCommandLine, parseInteger, usageError } from '../../src/command-line.ts';
+import { fail, runTool } from '../tafc_crosscheck/tool.ts';
+import { parseHex, parseLiteral } from './numbers.ts';
 
-// r"^\s*([0-9a-f]+):\s+(\S+)(?:\t(.*))?$" (one line of an ASCII listing)
-const INSTRUCTION = /^[ \t\n\r\f\v]*([0-9a-f]+):[ \t\n\r\f\v]+([^ \t\n\r\f\v]+)(?:\t([^\n]*))?$/;
+// One line of a listing: address, mnemonic and operands.
+const INSTRUCTION = /^\s*([0-9a-f]+):\s+(\S+)(?:\t(.*))?$/;
 const CONDITIONS = new Map<string, (a: number, b: number) => boolean>([
   ['je', (a, b) => a === b],
   ['jne', (a, b) => a !== b],
@@ -37,68 +34,70 @@ const CONDITIONS = new Map<string, (a: number, b: number) => boolean>([
   ['jae', (a, b) => a >= b],
 ]);
 
-type Code = Map<number, [string, string]>;
+type Code = Map<number, [mnemonic: string, operands: string]>;
 
-/** {address: [mnemonic, operands]} and the addresses in order. */
+/** The instructions by address, and the addresses in order. */
 export function read(listing: string): [Code, number[]] {
   const code: Code = new Map();
-  for (const line of splitlines(readFileSync(listing, 'utf8'))) {
+  for (const line of readFileSync(listing, 'utf8').split(/\r?\n/)) {
     const found = INSTRUCTION.exec(line);
-    if (found) {
-      code.set(pyIntBase(found[1]!, 16), [found[2]!, strip((found[3] || '').split('#')[0]!)]);
-    }
+    if (found) code.set(parseHex(found[1]!)!, [found[2]!, (found[3] ?? '').split('#')[0]!.trim()]);
   }
   return [code, [...code.keys()].sort((a, b) => a - b)];
 }
 
-/** order.index(value): a ValueError when it is not there. */
-function index(order: readonly number[], value: number): number {
-  const position = order.indexOf(value);
-  if (position < 0) throw new Error(`ValueError: ${value} is not in list`);
+/** The position of an address in the listing. */
+function positionOf(order: readonly number[], address: number): number {
+  const position = order.indexOf(address);
+  if (position < 0) throw new Error(`address ${address.toString(16)} is not in the listing`);
   return position;
 }
 
-/** code[address]: a KeyError when it is not there. */
-function get(code: Code, address: number): [string, string] {
+function instruction(code: Code, address: number): [string, string] {
   const entry = code.get(address);
-  if (entry === undefined) throw new Error(`KeyError: ${address}`);
+  if (entry === undefined) throw new Error(`no instruction at ${address.toString(16)}`);
   return entry;
+}
+
+/** The address a jump's first operand names. */
+function jumpTarget(operands: string): number {
+  const target = parseHex(operands.trim().split(/\s+/)[0] ?? '');
+  if (target === null) throw new Error(`not a jump target: ${operands}`);
+  return target;
 }
 
 /** The first address value reaches that is not part of the tree. */
 export function leaf(code: Code, order: readonly number[], register: string, start: number, value: number): number {
-  let position = index(order, start);
+  let position = positionOf(order, start);
   let compared: number | null = null;
   for (let i = 0; i < 10_000; i++) {
     const address = order[position];
-    if (address === undefined) throw new Error('IndexError: list index out of range');
-    const [mnemonic, operands] = get(code, address);
+    if (address === undefined) throw new Error('ran past the end of the listing');
+    const [mnemonic, operands] = instruction(code, address);
     if (mnemonic === 'cmp' && operands.startsWith(register + ', ')) {
-      const operand = operands.split(', ')[1];
-      if (operand === undefined) throw new Error('IndexError: list index out of range');
-      try {
-        compared = pyIntBase(operand, 0);
-      } catch {
-        return address;
-      }
+      const operand = operands.split(', ')[1]!;
+      compared = parseLiteral(operand);
+      // A comparison with something other than a constant ends the tree.
+      if (compared === null) return address;
     } else if (CONDITIONS.has(mnemonic) && compared !== null) {
       if (CONDITIONS.get(mnemonic)!(value, compared)) {
-        position = index(order, pyIntBase(split(operands)[0]!, 16));
+        position = positionOf(order, jumpTarget(operands));
         continue;
       }
     } else if (mnemonic === 'jmp' && operands.startsWith('0x')) {
-      const target = pyIntBase(split(operands)[0]!, 16);
-      if (get(code, target)[0] !== 'cmp') return target;
-      position = index(order, target);
+      const target = jumpTarget(operands);
+      if (instruction(code, target)[0] !== 'cmp') return target;
+      position = positionOf(order, target);
       continue;
     } else if (!(mnemonic === 'nop' || (mnemonic === 'mov' && operands.split(',')[0]!.includes('ptr [')))) {
       return address;
     }
     position += 1;
   }
-  throw new Error('RuntimeError: no leaf');
+  throw new Error('no leaf within 10,000 instructions');
 }
 
+/** Values as runs: 1-3, 5, 7-9. */
 export function ranges(values: readonly number[]): string {
   const spans: [number, number][] = [];
   let first: number | null = null;
@@ -113,27 +112,57 @@ export function ranges(values: readonly number[]): string {
       first = last = value;
     }
   }
-  spans.push([first!, last]);
+  if (first !== null) spans.push([first, last]);
   return spans.map(([a, b]) => (a === b ? String(a) : `${a}-${b}`)).join(', ');
 }
 
+const COMMAND = {
+  name: 'dispatch.ts',
+  usage: 'LISTING REGISTER START [--range A B]',
+  description: 'Which values a TAFC runtime function tells apart (TAFC-DEEP-DIVE.md).',
+  options: {
+    range: {
+      type: 'pair',
+      value: ['A', 'B'],
+      help: 'Walk the values from A to B (default -1 to 3000).',
+    },
+  },
+  positionals: {
+    name: 'LISTING REGISTER START',
+    min: 3,
+    max: 3,
+    help:
+      'A function of asm/<library>/asm/functions, the register compared, as edx, ' +
+      'and the address of the first cmp, in hex.',
+  },
+} as const satisfies Command;
+
 export function main(): void {
-  const parser = new ArgumentParser(undefined, 'Which values a TAFC runtime function tells apart (TAFC-DEEP-DIVE.md).');
-  parser.add_argument('listing', { type: PATH });
-  parser.add_argument('register');
-  parser.add_argument('start', { type: { name: '<lambda>', convert: (text: string) => pyIntBase(text, 16) } });
-  parser.add_argument('--range', { nargs: 2, type: INT, default: [-1, 3000] });
-  const options = parser.parse_args();
-  const [code, order] = read(options.listing);
-  const leaves = new Map<number, number[]>();
-  for (let value = options.range[0]; value <= options.range[1]; value++) {
-    const address = leaf(code, order, options.register, options.start, value);
-    if (!leaves.has(address)) leaves.set(address, []);
-    leaves.get(address)!.push(value);
+  const { values, positionals } = parseCommandLine(COMMAND, process.argv.slice(2));
+  const [listing, register, startText] = positionals as [string, string, string];
+  const start = parseHex(startText);
+  if (start === null) usageError(COMMAND, `START is not a hexadecimal address: '${startText}'`);
+  const [low, high] = (values.range.at(-1) ?? ['-1', '3000']).map((text) => {
+    const value = parseInteger(text);
+    return value ?? usageError(COMMAND, `--range takes integers, not '${text}'`);
+  }) as [number, number];
+  let code: Code;
+  let order: number[];
+  try {
+    [code, order] = read(listing);
+  } catch (error) {
+    fail(String(error));
   }
-  for (const [address, values] of [...leaves].sort((a, b) => b[1].length - a[1].length)) {
-    process.stdout.write(`${address.toString(16)}: ${ranges(values)}\n`);
+  const leaves = new Map<number, number[]>();
+  for (let value = low; value <= high; value++) {
+    const address = leaf(code, order, register, start, value);
+    let list = leaves.get(address);
+    if (list === undefined) leaves.set(address, (list = []));
+    list.push(value);
+  }
+  for (const [address, list] of [...leaves].sort((a, b) => b[1].length - a[1].length)) {
+    process.stdout.write(`${address.toString(16)}: ${ranges(list)}\n`);
   }
 }
 
-if (import.meta.main) await run_main(main);
+if (import.meta.main) await runTool(main);

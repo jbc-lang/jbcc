@@ -1,7 +1,8 @@
-// CPython's random.Random, for the methods fuzz.py uses: seeding with an
-// int, random(), getrandbits(k) and choice(seq). The generator is MT19937
-// as in Modules/_randommodule.c, so the same seed gives the same numbers
-// as Python, and fuzz.ts the same programs as fuzz.py.
+// The Mersenne Twister (MT19937), seeded like CPython's random: the same
+// seed gives the same numbers as Python's random.Random, so fuzz.ts
+// generates the same programs from a seed as the Python fuzz.py did. Only
+// what fuzz.ts uses is here: seeding with an integer, random(), randomBits(k)
+// and choice(items).
 
 const N = 624;
 const M = 397;
@@ -9,7 +10,7 @@ const MATRIX_A = 0x9908b0df;
 const UPPER_MASK = 0x80000000;
 const LOWER_MASK = 0x7fffffff;
 
-export class Random {
+export class MersenneTwister {
   private readonly state = new Uint32Array(N);
   private index = N + 1;
 
@@ -17,8 +18,8 @@ export class Random {
     this.seed(seed);
   }
 
-  /** random_seed() with an int: init_by_array of the absolute value's
-   * 32-bit words, least significant first ([0] for 0). */
+  /** Seed with an integer as CPython does: initByArray of the absolute
+   * value's 32-bit words, least significant first ([0] for 0). */
   seed(a: number | bigint): void {
     let n = BigInt(a);
     if (n < 0n) n = -n;
@@ -28,10 +29,10 @@ export class Random {
       n >>= 32n;
     }
     if (key.length === 0) key.push(0);
-    this.init_by_array(key);
+    this.initByArray(key);
   }
 
-  private init_genrand(s: number): void {
+  private initGenrand(s: number): void {
     const mt = this.state;
     mt[0] = s >>> 0;
     for (let mti = 1; mti < N; mti++) {
@@ -41,22 +42,22 @@ export class Random {
     this.index = N;
   }
 
-  private init_by_array(init_key: readonly number[]): void {
+  private initByArray(initKey: readonly number[]): void {
     const mt = this.state;
-    const key_length = init_key.length;
-    this.init_genrand(19650218);
+    const keyLength = initKey.length;
+    this.initGenrand(19650218);
     let i = 1;
     let j = 0;
-    for (let k = N > key_length ? N : key_length; k; k--) {
+    for (let k = N > keyLength ? N : keyLength; k; k--) {
       const prev = mt[i - 1]! ^ (mt[i - 1]! >>> 30);
-      mt[i] = ((mt[i]! ^ Math.imul(prev, 1664525)) + init_key[j]! + j) >>> 0;
+      mt[i] = ((mt[i]! ^ Math.imul(prev, 1664525)) + initKey[j]! + j) >>> 0;
       i++;
       j++;
       if (i >= N) {
         mt[0] = mt[N - 1]!;
         i = 1;
       }
-      if (j >= key_length) j = 0;
+      if (j >= keyLength) j = 0;
     }
     for (let k = N - 1; k; k--) {
       const prev = mt[i - 1]! ^ (mt[i - 1]! >>> 30);
@@ -70,8 +71,8 @@ export class Random {
     mt[0] = 0x80000000;
   }
 
-  /** genrand_uint32(): the next 32-bit output. */
-  private genrand_uint32(): number {
+  /** The next 32-bit output. */
+  private genrandUint32(): number {
     const mt = this.state;
     if (this.index >= N) {
       let kk = 0;
@@ -96,33 +97,33 @@ export class Random {
     return y >>> 0;
   }
 
-  /** random(): 53 random bits as a float in [0, 1). */
+  /** 53 random bits as a float in [0, 1). */
   random(): number {
-    const a = this.genrand_uint32() >>> 5;
-    const b = this.genrand_uint32() >>> 6;
+    const a = this.genrandUint32() >>> 5;
+    const b = this.genrandUint32() >>> 6;
     return (a * 67108864.0 + b) * (1.0 / 9007199254740992.0);
   }
 
-  /** getrandbits(k) for 0 <= k <= 32, which is all _randbelow needs for
-   * the sequences here. */
-  getrandbits(k: number): number {
-    if (k < 0) throw new Error('ValueError: number of bits must be non-negative');
+  /** k random bits, 0 <= k <= 32, which is all randBelow needs for the
+   * lists here. */
+  randomBits(k: number): number {
+    if (k < 0) throw new RangeError('the number of bits must not be negative');
     if (k === 0) return 0;
-    if (k > 32) throw new Error('getrandbits: more than 32 bits is not ported');
-    return this.genrand_uint32() >>> (32 - k);
+    if (k > 32) throw new RangeError('at most 32 random bits at a time');
+    return this.genrandUint32() >>> (32 - k);
   }
 
-  /** _randbelow_with_getrandbits(n): an int in [0, n), n > 0. */
-  _randbelow(n: number): number {
-    const k = n.toString(2).length; // n.bit_length()
-    let r = this.getrandbits(k);
-    while (r >= n) r = this.getrandbits(k);
+  /** An integer in [0, n), n > 0, as CPython's _randbelow draws it. */
+  randBelow(n: number): number {
+    const k = n.toString(2).length; // the bits of n
+    let r = this.randomBits(k);
+    while (r >= n) r = this.randomBits(k);
     return r;
   }
 
-  /** choice(seq) */
-  choice<T>(seq: readonly T[]): T {
-    if (!seq.length) throw new Error('IndexError: Cannot choose from an empty sequence');
-    return seq[this._randbelow(seq.length)]!;
+  /** One of items, chosen at random. */
+  choice<T>(items: readonly T[]): T {
+    if (!items.length) throw new RangeError('cannot choose from an empty list');
+    return items[this.randBelow(items.length)]!;
   }
 }

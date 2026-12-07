@@ -1,5 +1,3 @@
-// A port of tools/tafc_crosscheck/fuzz.py.
-//
 // Random differential testing of jbcc against TAFC PB201214.
 //
 //     bun tools/tafc_crosscheck/fuzz.ts --seed 1 --programs 50
@@ -17,21 +15,18 @@
 // for the batch). The report, .cache/tafc/fuzz/report.json and report.txt,
 // lists every expression whose line differs, grouped by its outermost
 // function or operator; known differences (KNOWN below, as TAFC-PROBES.md
-// keeps them) are counted apart. The same seed gives the same programs:
-// pyrandom.ts is CPython's random, so also the same programs as fuzz.py.
-//
-// The expressions are ASCII (they come from the lists below), so the
-// patterns over an expression use ASCII classes; the patterns over TAFC's
-// and jbcc's output use Python's Unicode classes.
+// keeps them) are counted apart. The same seed gives the same programs
+// (mersenne-twister.ts), the same as the Python fuzz.py gave.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-import { partition, reprString, sliceList, strip, upper } from '../py_compat.ts';
-import { ArgumentParser, INT, run_main } from './argparse.ts';
+import { type Command, parseCommandLine, usageError } from '../../src/command-line.ts';
+import { joinPath } from '../../src/paths.ts';
 import * as crosscheck from './crosscheck.ts';
-import { Random } from './pyrandom.ts';
+import { MersenneTwister } from './mersenne-twister.ts';
+import { runTool } from './tool.ts';
 
-export const WORK = crosscheck.CACHE.join('fuzz');
+export const WORK = joinPath(crosscheck.CACHE, 'fuzz');
 
 // Values as jBC source: plain and awkward scalars, then dynamic arrays.
 export const SCALARS = [
@@ -246,56 +241,42 @@ export const FUNCTIONS = new Map<string, string | null>([
 export const BINARY = ['+', '-', '*', '/', ':', '=', '#', 'LE', 'GE', 'AND', 'OR', 'MATCHES', 'EQ', 'NE', 'LT', 'GT'];
 // Differences TAFC-PROBES.md keeps; matched against an expression's text.
 export const KNOWN: [RegExp, string][] = [
-  // r"\['x'|, 'x'\]"
   [/\['x'|, 'x'\]/, 'text as a substring position: TAFC reads a stale number'],
-  // r"\bSTR\([^;]*, 'x'\)$"
-  [/\bSTR\([^;]*, 'x'\)(?=\n?$)/, "text as STR's count: TAFC reads a stale number"],
-  // r"\bCHAR\('|\bCHAR\(\("
+  [/\bSTR\([^;]*, 'x'\)$/, "text as STR's count: TAFC reads a stale number"],
   [/\bCHAR\('|\bCHAR\(\(/, 'CHAR of text or an array: TAFC reads a stale number'],
-  // r"^INSERT\(.*, -?\d*\.\d+[,;]"
   [
     /^INSERT\([^\n]*, -?[0-9]*\.[0-9]+[,;]/,
     'INSERT with a fractional position: TAFC can ask for garbage sizes and crash',
   ],
-  // r"^INSERT\('?([^',;]*)'?, [^;]*; '?\1'?\)$"
-  [
-    /^INSERT\('?([^',;]*)'?, [^;]*; '?\1'?\)(?=\n?$)/,
-    'INSERT of a literal equal to its source: TAFC shares the constant',
-  ],
-  // r"\b[IO]CONVS?\('?-?\d{19,}'?, '(D|MT)"
+  [/^INSERT\('?([^',;]*)'?, [^;]*; '?\1'?\)$/, 'INSERT of a literal equal to its source: TAFC shares the constant'],
   [/\b[IO]CONVS?\('?-?[0-9]{19,}'?, '(D|MT)/, 'a date or time past 64 bits: TAFC crashes or gives garbage'],
 ];
 // A literal TAFC reads as a whole decimal or hexadecimal number.
-// r"^'?[-+]?\d+'?$"
-export const DECIMAL_LITERAL = /^'?[-+]?[0-9]+'?(?=\n?$)/;
-// r"^'?[0-9A-Fa-f]+'?$"
-export const HEX_LITERAL = /^'?[0-9A-Fa-f]+'?(?=\n?$)/;
+export const DECIMAL_LITERAL = /^'?[-+]?[0-9]+'?$/;
+export const HEX_LITERAL = /^'?[0-9A-Fa-f]+'?$/;
 
 /** Why TAFC's value for this expression is garbage, or null: a
  * hexadecimal conversion of what it cannot read gives uninitialised
  * bytes. ICONV turns MCD and MCX round, and MX reads hexadecimal. */
 export function garbage(expression: string): string | null {
-  // re.fullmatch(r"(DTX)\((.*)\)", expression)
   let match = /^(DTX)\(([^\n]*)\)$/.exec(expression);
   if (match && !DECIMAL_LITERAL.test(match[2]!)) return 'DTX of text or an array gives garbage in TAFC';
-  // re.fullmatch(r"(OCONVS?|ICONVS?)\((.*), '(MX|MCD|MCDX|MCX|MCXD)'\)", expression)
   match = /^(OCONVS?|ICONVS?)\(([^\n]*), '(MX|MCD|MCDX|MCX|MCXD)'\)$/.exec(expression);
   if (!match) return null;
   const [, fn, value, code] = match as unknown as [string, string, string, string];
   if (code === 'MX' && fn.startsWith('O')) return null;
   // ICONV MX reads hexadecimal like OCONV MCX; TAFC decodes every pair of
   // anything else with arithmetic jbcc does not model (TAFC-PROBES.md W13).
-  const reading_decimal = code !== 'MX' && (code === 'MCD' || code === 'MCDX') === fn.startsWith('O');
-  const pattern = reading_decimal ? DECIMAL_LITERAL : HEX_LITERAL;
+  const readingDecimal = code !== 'MX' && (code === 'MCD' || code === 'MCDX') === fn.startsWith('O');
+  const pattern = readingDecimal ? DECIMAL_LITERAL : HEX_LITERAL;
   if (!pattern.test(value)) return `${fn} ${code} of what it cannot read gives garbage in TAFC`;
   return null;
 }
 
-const STR_SPACE = '[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]';
-// r"^\s*[-+]?(\d+(\.\d*)?|\.\d+)?\s*$" (over output: Unicode \s and \d)
-export const NUMBER = new RegExp(`^${STR_SPACE}*[-+]?(\\p{Nd}+(\\.\\p{Nd}*)?|\\.\\p{Nd}+)?${STR_SPACE}*(?=\\n?$)`, 'u');
+// A value TAFC reads as a number.
+export const NUMBER = /^\s*[-+]?(\d+(\.\d*)?|\.\d+)?\s*$/;
 
-/** {(number, index): output}, keyed by key(number, index). */
+/** The output of each expression, keyed by key(number, index). */
 export type Outputs = Map<string, string>;
 
 export function key(number: number, index: number): string {
@@ -305,18 +286,18 @@ export function key(number: number, index: number): string {
 /** Why TAFC's value is garbage when a count or position of this node is
  * text or an array: TAFC then reads a stale number. null otherwise. A
  * literal is read as written; an expression by TAFC's value for it. */
-export function stale_count(node: Node, theirs: Outputs, number: number, nodes: readonly Node[]): string | null {
+export function staleCount(node: Node, theirs: Outputs, number: number, nodes: readonly Node[]): string | null {
   const index = new Map<Node, number>(nodes.map((item, i) => [item, i]));
   // Garbage inside an argument makes this value garbage too.
   for (const child of node.children) {
-    const reason = stale_count(child, theirs, number, nodes);
+    const reason = staleCount(child, theirs, number, nodes);
     if (reason) return reason;
   }
   for (const item of node.counts) {
     let value: string | undefined;
     if (item instanceof Node) {
       const i = index.get(item);
-      if (i === undefined) throw new Error('KeyError');
+      if (i === undefined) throw new Error(`${item.text} is not among the program's expressions`);
       value = theirs.get(key(number, i));
     } else {
       value = item.startsWith("'") ? item.slice(1, -1) : item;
@@ -324,7 +305,7 @@ export function stale_count(node: Node, theirs: Outputs, number: number, nodes: 
     if (value !== undefined && !NUMBER.test(value)) {
       return 'text or an array as a count or position: TAFC reads a stale number';
     }
-    if (value !== undefined && [...value.split('.')[0]!.replace(/\P{Nd}/gu, '')].length > 18) {
+    if (value !== undefined && value.split('.')[0]!.replace(/\D/g, '').length > 18) {
       return "a position past 64 bits from arithmetic: TAFC's conversion varies";
     }
   }
@@ -336,7 +317,7 @@ export function stale_count(node: Node, theirs: Outputs, number: number, nodes: 
  * gives depends on whether each operand holds a whole number, a decimal
  * or text, and TAFC compares a NaN as false either way; jbcc gives 0
  * (TAFC-PROBES.md W3). */
-export function zero_division(
+export function zeroDivision(
   node: Node,
   theirs: Outputs,
   ours: Outputs,
@@ -356,14 +337,14 @@ export function zero_division(
 /** Why INT's -0 in TAFC is known, or null: INT of a value between -1
  * and 0 is -0 or 0 in TAFC depending on where the value came from; jbcc
  * gives 0 (TAFC-PROBES.md W6). */
-export function negative_zero(expression: string, tafc: string | undefined, jbcc: string | undefined): string | null {
+export function negativeZero(expression: string, tafc: string | undefined, jbcc: string | undefined): string | null {
   if (expression.startsWith('INT(') && tafc === '-0' && jbcc === '0') {
     return "INT between -1 and 0: TAFC's -0 depends on the value's source";
   }
   return null;
 }
 
-export function known_reason(expression: string): string | null {
+export function knownReason(expression: string): string | null {
   const reason = KNOWN.find(([pattern]) => pattern.test(expression))?.[1] ?? null;
   return reason || garbage(expression);
 }
@@ -395,14 +376,14 @@ export function text(item: Node | string): string {
 }
 
 export class Generator {
-  readonly random: Random;
+  readonly random: MersenneTwister;
 
   constructor(
     seed: number,
     // Top-level expressions use only these functions when given.
     readonly functions: string[] | null = null,
   ) {
-    this.random = new Random(seed);
+    this.random = new MersenneTwister(seed);
   }
 
   pick<T>(items: readonly T[]): T {
@@ -426,7 +407,7 @@ export class Generator {
       f: FMT_MASKS,
       p: PATTERNS,
     };
-    if (!(kind in lists)) throw new Error(`KeyError: '${kind}'`);
+    if (!(kind in lists)) throw new Error(`unknown argument kind '${kind}'`);
     return this.pick(lists[kind]!);
   }
 
@@ -437,7 +418,7 @@ export class Generator {
       let names = [...FUNCTIONS].filter(([, kinds]) => kinds).map(([n]) => n);
       if (top && this.functions && this.functions.length) names = this.functions;
       const name = this.pick(names);
-      const [before, , after] = partition(FUNCTIONS.get(name)!, ';');
+      const [before, after = ''] = FUNCTIONS.get(name)!.split(';', 2) as [string, string?];
       const args = [...before].map((kind) => this.argument(kind, depth));
       const rest = [...after].map((kind) => this.argument(kind, depth));
       const counts = [...before].flatMap((kind, i) => (kind === 'n' ? [args[i]!] : []));
@@ -504,7 +485,6 @@ export function outputs(output: string): Outputs {
   const found: Outputs = new Map();
   let current: string | null = null;
   for (const line of output.split('\n')) {
-    // re.match(r"E(\d+)\.(\d+)\|", line)
     const match = /^E([0-9]+)\.([0-9]+)\|/.exec(line);
     if (match) {
       current = key(Number(match[1]), Number(match[2]));
@@ -521,8 +501,8 @@ export function outputs(output: string): Outputs {
 /** A value for the report, cut short when it is long. */
 export function shown(value: string, limit = 80): string {
   const chars = [...value];
-  if (chars.length <= limit) return reprString(value);
-  return `${reprString(chars.slice(0, limit).join(''))}... (${chars.length} characters)`;
+  if (chars.length <= limit) return JSON.stringify(value);
+  return `${JSON.stringify(chars.slice(0, limit).join(''))}... (${chars.length} characters)`;
 }
 
 export function head(expression: string): string {
@@ -546,26 +526,41 @@ type Difference = {
   stop?: boolean;
 };
 
-export async function main(): Promise<void> {
-  const parser = new ArgumentParser(undefined, 'Random differential testing of jbcc against TAFC PB201214.');
-  parser.add_argument('--seed', { type: INT, default: 1 });
-  parser.add_argument('--programs', { type: INT, default: 50 });
-  parser.add_argument('--lines', { type: INT, default: 20, help: 'top-level expressions per program' });
-  parser.add_argument('--emulation', { choices: ['prime', 'jbase'], default: 'prime' });
-  parser.add_argument('--jobs', { type: INT, default: 8 });
-  parser.add_argument('--tafc-jobs', { type: INT, default: 2 });
-  parser.add_argument('--examples', { type: INT, default: 4, help: 'examples per group' });
-  parser.add_argument('--functions', {
-    help: 'comma-separated functions every top-level expression uses, as REPLACE,INSERT,DELETE',
-  });
-  const args = parser.parse_args();
+const COMMAND = {
+  name: 'fuzz.ts',
+  usage:
+    '[--seed N] [--programs N] [--lines N] [--emulation {prime,jbase}] [--jobs N] [--tafc-jobs N] [--examples N] [--functions NAMES]',
+  description: 'Random differential testing of jbcc against TAFC PB201214.',
+  options: {
+    seed: { type: 'integer', value: 'N', default: 1, help: 'The random seed (default 1).' },
+    programs: { type: 'integer', value: 'N', default: 50, help: 'How many programs to generate (default 50).' },
+    lines: { type: 'integer', value: 'N', default: 20, help: 'Top-level expressions per program (default 20).' },
+    emulation: {
+      type: 'string',
+      choices: ['prime', 'jbase'],
+      default: 'prime',
+      help: 'The emulation (default prime).',
+    },
+    jobs: { type: 'integer', value: 'N', default: 8, help: 'Parallel jbcc jobs (default 8).' },
+    'tafc-jobs': { type: 'integer', value: 'N', default: 2, help: 'Parallel TAFC containers (default 2).' },
+    examples: { type: 'integer', value: 'N', default: 4, help: 'Examples per group (default 4).' },
+    functions: {
+      type: 'string',
+      value: 'NAMES',
+      help: 'Comma-separated functions every top-level expression uses, as REPLACE,INSERT,DELETE.',
+    },
+  },
+} as const satisfies Command;
+
+export async function main(argv: string[]): Promise<void> {
+  const { values: args } = parseCommandLine(COMMAND, argv);
   let functions: string[] | null = null;
   if (args.functions) {
-    functions = (args.functions as string).split(',').map((name) => upper(strip(name)));
+    functions = args.functions.split(',').map((name) => name.trim().toUpperCase());
     const unknown = functions.filter((name) => !FUNCTIONS.get(name));
-    if (unknown.length) parser.error(`unknown functions: ${unknown.join(', ')}`);
+    if (unknown.length) usageError(COMMAND, `unknown functions: ${unknown.join(', ')}`);
   }
-  await crosscheck.ensure_baked_image();
+  await crosscheck.ensureBakedImage();
 
   const generator = new Generator(args.seed, functions);
   const sources: crosscheck.Source[] = [];
@@ -576,7 +571,7 @@ export async function main(): Promise<void> {
     sources.push([name, crosscheck.bytesOf(Buffer.from(source, 'utf8')), name]);
     programs.set(name, [expressions, precision]);
   }
-  const options: crosscheck.Options = { jobs: args.jobs, tafc_jobs: args.tafc_jobs, tarball: null };
+  const options: crosscheck.Options = { jobs: args.jobs, tafcJobs: args['tafc-jobs'], tarball: null };
   const results = await crosscheck.execute(crosscheck.prepare(sources, WORK), WORK, options);
 
   const differences: Difference[] = [];
@@ -605,7 +600,7 @@ export async function main(): Promise<void> {
     const stop = order.find(([n, i]) => theirs.has(key(n, i)) && !ours.has(key(n, i))) ?? null;
     if (stop) {
       const node = expressions[stop[0] - 1]![stop[1]]!;
-      const error = crosscheck.splitlines(strip(jbcc.stderr || ''));
+      const error = crosscheck.textLines((jbcc.stderr || '').trim());
       differences.push({
         program: name,
         line: stop[0],
@@ -628,10 +623,10 @@ export async function main(): Promise<void> {
       if (node === null) [node, k] = [nodes.at(-1)!, top];
       const expression = node.text;
       const reason =
-        known_reason(expression) ||
-        stale_count(node, theirs, number, nodes) ||
-        zero_division(node, theirs, ours, number, nodes) ||
-        negative_zero(expression, theirs.get(k!), ours.get(k!));
+        knownReason(expression) ||
+        staleCount(node, theirs, number, nodes) ||
+        zeroDivision(node, theirs, ours, number, nodes) ||
+        negativeZero(expression, theirs.get(k!), ours.get(k!));
       if (reason) {
         known.set(reason, (known.get(reason) ?? 0) + 1);
         continue;
@@ -656,10 +651,10 @@ export async function main(): Promise<void> {
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group)!.push(entry);
   }
-  mkdirSync(String(WORK), { recursive: true });
+  mkdirSync(WORK, { recursive: true });
   writeFileSync(
-    String(WORK.join('report.json')),
-    crosscheck.json_dumps({
+    joinPath(WORK, 'report.json'),
+    crosscheck.reportJson({
       seed: args.seed,
       emulation: args.emulation,
       compared,
@@ -676,7 +671,7 @@ export async function main(): Promise<void> {
   ];
   for (const [group, entries] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
     lines.push(`\n== ${group}: ${entries.length}`);
-    for (const entry of sliceList(entries, 0, args.examples)) {
+    for (const entry of entries.slice(0, args.examples)) {
       const precision = entry.precision === null ? '' : ` [PRECISION ${entry.precision}]`;
       lines.push(`  ${entry.expression}${precision}`);
       lines.push(`    tafc ${shown(entry.tafc)}`);
@@ -687,8 +682,8 @@ export async function main(): Promise<void> {
     lines.push(`\nDid not compile: ${program.program}\n  tafc: ${program.tafc}\n  jbcc: ${program.jbcc}`);
   }
   const report = lines.join('\n') + '\n';
-  writeFileSync(String(WORK.join('report.txt')), report, 'utf8');
+  writeFileSync(joinPath(WORK, 'report.txt'), report, 'utf8');
   process.stdout.write(report);
 }
 
-if (import.meta.main) await run_main(main);
+if (import.meta.main) await runTool(() => main(process.argv.slice(2)));

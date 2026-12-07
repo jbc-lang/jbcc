@@ -1,53 +1,74 @@
-// A port of tools/tafc_deep_dive/jumptable.py.
+// Decode a relative jump table in an ELF library (TAFC-DEEP-DIVE.md):
 //
-// Decode a relative jump table: jumptable.ts LIB TABLE_VADDR COUNT BASE_CHAR
+//     bun tools/tafc_deep_dive/jumptable.ts LIB TABLE_VADDR COUNT BASE_CHAR
+//
+// TABLE_VADDR is the table's address in hex; COUNT and BASE_CHAR are
+// literals (0x9f, 36). Prints each target with the characters that reach it.
 
 import { readFileSync } from 'node:fs';
 
-import { run_main, sys_exit } from '../tafc_crosscheck/argparse.ts';
-import { pyIntBase } from './pyint.ts';
+import { type Command, parseCommandLine, usageError } from '../../src/command-line.ts';
+import { fail, runTool } from '../tafc_crosscheck/tool.ts';
+import { parseHex, parseLiteral } from './numbers.ts';
 
-function argv(index: number): string {
-  const value = process.argv[index + 1];
-  if (value === undefined) throw new Error('IndexError: list index out of range');
-  return value;
+const COMMAND = {
+  name: 'jumptable.ts',
+  usage: 'LIB TABLE_VADDR COUNT BASE_CHAR',
+  description: 'Decode a relative jump table: the characters that reach each target.',
+  options: {},
+  positionals: {
+    name: 'LIB TABLE_VADDR COUNT BASE_CHAR',
+    min: 4,
+    max: 4,
+    help:
+      "The library file, the table's address in hex, the number of entries and the character " +
+      'of the first entry (literals such as 0x9f or 36).',
+  },
+} as const satisfies Command;
+
+/** A character as the table shows it: printable ASCII as itself. */
+function shown(c: number): string {
+  if (32 < c && c < 127) return String.fromCharCode(c);
+  return c < 0 ? `\\x-${(-c).toString(16)}` : `\\x${c.toString(16).padStart(2, '0')}`;
 }
 
 function main(): void {
-  const [lib, table, count, base] = [argv(1), pyIntBase(argv(2), 16), pyIntBase(argv(3), 0), pyIntBase(argv(4), 0)];
+  const { positionals } = parseCommandLine(COMMAND, process.argv.slice(2));
+  const [lib, tableText, countText, baseText] = positionals as [string, string, string, string];
+  const number = (text: string, parse: (text: string) => number | null, what: string): number =>
+    parse(text) ?? usageError(COMMAND, `${what} is not a number: '${text}'`);
+  const table = number(tableText, parseHex, 'TABLE_VADDR');
+  const count = number(countText, parseLiteral, 'COUNT');
+  const base = number(baseText, parseLiteral, 'BASE_CHAR');
   const data = readFileSync(lib);
   const phoff = Number(data.readBigUInt64LE(0x20));
   const [phentsize, phnum] = [data.readUInt16LE(0x36), data.readUInt16LE(0x38)];
 
+  /** The file offset of a virtual address, from the loadable segments. */
   const offset = (vaddr: number): number => {
     for (let i = 0; i < phnum; i++) {
       const at = phoff + i * phentsize;
-      // '<IIQQQQQQ': type, flags, offset, vaddr, paddr, filesz, memsz, align
-      const t = data.readUInt32LE(at);
-      const off = Number(data.readBigUInt64LE(at + 8));
-      const va = Number(data.readBigUInt64LE(at + 16));
-      const fs = Number(data.readBigUInt64LE(at + 32));
-      if (t === 1 && va <= vaddr && vaddr < va + fs) return vaddr - va + off;
+      // A program header: type, flags, offset, vaddr, paddr, filesz, memsz, align.
+      const type = data.readUInt32LE(at);
+      const fileOffset = Number(data.readBigUInt64LE(at + 8));
+      const start = Number(data.readBigUInt64LE(at + 16));
+      const size = Number(data.readBigUInt64LE(at + 32));
+      if (type === 1 && start <= vaddr && vaddr < start + size) return vaddr - start + fileOffset;
     }
-    sys_exit('no segment');
+    fail('no segment');
   };
 
-  const o = offset(table);
-  const by = new Map<number, number[]>();
+  const at = offset(table);
+  const byTarget = new Map<number, number[]>();
   for (let i = 0; i < count; i++) {
-    const rel = data.readInt32LE(o + 4 * i);
-    const target = table + rel;
-    if (!by.has(target)) by.set(target, []);
-    by.get(target)!.push(base + i);
+    const target = table + data.readInt32LE(at + 4 * i);
+    let chars = byTarget.get(target);
+    if (chars === undefined) byTarget.set(target, (chars = []));
+    chars.push(base + i);
   }
-  for (const [target, chars] of [...by].sort((a, b) => a[0] - b[0])) {
-    const shown = chars.map((c) =>
-      32 < c && c < 127
-        ? String.fromCharCode(c)
-        : `\\x${c < 0 ? '-' + (-c).toString(16).padStart(1, '0') : c.toString(16).padStart(2, '0')}`,
-    );
-    process.stdout.write(`${target.toString(16)}: ${shown.join(' ')}\n`);
+  for (const [target, chars] of [...byTarget].sort((a, b) => a[0] - b[0])) {
+    process.stdout.write(`${target.toString(16)}: ${chars.map(shown).join(' ')}\n`);
   }
 }
 
-if (import.meta.main) await run_main(main);
+if (import.meta.main) await runTool(main);
