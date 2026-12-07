@@ -1,7 +1,7 @@
 // A port of tests/test_c_batch.py: several units' C in one cc run
 // (tools/c_batch.ts, check_corpus --c-batch).
 //
-// Python's bytes are latin-1 strings here, as tools/c_batch.ts reads the C.
+// The C is a latin-1 Buffer here, as tools/c_batch.ts reads it.
 import { expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';

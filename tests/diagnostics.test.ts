@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { ROOT, nativeCompiler, expectedBytes, expectedText, headerOptions, jbcc } from './support.ts';
+import { ROOT, expectRun, expectedBytes, expectedText, headerOptions, jbcc, nativeCompiler } from './support.ts';
 
 // ------------------------------------------------------------- helpers
 
@@ -16,26 +16,12 @@ function utf8(text: string): Buffer {
   return Buffer.from(text, 'utf8');
 }
 
-/** (returncode, stdout, stderr) == (code, stdout, stderr). */
-function expectRun(
-  result: { status: number; stdout: Buffer; stderr: Buffer },
-  code: number,
-  stdout: Buffer,
-  stderr: Buffer,
-): void {
-  expect([result.status, result.stdout.toString('latin1'), result.stderr.toString('latin1')]).toEqual([
-    code,
-    stdout.toString('latin1'),
-    stderr.toString('latin1'),
-  ]);
-}
-
 const EMPTY = Buffer.alloc(0);
 
-/** bytes(range(1, 256)). */
+/** Every byte but 0, in order. */
 const NONZERO_BYTES = Buffer.from(Array.from({ length: 255 }, (_, i) => i + 1));
 
-/** CP037_TO_LATIN1[b] is bytes([b]).decode('cp037').encode('latin-1')[0]:
+/** CP037_TO_LATIN1[b] is the latin-1 byte of EBCDIC code page 037's byte b:
  * code page 037 maps its 256 bytes onto U+0000..U+00FF. */
 const CP037_TO_LATIN1 = Buffer.from(
   '000102039c09867f978d8e0b0c0d0e0f101112139d8508871819928f1c1d1e1f' +
@@ -51,12 +37,12 @@ const CP037_TO_LATIN1 = Buffer.from(
 const LATIN1_TO_CP037 = Buffer.alloc(256);
 for (let b = 0; b < 256; b++) LATIN1_TO_CP037[CP037_TO_LATIN1[b]!] = b;
 
-/** data.decode('cp037').encode('latin-1'). */
+/** EBCDIC (code page 037) bytes as latin-1. */
 function cp037ToLatin1(data: Buffer): Buffer {
   return Buffer.from(Array.from(data, (b) => CP037_TO_LATIN1[b]!));
 }
 
-/** data.decode('latin-1').encode('cp037'). */
+/** Latin-1 bytes as EBCDIC (code page 037). */
 function latin1ToCp037(data: Buffer): Buffer {
   return Buffer.from(Array.from(data, (b) => LATIN1_TO_CP037[b]!));
 }

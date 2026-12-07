@@ -155,6 +155,11 @@ export function latin1(data: Buffer | Uint8Array | string): string {
   return (typeof data === 'string' ? Buffer.from(data) : Buffer.from(data)).toString('latin1');
 }
 
+/** Expect bytes equal to expected (a string is taken as UTF-8). */
+export function expectBytes(actual: Buffer, expected: Buffer | string, message?: string): void {
+  expect(latin1(actual), message).toBe(latin1(expected));
+}
+
 /** Expect a run's status, stdout and stderr, comparing the output as bytes
  * (a string is taken as UTF-8). */
 export function expectRun(

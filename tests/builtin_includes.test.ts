@@ -41,10 +41,8 @@ test.concurrent('test_no_builtin_includes_reports_the_missing_header', async () 
   expect(build.stderrText).toContain(`${SOURCE}:2:1: include file 'JBC.h' not found`);
 });
 
-/** translate([main.b], include_resolver=lambda *_: None) in process, as the
- * Python ran it in a subprocess; returns the C and what went to stderr. The
- * path is absolute instead of relative to the temporary directory: no
- * assertion depends on it. */
+/** Translate a copy of source as the browser build does, with no include
+ * files at all; returns the C and what went to stderr. */
 function browser_translate(source: string): { c: string; stderr: string } {
   const directory = temporaryDirectory();
   const main = path.join(directory, 'main.b');

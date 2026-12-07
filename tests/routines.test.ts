@@ -4,19 +4,32 @@ import { expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { CLI, ROOT, runOrThrow, nativeCompiler, expectedBytes, expectedText, jbcc, run, type Run } from './support.ts';
+import {
+  CLI,
+  ROOT,
+  expectRun,
+  expectedBytes,
+  expectedText,
+  jbcc,
+  nativeCompiler,
+  run,
+  runOrThrow,
+  withEnv,
+} from './support.ts';
 
 const R = (...parts: string[]) => path.join(ROOT, 'tests/routines', ...parts);
 
-/** shlex.quote */
-function shlex_quote(text: string): string {
+/** A word quoted for a POSIX shell, unchanged when it needs no quotes. */
+function shellQuote(text: string): string {
   if (text === '') return "''";
   if (/^[\w@%+=:,./-]+$/.test(text)) return text;
   return `'${text.replace(/'/g, `'"'"'`)}'`;
 }
 
-/** shlex.split (POSIX mode, no comments). */
-function shlex_split(text: string): string[] {
+/** The words of a POSIX shell command line: quotes and backslashes, no
+ * expansions and no comments. Written apart from src/shell.ts, which
+ * prints the command lines these tests read back. */
+function shellWords(text: string): string[] {
   const words: string[] = [];
   let word = '';
   let inWord = false;
@@ -29,7 +42,7 @@ function shlex_split(text: string): string[] {
     } else if (ch === "'") {
       inWord = true;
       const end = text.indexOf("'", i + 1);
-      if (end < 0) throw new Error('ValueError: No closing quotation');
+      if (end < 0) throw new Error('no closing quotation');
       word += text.slice(i + 1, end);
       i = end;
     } else if (ch === '"') {
@@ -39,10 +52,10 @@ function shlex_split(text: string): string[] {
         if (text[i] === '\\' && i + 1 < text.length && '\\"$`\n'.includes(text[i + 1]!)) i++;
         word += text[i];
       }
-      if (i >= text.length) throw new Error('ValueError: No closing quotation');
+      if (i >= text.length) throw new Error('no closing quotation');
     } else if (ch === '\\') {
       inWord = true;
-      if (i + 1 >= text.length) throw new Error('ValueError: No escaped character');
+      if (i + 1 >= text.length) throw new Error('no escaped character');
       word += text[++i];
     } else {
       inWord = true;
@@ -51,16 +64,6 @@ function shlex_split(text: string): string[] {
   }
   if (inWord) words.push(word);
   return words;
-}
-
-function expectRun(result: Run, code: number, stdout: Buffer, stderr: Buffer): void {
-  expect([result.status, result.stdoutText, result.stderrText]).toEqual([
-    code,
-    stdout.toString('utf8'),
-    stderr.toString('utf8'),
-  ]);
-  expect(result.stdout.equals(stdout)).toBe(true);
-  expect(result.stderr.equals(stderr)).toBe(true);
 }
 
 const EMPTY = Buffer.alloc(0);
@@ -426,23 +429,21 @@ test.concurrent('test_executable_mode', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'output with spaces');
   const cmd = [...CLI, '--exe', path.join(ROOT, 'tests/snippets/coercion.b'), '-o', binary];
-  const env: Record<string, string> = { ...(process.env as Record<string, string>) };
-  delete env.CC;
-  delete env.CC_FLAGS;
+  const env = withEnv({}, ['CC', 'CC_FLAGS']);
   await runOrThrow(cmd, { env });
   const expected = readFileSync(binary);
   expect(
     (await runOrThrow([binary])).stdout.equals(readFileSync(path.join(ROOT, 'tests/snippets/coercion.stdout'))),
   ).toBe(true);
 
-  // The Python ran a Python wrapper with sys.executable; this one runs a
-  // JavaScript wrapper with bun.
+  // A C compiler that checks its flags and fails: a JavaScript wrapper run
+  // with bun.
   const wrapper = path.join(c.directory, 'check flags.js');
   writeFileSync(
     wrapper,
     "if (!process.argv.includes('--argument with spaces')) throw new Error('AssertionError');\nprocess.exit(42);\n",
   );
-  env.CC = shlex_quote(process.execPath) + ' ' + shlex_quote(wrapper);
+  env.CC = shellQuote(process.execPath) + ' ' + shellQuote(wrapper);
   env.CC_FLAGS = "'--argument with spaces'";
   const result = await run([...CLI, '--run', '-v', ...cmd.slice(CLI.length + 1)], { env });
   expect(result.status).not.toBe(0);
@@ -450,7 +451,7 @@ test.concurrent('test_executable_mode', async () => {
   if (lines.at(-1) === '') lines.pop();
   expect(lines.length, result.stderrText).toBe(2);
   const [command, diagnostic] = lines as [string, string];
-  const args = shlex_split(command);
+  const args = shellWords(command);
   expect(args.slice(0, 2)).toEqual([process.execPath, wrapper]);
   expect(args).toContain('--argument with spaces');
   expect(diagnostic).toContain(expectedText('executable-mode.stderr'));
@@ -466,11 +467,10 @@ for (const [keep_output, verbose] of [
   test.concurrent(`test_run_mode[${keep_output ? 'True' : 'False'}-${verbose ? 'True' : 'False'}]`, async () => {
     const c = nativeCompiler();
     const root = R('exit-status');
-    // pytest's tmp_path is a real path, as the CLI's cwd is.
     const binary = path.join(realpathSync(c.directory), 'output with spaces');
     const flags = verbose ? ['-v'] : [];
     const output = keep_output ? ['-o', path.basename(binary)] : [];
-    const env = { ...(process.env as Record<string, string>), CC: 'cc', CC_FLAGS: '', TMPDIR: c.directory };
+    const env = withEnv({ CC: 'cc', CC_FLAGS: '', TMPDIR: c.directory });
     const result = await run(
       [...CLI, '--run', ...flags, ...output, path.join(root, 'main.b'), path.join(root, 'finish.b')],
       { cwd: c.directory, env, timeout: 10 },
@@ -487,8 +487,8 @@ for (const [keep_output, verbose] of [
       if (lines.at(-1) === '') lines.pop();
       expect(lines.length, result.stderrText).toBe(2);
       const [compile_line, run_line] = lines as [string, string];
-      expect(shlex_split(compile_line).slice(0, 2)).toEqual(['cc', '-std=c99']);
-      const words = shlex_split(run_line);
+      expect(shellWords(compile_line).slice(0, 2)).toEqual(['cc', '-std=c99']);
+      const words = shellWords(run_line);
       expect(words.length).toBe(1);
       const executable = words[0]!;
       if (keep_output) {
@@ -519,8 +519,8 @@ test.concurrent('test_executable_mode_links_math_with_exit_callbacks', async () 
     ].join('\n'),
   );
   const binary = path.join(work, 'program');
-  const cc = shlex_quote(process.execPath) + ' ' + shlex_quote(wrapper);
-  const env = { ...(process.env as Record<string, string>), CC: cc, CC_FLAGS: '-Wall -Wextra -Werror -pedantic' };
+  const cc = shellQuote(process.execPath) + ' ' + shellQuote(wrapper);
+  const env = withEnv({ CC: cc, CC_FLAGS: '-Wall -Wextra -Werror -pedantic' });
   await runOrThrow([...CLI, '--exe', source, '-o', binary], { env });
   const result = await runOrThrow([binary], { timeout: 5 });
   expect(result.stdout.equals(expectedBytes('executable-mode-links-math-with-exit-callbacks.stdout'))).toBe(true);

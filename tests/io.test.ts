@@ -17,37 +17,33 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 
-import { CLI, ROOT, runOrThrow, nativeCompiler, expectedBytes, expectedText, jbcc, type Run } from './support.ts';
+import {
+  CLI,
+  ROOT,
+  expectBytes,
+  expectRun,
+  expectedBytes,
+  expectedText,
+  jbcc,
+  latin1,
+  nativeCompiler,
+  runOrThrow,
+  type Run,
+  withEnv,
+} from './support.ts';
 
 // ---------------------------------------------------------------- helpers
 
-const latin1 = (data: Buffer | Uint8Array): string => Buffer.from(data).toString('latin1');
-
 const b = (text: string): Buffer => Buffer.from(text, 'latin1');
 
-/** dict(os.environ, **extra). */
-function env(extra: Record<string, string>): Record<string, string> {
-  return { ...(process.env as Record<string, string>), ...extra };
-}
-
-/** assert (run.returncode, run.stdout, run.stderr) == (code, stdout, stderr). */
-function expectRun(run: Run, code: number, stdout: Buffer, stderr: Buffer): void {
-  expect([run.status, latin1(run.stdout), latin1(run.stderr)]).toEqual([code, latin1(stdout), latin1(stderr)]);
-}
-
-/** assert a == b for bytes. */
-function expectBytes(actual: Buffer, expected: Buffer): void {
-  expect(latin1(actual)).toBe(latin1(expected));
-}
-
-/** assert text.encode() in haystack. */
+/** Expect the bytes to hold text, as UTF-8. */
 function expectContains(haystack: Buffer, text: string): void {
   if (!haystack.includes(Buffer.from(text, 'utf8'))) {
     throw new Error(`${JSON.stringify(text)} not in ${JSON.stringify(haystack.toString('utf8'))}`);
   }
 }
 
-/** Path.glob with a single-level pattern given as a regex. */
+/** The files of a directory (not recursive) whose names match pattern. */
 function glob(directory: string, pattern: RegExp): string[] {
   return readdirSync(directory)
     .filter((name) => pattern.test(name))
@@ -64,7 +60,7 @@ async function mkfifo(file: string): Promise<void> {
 
 let flockFn: ((fd: number, operation: number) => number) | undefined;
 
-/** Hold fcntl.flock(LOCK_EX) on file, opened with mode, while fn runs. */
+/** Hold an exclusive flock on file, opened with mode, while fn runs. */
 async function withFlock<T>(file: string, mode: 'r' | 'w', fn: () => Promise<T>): Promise<T> {
   if (!flockFn) {
     const libc = dlopen(process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6', {
@@ -81,8 +77,8 @@ async function withFlock<T>(file: string, mode: 'r' | 'w', fn: () => Promise<T>)
   }
 }
 
-/** bytes.splitlines(). */
-function splitlines(data: Buffer): string[] {
+/** The lines of output as latin1 text, split at \n, \r\n and \r. */
+function outputLines(data: Buffer): string[] {
   const lines = latin1(data).split(/\r\n|\r|\n/);
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
   return lines;
@@ -95,7 +91,7 @@ const io = (name: string): string => path.join(ROOT, 'tests/io', name);
 test.concurrent('test_display_alias_uses_screen_and_crt_formatting', async () => {
   const c = nativeCompiler();
   let source = io('display-screen-formatting.b');
-  const result = await c.compileAndRun(source, { env: env({ JBCC_PRINT_DIR: c.directory }) });
+  const result = await c.compileAndRun(source, { env: withEnv({ JBCC_PRINT_DIR: c.directory }) });
   expectRun(result, 0, expectedBytes('display-alias-uses-screen-and-crt-formatting.stdout'), b(''));
   expect(glob(c.directory, /^unit-.*-/).map((job) => latin1(readFileSync(job)))).toEqual(['printer\n']);
 
@@ -110,7 +106,7 @@ test.concurrent('test_display_alias_uses_screen_and_crt_formatting', async () =>
 test.concurrent('test_footing_reserves_rows_and_closes_printer_page', async () => {
   const c = nativeCompiler();
   const source = io('footing-printer-page.b');
-  const run = await c.compileAndRun(source, { env: env({ JBCC_PRINT_DIR: c.directory }) });
+  const run = await c.compileAndRun(source, { env: withEnv({ JBCC_PRINT_DIR: c.directory }) });
   expect(run.status, run.stderrText).toBe(0);
   expectBytes(run.stdout, expectedBytes('footing-reserves-rows-and-closes-printer-page.stdout'));
   const jobs = glob(c.directory, /^unit-2-/);
@@ -181,7 +177,7 @@ test.concurrent('test_osopen_access_modes_and_osclose_aliases', async () => {
   const data = path.join(directory, 'payload');
   writeFileSync(data, b('old\nsecond\n'));
   const result = await c.compileAndRun(io('osopen-access-modes.b'), {
-    env: env({ JEDIFILEPATH: directory }),
+    env: withEnv({ JEDIFILEPATH: directory }),
     cwd: c.directory,
   });
   expectRun(result, 0, expectedBytes('osopen-access-modes-and-osclose-aliases.stdout'), b(''));
@@ -243,7 +239,7 @@ test.concurrent('test_oswrite_replaces_appends_and_creates_regular_files', async
   writeFileSync(data, b('old contents that should be replaced'));
   writeFileSync(path.join(c.directory, 'empty'), b('old'));
   const result = await c.compileAndRun(io('oswrite-regular-files.b'), {
-    env: env({ JEDIFILEPATH: directory }),
+    env: withEnv({ JEDIFILEPATH: directory }),
     cwd: c.directory,
   });
   expectRun(result, 0, expectedBytes('oswrite-replaces-appends-and-creates-regular-files.stdout'), b(''));
@@ -283,7 +279,7 @@ test.concurrent('test_osdelete_path_resolution_and_status', async () => {
   }
   const source = io('osdelete-path-resolution.b');
   const search_path = `:${path.join(c.directory, 'missing')}::${directory}:`;
-  const result = await c.compileAndRun(source, { cwd: c.directory, env: env({ JEDIFILEPATH: search_path }) });
+  const result = await c.compileAndRun(source, { cwd: c.directory, env: withEnv({ JEDIFILEPATH: search_path }) });
   expectRun(result, 0, expectedBytes('osdelete-path-resolution-and-status.stdout'), b(''));
   expect(existsSync(path.join(c.directory, 'local'))).toBe(false);
   expect(existsSync(path.join(directory, 'payload'))).toBe(false);
@@ -295,7 +291,7 @@ test.concurrent('test_osdelete_path_resolution_and_status', async () => {
 test.concurrent('test_osdelete_missing_file_and_diagnostics', async () => {
   const c = nativeCompiler();
   let source = io('osdelete-missing.b');
-  const result = await c.compileAndRun(source, { cwd: c.directory, env: env({ JEDIFILEPATH: '' }) });
+  const result = await c.compileAndRun(source, { cwd: c.directory, env: withEnv({ JEDIFILEPATH: '' }) });
   expectRun(result, 0, expectedBytes('osdelete-missing-file-and-diagnostics.stdout'), b(''));
 
   source = io('osdelete-invalid-clause.b');
@@ -341,7 +337,7 @@ test.concurrent('test_osread_regular_file_and_error_arms', async () => {
   const source = io('osread-regular-file.b');
   const result = await c.compileAndRun(source, {
     cwd: c.directory,
-    env: env({ JEDIFILEPATH: `missing-first:${directory}` }),
+    env: withEnv({ JEDIFILEPATH: `missing-first:${directory}` }),
   });
   expectRun(result, 0, expectedBytes('osread-regular-file-and-error-arms.stdout'), b(''));
 });
@@ -438,7 +434,7 @@ test.concurrent('test_nobuf_uses_unbuffered_sequential_io', async () => {
     const code = await Promise.race([
       proc.exited,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('TimeoutExpired')), 5000);
+        timer = setTimeout(() => reject(new Error('timed out after 5 s')), 5000);
       }),
     ]);
     clearTimeout(timer);
@@ -693,7 +689,7 @@ test.concurrent('test_saved_lists_across_executables', async () => {
   const c = nativeCompiler();
   const directory = path.join(c.directory, 'lists');
   mkdirSync(directory);
-  const environment = env({ JBCC_LIST_DIR: directory });
+  const environment = withEnv({ JBCC_LIST_DIR: directory });
   const written = await c.compileAndRun(io('write-lists.b'), { options: ['--memory-file', 'F'], env: environment });
   expectRun(written, 0, expectedBytes('saved-lists-across-executables.stdout'), b(''));
   expect(existsSync(path.join(c.directory, 'order'))).toBe(false);
@@ -712,7 +708,7 @@ test.concurrent('test_selected_tracks_default_external_list_across_calls', async
   const c = nativeCompiler();
   const main = path.join(ROOT, 'tests/routines/selected-list/main.b');
   const routine = path.join(ROOT, 'tests/routines/selected-list/replace-list.b');
-  const run = await c.compileAndRun([main, routine], { env: env({ JBCC_LIST_DIR: c.directory }) });
+  const run = await c.compileAndRun([main, routine], { env: withEnv({ JBCC_LIST_DIR: c.directory }) });
   expect(run.status, run.stderrText).toBe(0);
   expectBytes(run.stdout, expectedBytes('selected-tracks-default-external-list-across-calls.stdout'));
   expectBytes(run.stderr, b(''));
@@ -752,7 +748,7 @@ test.concurrent('test_record_context_survives_collection_and_changes_only_on_exp
 test.concurrent('test_deletelist_requires_named_store', async () => {
   const c = nativeCompiler();
   const source = io('deletelist-missing-store.b');
-  const result = await c.compileAndRun(source, { env: env({ JBCC_LIST_DIR: '' }) });
+  const result = await c.compileAndRun(source, { env: withEnv({ JBCC_LIST_DIR: '' }) });
   expect(result.status).not.toBe(0);
   expectContains(result.stderr, expectedText('deletelist-requires-named-store.stderr', { source }));
 });
@@ -760,13 +756,13 @@ test.concurrent('test_deletelist_requires_named_store', async () => {
 test.concurrent('test_saved_list_write_failure', async () => {
   const c = nativeCompiler();
   const source = io('writelist-missing-directory.b');
-  const result = await c.compileAndRun(source, { env: env({ JBCC_LIST_DIR: path.join(c.directory, 'missing') }) });
+  const result = await c.compileAndRun(source, { env: withEnv({ JBCC_LIST_DIR: path.join(c.directory, 'missing') }) });
   expectRun(result, 0, expectedBytes('saved-list-write-failure.stdout'), b(''));
 });
 
 test.concurrent('test_print_units', async () => {
   const c = nativeCompiler();
-  const result = await c.compileAndRun(io('print-units.b'), { env: env({ JBCC_PRINT_DIR: c.directory }) });
+  const result = await c.compileAndRun(io('print-units.b'), { env: withEnv({ JBCC_PRINT_DIR: c.directory }) });
   expect(result.status, result.stderrText).toBe(0);
   expectBytes(result.stdout, expectedBytes('print-units.stdout'));
   const cmp = (x: string, y: string): number => (x < y ? -1 : x > y ? 1 : 0);
@@ -792,7 +788,7 @@ for (const [fixture_name, message_fixture, id] of [
     const c = nativeCompiler();
     const message = expectedText(message_fixture);
     const source = path.join(ROOT, 'tests/io/report-diagnostics', fixture_name);
-    const result = await c.compileAndRun(source, { env: env({ JBCC_PRINT_DIR: '' }) });
+    const result = await c.compileAndRun(source, { env: withEnv({ JBCC_PRINT_DIR: '' }) });
     expect(result.status).not.toBe(0);
     expectContains(result.stderr, expectedText('report-diagnostics_5.stderr', { source, message }));
   });
@@ -918,7 +914,7 @@ test.concurrent('test_sequential_file_status', async () => {
       Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - epoch) / 86400000),
     );
   }
-  expect(splitlines(result.stdout)).toEqual([
+  expect(outputLines(result.stdout)).toEqual([
     latin1(expectedBytes('sequential-file-status.stdout')),
     identity.map(String).join(','),
     [...times, 0].map(String).join(','),

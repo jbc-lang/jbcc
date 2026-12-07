@@ -13,42 +13,36 @@ import {
   nativeCompiler,
   expectedBytes,
   expectedText,
+  expectRun,
   jbcc,
+  latin1,
   run,
+  withEnv,
 } from './support.ts';
 
 // ------------------------------------------------------------- helpers
 
-/** Bytes as a lossless string, for readable comparisons. */
-function bin(value: Buffer | string): string {
-  return (typeof value === 'string' ? Buffer.from(value) : value).toString('latin1');
-}
-
-/** (returncode, stdout, stderr) == expected, all as bytes. */
-function expectRun(result: Run, code: number, stdout: Buffer | string, stderr: Buffer | string): void {
-  expect([result.status, bin(result.stdout), bin(result.stderr)]).toEqual([code, bin(stdout), bin(stderr)]);
-}
-
-/** bytes `needle in haystack`. */
+/** Expect the bytes to hold needle. */
 function expectBytesIn(haystack: Buffer, needle: string): void {
   expect(haystack.includes(Buffer.from(needle)), `${JSON.stringify(needle)} not in\n${haystack.toString('utf8')}`).toBe(
     true,
   );
 }
 
-/** Python's str.splitlines(). */
-function splitlines(text: string): string[] {
+/** The lines of text, split at every line break Unicode knows (\n, \r\n,
+ * \r, \v, \f, \x1c-\x1e, U+0085, U+2028, U+2029), without them. */
+function textLines(text: string): string[] {
   const lines = text.split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/);
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
   return lines;
 }
 
-/** subprocess.check_output([binary]). */
-async function check_output(command: readonly string[]): Promise<Buffer> {
+/** The stdout of a command that must succeed. */
+async function stdoutOf(command: readonly string[]): Promise<Buffer> {
   return (await runOrThrow(command)).stdout;
 }
 
-/** subprocess.run(argv, executable=binary, capture_output=True). */
+/** Run executable with its own argv (argv[0] included). */
 async function runAs(executable: string, argv: readonly string[]): Promise<Run> {
   const child = Bun.spawn([executable, ...argv.slice(1)], {
     argv0: argv[0],
@@ -60,11 +54,11 @@ async function runAs(executable: string, argv: readonly string[]): Promise<Run> 
     new Response(child.stdout).arrayBuffer(),
     new Response(child.stderr).arrayBuffer(),
   ]);
-  const returncode = await child.exited;
+  const status = await child.exited;
   const out = Buffer.from(stdout);
   const err = Buffer.from(stderr);
   return {
-    status: returncode,
+    status,
     stdout: out,
     stderr: err,
     stdoutText: out.toString('utf8'),
@@ -72,10 +66,7 @@ async function runAs(executable: string, argv: readonly string[]): Promise<Run> 
   };
 }
 
-const STRICT_ENV = (): Record<string, string> => ({
-  ...(process.env as Record<string, string>),
-  CC_FLAGS: '-Wall -Wextra -Werror -pedantic',
-});
+const STRICT_ENV = (): Record<string, string> => withEnv({ CC_FLAGS: '-Wall -Wextra -Werror -pedantic' });
 
 const P = (...parts: string[]): string => path.join(ROOT, ...parts);
 
@@ -158,7 +149,7 @@ test.concurrent('test_run_passes_the_arguments_after_double_dash_to_the_program'
     ],
   ] as const) {
     const result = await run([...CLI, '--run', source, '--', ...args], { cwd: c.directory, timeout: 30 });
-    expect([result.status, bin(result.stdout)], result.stderrText).toEqual([expected[0], bin(expected[1])]);
+    expect([result.status, latin1(result.stdout)], result.stderrText).toEqual([expected[0], latin1(expected[1])]);
   }
 });
 
@@ -211,7 +202,7 @@ test.concurrent('test_exit_status_from_subroutine', async () => {
   let sub = P('tests/routines/exit-status/finish.b');
   let result = await c.compileAndRun([main, sub]);
   expect(result.status, result.stderrText).toBe(23);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('exit-status-from-subroutine.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('exit-status-from-subroutine.stdout')));
   // EXIT('bad') exits with 0 after a warning, as in TAFC PB201214.
   sub = P('tests/routines/exit-status/finish-invalid-value.b');
   result = await c.compileAndRun([main, sub]);
@@ -261,13 +252,13 @@ test.concurrent('test_mismatched_next_counter', async () => {
   const binary = path.join(c.directory, 'program');
   const build = await jbcc(['--exe', source, '-o', binary]);
   expect(build.status, build.stderrText).toBe(0);
-  expect(splitlines(build.stderrText)).toEqual([
+  expect(textLines(build.stderrText)).toEqual([
     expectedText('mismatched-next-counter.stderr', { source }),
     expectedText('mismatched-next-counter_2.stderr', { source }),
   ]);
   const result = await run([binary], { timeout: 5 });
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('mismatched-next-counter.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('mismatched-next-counter.stdout')));
 });
 
 for (const [id, case_number, keyword] of [
@@ -286,7 +277,7 @@ for (const [id, case_number, keyword] of [
     expect(build.stderrText).toContain(
       expectedText('loop-exit-control-flow-diagnostics_2.stderr', { source, keyword }),
     );
-    expect(bin(await check_output([binary]))).toBe(bin(expectedBytes('loop-exit-control-flow-diagnostics.stdout')));
+    expect(latin1(await stdoutOf([binary]))).toBe(latin1(expectedBytes('loop-exit-control-flow-diagnostics.stdout')));
   });
 }
 
@@ -313,7 +304,7 @@ test.concurrent('test_continue_outside_loop', async () => {
   const build = await jbcc(['--exe', source, '-o', binary]);
   expect(build.status, build.stderrText).toBe(0);
   expect(build.stderrText).toContain(expectedText('continue-outside-loop.stderr', { source }));
-  expect(bin(await check_output([binary]))).toBe(bin(expectedBytes('continue-outside-loop.stdout')));
+  expect(latin1(await stdoutOf([binary]))).toBe(latin1(expectedBytes('continue-outside-loop.stdout')));
 });
 
 test.concurrent('test_stray_end_after_final_end_warns', async () => {
@@ -323,7 +314,7 @@ test.concurrent('test_stray_end_after_final_end_warns', async () => {
   const build = await jbcc(['--exe', source, '-o', binary]);
   expect(build.status, build.stderrText).toBe(0);
   expect(build.stderrText).toContain(`${source}:6:1: warning: END after the final END ignored`);
-  expect(bin(await check_output([binary]))).toBe('ran\n');
+  expect(latin1(await stdoutOf([binary]))).toBe('ran\n');
 });
 
 test.concurrent('test_text_after_final_end_is_an_error', async () => {
@@ -341,7 +332,7 @@ test.concurrent('test_loop_control_does_not_use_the_gosub_callers_loop', async (
   const binary = path.join(c.directory, 'program');
   const build = await jbcc(['--exe', source, '-o', binary]);
   expect(build.status, build.stderrText).toBe(0);
-  expect(splitlines(build.stderrText)).toEqual([
+  expect(textLines(build.stderrText)).toEqual([
     expectedText('loop-control-does-not-use-the-gosub-callers-loop.stderr', { source }),
     expectedText('loop-control-does-not-use-the-gosub-callers-loop_2.stderr', { source }),
   ]);
@@ -398,7 +389,7 @@ test.concurrent('test_increment_and_decrement_diagnostics', async () => {
   const source = P('tests/programs/increment-and-decrement-diagnostics/step-variant-2.b');
   // Integers do not overflow: TAFC PB201214 computes past the 64-bit limit.
   const result = await c.compileAndRun(source);
-  expect([result.status, bin(result.stderr)]).toEqual([0, '']);
+  expect([result.status, latin1(result.stderr)]).toEqual([0, '']);
 });
 
 test.concurrent('test_spaced_concatenating_assignment_requires_initial_value', async () => {
@@ -438,7 +429,7 @@ test.concurrent('test_indexed_jump_selector', async () => {
   let source = P('tests/programs/indexed-jump-selector/dispatch.b');
   let result = await c.compileAndRun([source, fn]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('indexed-jump-selector.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('indexed-jump-selector.stdout')));
   // TAFC takes text as 0, out of range, and truncates a fraction
   // (tests/tafc/text-operands.b); ON GOTO out of range goes on at the
   // next statement with no message (tests/tafc/on-goto-range.b).
@@ -458,26 +449,28 @@ test.concurrent('test_indexed_jump_range', async () => {
   const source = P('tests/programs/indexed-jump-range.b');
   let result = await c.compileAndRun(source);
   expect(result.status).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('indexed-jump-range.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('indexed-jump-range.stdout')));
   // Only ON GOSUB warns and takes a label; ON GOTO goes on.
   const expected = [`${source}:1:1: warning: ON selector out of range, using label 1`];
-  expect(splitlines(result.stderrText)).toEqual(expected);
+  expect(textLines(result.stderrText)).toEqual(expected);
   const binary = path.join(c.directory, 'pick');
-  const env = { ...(process.env as Record<string, string>), CC_FLAGS: '-DJBCC_ON_FALLTHROUGH' };
+  const env = withEnv({ CC_FLAGS: '-DJBCC_ON_FALLTHROUGH' });
   await runOrThrow([...CLI, '--exe', source, '-o', binary], { env });
   result = await run([binary]);
   expect(result.status).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('indexed-jump-range_2.stdout')));
-  expect(bin(result.stderr)).toBe('');
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('indexed-jump-range_2.stdout')));
+  expect(latin1(result.stderr)).toBe('');
 });
 
 test.concurrent('test_jump_discards_step_when_reentering_a_completed_for', async () => {
   const source = P('tests/programs/jump-discards-step-when-reentering-a-completed-for.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(result.status).toBe(1);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('jump-discards-step-when-reentering-a-completed-for.stdout')));
-  expect(bin(result.stderr)).toBe(
-    bin(expectedText('jump-discards-step-when-reentering-a-completed-for.stderr', { source })),
+  expect(latin1(result.stdout)).toBe(
+    latin1(expectedBytes('jump-discards-step-when-reentering-a-completed-for.stdout')),
+  );
+  expect(latin1(result.stderr)).toBe(
+    latin1(expectedText('jump-discards-step-when-reentering-a-completed-for.stderr', { source })),
   );
 });
 
@@ -497,7 +490,7 @@ test.concurrent('test_return_to_unwinds_subroutine', async () => {
   const sub = P('tests/programs/return-to-unwinds-subroutine/sub.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('return-to-unwinds-subroutine.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('return-to-unwinds-subroutine.stdout')));
 });
 
 test.concurrent('test_return_to_without_caller', async () => {
@@ -531,7 +524,7 @@ test.concurrent('test_deferred_convert_target_fails_only_when_reached', async ()
     `${source}:3:28: warning: read of 'Display' before assignment is ` + 'deferred to runtime',
   );
   const skipped = await runAs(binary, ['program', '0']);
-  expect([skipped.status, bin(skipped.stdout)]).toEqual([0, '1,5\n']);
+  expect([skipped.status, latin1(skipped.stdout)]).toEqual([0, '1,5\n']);
   const reached = await runAs(binary, ['program', '1']);
   // TAFC warns, uses '' and continues (TAFC-CROSSCHECK.md section 3).
   expect(reached.status).toBe(0);
@@ -558,7 +551,7 @@ test.concurrent('test_deferred_scalar_read_warns_and_fails_only_when_reached', a
   ] as const) {
     const result = await run([binary], {
       timeout: 5,
-      env: { ...(process.env as Record<string, string>), JBCC_TEST_DEFERRED_READ: flag },
+      env: withEnv({ JBCC_TEST_DEFERRED_READ: flag }),
     });
     expectRunMatches(result, expected as [number, Buffer | string, Buffer | string]);
   }
@@ -575,7 +568,7 @@ test.concurrent('test_deferred_compound_assignment_checks_previous_value_when_re
     expectedText('deferred-compound-assignment-checks-previous-value-when-reached.stderr', { source }),
   ]);
   const deferred = await runOrThrow([...command, '--defer-unassigned-reads']);
-  expect(splitlines(deferred.stderrText)).toEqual([
+  expect(textLines(deferred.stderrText)).toEqual([
     expectedText('deferred-compound-assignment-checks-previous-value-when-reached_2.stderr', { source }),
     expectedText('deferred-compound-assignment-checks-previous-value-when-reached_3.stderr', { source }),
   ]);
@@ -609,7 +602,7 @@ test.concurrent('test_common_storage', async () => {
   let sub = P('tests/routines/common-storage/sub.b');
   let result = await c.compileAndRun([caller, sub]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('common-storage.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('common-storage.stdout')));
   // A unit may give a COMMON matrix other dimensions; the first stay
   // (TAFC, tests/tafc/common-dims.b).
   sub = P('tests/routines/common-storage/sub-variant-2.b');
@@ -642,8 +635,8 @@ test.concurrent('test_repeated_include_reuses_common_matrix_slots', async () => 
   const sub = P('tests/routines/repeated-include-reuses-common-matrix-slots/check.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('repeated-include-reuses-common-matrix-slots.stdout')));
-  expect(bin(result.stderr)).toBe('');
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('repeated-include-reuses-common-matrix-slots.stdout')));
+  expect(latin1(result.stderr)).toBe('');
 });
 
 for (const fixture_name of ['bad.b', 'bad-variant-2_1.b', 'bad-variant-2_2.b']) {
@@ -661,8 +654,8 @@ test.concurrent('test_dim_reuses_named_and_unnamed_common_matrix_slots', async (
   const sub = P('tests/routines/dim-reuses-named-and-unnamed-common-matrix-slots/update.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('dim-reuses-named-and-unnamed-common-matrix-slots.stdout')));
-  expect(bin(result.stderr)).toBe('');
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('dim-reuses-named-and-unnamed-common-matrix-slots.stdout')));
+  expect(latin1(result.stderr)).toBe('');
 });
 
 test.concurrent('test_dim_rejects_a_common_matrix_rank_change', async () => {
@@ -680,12 +673,12 @@ for (const [id, fixture_name] of [
   test.concurrent(`test_common_matrix_subscript_mismatches_report_when_reached[${id}]`, async () => {
     const source = P('tests/routines/common-matrix-subscript-mismatches-report-when-reached', fixture_name);
     const result = await nativeCompiler().compileAndRun(source);
-    expect([result.status, bin(result.stdout)]).toEqual([
+    expect([result.status, latin1(result.stdout)]).toEqual([
       1,
-      bin(expectedBytes('common-matrix-subscript-mismatches-report-when-reached.stdout')),
+      latin1(expectedBytes('common-matrix-subscript-mismatches-report-when-reached.stdout')),
     ]);
-    expect(bin(result.stderr)).toBe(
-      bin(expectedText('common-matrix-subscript-mismatches-report-when-reached.stderr', { source })),
+    expect(latin1(result.stderr)).toBe(
+      latin1(expectedText('common-matrix-subscript-mismatches-report-when-reached.stderr', { source })),
     );
   });
 }
@@ -703,7 +696,7 @@ test.concurrent('test_runtime_common_dimensions', async () => {
   const sub = P('tests/routines/runtime-common-dimensions/change.b');
   const result = await nativeCompiler().compileAndRun([main, sub]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('runtime-common-dimensions.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('runtime-common-dimensions.stdout')));
 });
 
 test.concurrent('test_local_dimensions_per_invocation', async () => {
@@ -712,7 +705,7 @@ test.concurrent('test_local_dimensions_per_invocation', async () => {
   const bump = P('tests/routines/local-dimensions-per-invocation/bump.b');
   const result = await nativeCompiler().compileAndRun([main, routine, bump]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('local-dimensions-per-invocation.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('local-dimensions-per-invocation.stdout')));
 });
 
 test.concurrent('test_forward_matrix_declarations_follow_execution_order', async () => {
@@ -740,7 +733,9 @@ test.concurrent('test_forward_matrix_errors_use_reference_location', async () =>
   let source = P('tests/routines/forward-matrix-errors-use-reference-location/forward.b');
   let result = await c.compileAndRun(source);
   expect(result.status).toBe(1);
-  expect(bin(result.stderr)).toBe(bin(expectedText('forward-matrix-errors-use-reference-location.stderr', { source })));
+  expect(latin1(result.stderr)).toBe(
+    latin1(expectedText('forward-matrix-errors-use-reference-location.stderr', { source })),
+  );
 
   source = P('tests/routines/forward-matrix-errors-use-reference-location/forward-variant-2.b');
   result = await jbcc([source, '-o', c.cFile]);
@@ -753,8 +748,10 @@ test.concurrent('test_repeated_local_dim_reuses_storage_from_either_path', async
   const routine = P('tests/routines/repeated-local-dim-reuses-storage-from-either-path/store.b');
   const result = await nativeCompiler().compileAndRun([caller, routine]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('repeated-local-dim-reuses-storage-from-either-path.stdout')));
-  expect(bin(result.stderr)).toBe('');
+  expect(latin1(result.stdout)).toBe(
+    latin1(expectedBytes('repeated-local-dim-reuses-storage-from-either-path.stdout')),
+  );
+  expect(latin1(result.stderr)).toBe('');
 });
 
 test.concurrent('test_repeated_local_dim_changes_rank', async () => {
@@ -762,7 +759,7 @@ test.concurrent('test_repeated_local_dim_changes_rank', async () => {
   // (tests/tafc/matrix-shapes.b).
   const source = P('tests/routines/repeated-local-dim-changes-rank.b');
   const result = await nativeCompiler().compileAndRun(source);
-  expect([result.status, bin(result.stdout)]).toEqual([0, '']);
+  expect([result.status, latin1(result.stdout)]).toEqual([0, '']);
 });
 
 for (const n of [1, 2, 3]) {
@@ -824,7 +821,7 @@ test.concurrent('test_assignment_predicates_on_arguments', async () => {
   const sub = P('tests/programs/assignment-predicates-on-arguments/init.b');
   const result = await nativeCompiler().compileAndRun([caller, sub]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('assignment-predicates-on-arguments.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('assignment-predicates-on-arguments.stdout')));
 });
 
 test.concurrent('test_expression_reads_after_conditional_assignment_are_checked_at_runtime', async () => {
@@ -955,10 +952,10 @@ test.concurrent('test_matrix_assignment_diagnostics', async () => {
   const c = nativeCompiler();
   let source = P('tests/routines/matrix-assignment-diagnostics/main.b');
   let result = await c.compileAndRun(source);
-  expect([result.status, bin(result.stdout)]).toEqual([0, '']);
+  expect([result.status, latin1(result.stdout)]).toEqual([0, '']);
   source = P('tests/routines/matrix-assignment-diagnostics/main-variant-2.b');
   result = await c.compileAndRun(source);
-  expect([result.status, bin(result.stdout)]).toEqual([0, '']);
+  expect([result.status, latin1(result.stdout)]).toEqual([0, '']);
 });
 
 test.concurrent('test_matrix_fill_evaluates_expression_once', async () => {
@@ -966,7 +963,7 @@ test.concurrent('test_matrix_fill_evaluates_expression_once', async () => {
   const fn = P('tests/routines/matrix-fill-evaluates-expression-once/BUMP');
   const result = await nativeCompiler().compileAndRun([source, fn]);
   expect(result.status, result.stderrText).toBe(0);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('matrix-fill-evaluates-expression-once.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('matrix-fill-evaluates-expression-once.stdout')));
 });
 
 test.concurrent('test_matrix_element_argument_and_bounds', async () => {
@@ -974,7 +971,7 @@ test.concurrent('test_matrix_element_argument_and_bounds', async () => {
   let main = P('tests/routines/matrix-element-argument-and-bounds/main.b');
   const callee = P('tests/routines/matrix-element-argument-and-bounds/put.b');
   let result = await c.compileAndRun([main, callee]);
-  expect(bin(result.stdout)).toBe(bin(expectedBytes('matrix-element-argument-and-bounds.stdout')));
+  expect(latin1(result.stdout)).toBe(latin1(expectedBytes('matrix-element-argument-and-bounds.stdout')));
   main = P('tests/routines/matrix-element-argument-and-bounds/main-variant-2.b');
   result = await c.compileAndRun(main);
   expect(result.status).not.toBe(0);

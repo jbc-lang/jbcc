@@ -5,27 +5,29 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFil
 import { userInfo } from 'node:os';
 import path from 'node:path';
 
-import { CLI, ROOT, runOrThrow, nativeCompiler, expectedBytes, expectedText, jbcc, run } from './support.ts';
+import {
+  CLI,
+  ROOT,
+  expectBytes,
+  expectRun,
+  expectedBytes,
+  expectedText,
+  jbcc,
+  nativeCompiler,
+  run,
+  runOrThrow,
+  withEnv,
+} from './support.ts';
 
 // ------------------------------------------------------------- helpers
 
-/** dict(os.environ, **set) without the names in drop. */
-function environ(set: Record<string, string> = {}, drop: readonly string[] = []): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[name] = value;
-  }
-  for (const name of drop) delete env[name];
-  return Object.assign(env, set);
-}
-
-/** subprocess.Popen(...).communicate(timeout=5), keeping the child's pid. */
-async function popen(
+/** Run a command to its end (killed after 5 s), with the child's pid. */
+async function runWithPid(
   command: readonly string[],
   { env, stdin }: { env?: Record<string, string>; stdin?: Buffer } = {},
 ): Promise<{ pid: number; status: number; stdout: Buffer; stderr: Buffer }> {
   const child = Bun.spawn([...command], {
-    env: env ?? environ(),
+    env: env ?? withEnv(),
     stdin: stdin === undefined ? 'ignore' : stdin,
     stdout: 'pipe',
     stderr: 'pipe',
@@ -41,8 +43,8 @@ async function popen(
   return { pid: child.pid, status: code, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) };
 }
 
-/** bytes.splitlines(): split at \n, \r\n and \r, dropping the ends. */
-function splitlines(data: Buffer): Buffer[] {
+/** The lines of output, split at \n, \r\n and \r, without them. */
+function outputLines(data: Buffer): Buffer[] {
   const lines: Buffer[] = [];
   let start = 0;
   let i = 0;
@@ -60,7 +62,7 @@ function splitlines(data: Buffer): Buffer[] {
   return lines;
 }
 
-/** bytes.split(b'\n'). */
+/** The parts of data between \n bytes; a final \n leaves an empty part. */
 function splitNewline(data: Buffer): Buffer[] {
   const parts: Buffer[] = [];
   let start = 0;
@@ -82,27 +84,10 @@ function utf8(text: string): Buffer {
   return Buffer.from(text, 'utf8');
 }
 
-function expectBytes(actual: Buffer, expected: Buffer, message?: string): void {
-  expect(actual.toString('latin1'), message).toBe(expected.toString('latin1'));
-}
-
-/** (status, stdout, stderr) == (code, stdout, stderr). */
-function expectRun(
-  result: { status: number; stdout: Buffer; stderr: Buffer },
-  code: number,
-  stdout: Buffer,
-  stderr: Buffer,
-): void {
-  expect([result.status, result.stdout.toString('latin1'), result.stderr.toString('latin1')]).toEqual([
-    code,
-    stdout.toString('latin1'),
-    stderr.toString('latin1'),
-  ]);
-}
-
 const EMPTY = Buffer.alloc(0);
 
-/** pwd.getpwuid(os.getuid()).pw_name as bytes, or b'' without an entry. */
+/** The user's login name in the password database as UTF-8, or no bytes
+ * without an entry. */
 function posixUserName(): Buffer {
   try {
     return utf8(userInfo().username);
@@ -115,7 +100,7 @@ function posixUserName(): Buffer {
 
 test.concurrent('test_putenv', async () => {
   const c = nativeCompiler();
-  const env = environ({ JBCC_TEST_PUTENV: 'inherited' }, ['JBCC_TEST_NEW_ENV']);
+  const env = withEnv({ JBCC_TEST_PUTENV: 'inherited' }, ['JBCC_TEST_NEW_ENV']);
   const result = await c.compileAndRun(path.join(ROOT, 'tests/io/putenv.b'), { env });
   expect(result.status, result.stderrText).toBe(0);
   expectBytes(result.stdout, expectedBytes('putenv.stdout'));
@@ -128,7 +113,7 @@ test.concurrent('test_host_information_functions', async () => {
   mkdirSync(path.join(c.directory, 'sub'));
   const stamp = 1700000000; // 2023-11-14 22:13:20 UTC
   utimesSync(path.join(c.directory, 'dir.txt'), stamp, stamp);
-  const env = environ({ TZ: 'UTC', JBCC_TEST_UID: String(process.getuid!()) });
+  const env = withEnv({ TZ: 'UTC', JBCC_TEST_UID: String(process.getuid!()) });
   const result = await c.compileAndRun(path.join(ROOT, 'tests/io/host-info.b'), { cwd: c.directory, env });
   expect(result.status, result.stderrText).toBe(0);
   const lines = splitNewline(result.stdout).map((line) => line.toString('latin1'));
@@ -140,7 +125,7 @@ test.concurrent('test_host_information_functions', async () => {
 
 test.concurrent('test_getenv', async () => {
   const c = nativeCompiler();
-  const env = environ({ JBCC_TEST_VALUE: 'two words', JBCC_TEST_EMPTY: '' }, ['JBCC_TEST_ABSENT']);
+  const env = withEnv({ JBCC_TEST_VALUE: 'two words', JBCC_TEST_EMPTY: '' }, ['JBCC_TEST_ABSENT']);
   const result = await c.compileAndRun(path.join(ROOT, 'tests/io/getenv.b'), { env });
   expect(result.status, result.stderrText).toBe(0);
   expectBytes(result.stdout, expectedBytes('getenv.stdout'));
@@ -155,7 +140,7 @@ test.concurrent('test_timezone_variable', async () => {
   ];
   const c = nativeCompiler();
   for (const [envValues, expected] of cases) {
-    const env = environ(envValues, ['JBASE_TIMEZONE', 'TZ']);
+    const env = withEnv(envValues, ['JBASE_TIMEZONE', 'TZ']);
     const result = await c.compileAndRun(source, { env });
     const label = JSON.stringify(envValues);
     expect(result.status, `${label}: ${result.stderrText}`).toBe(0);
@@ -235,7 +220,7 @@ test.concurrent('test_parasentence_uses_launch_context_or_invocation', async () 
     binary,
   ]);
   for (const supplied of [null, '', 'NIGHTLY  REPORT']) {
-    const env = environ({}, ['JBCC_PARASENTENCE']);
+    const env = withEnv({}, ['JBCC_PARASENTENCE']);
     if (supplied !== null) env.JBCC_PARASENTENCE = supplied;
     const invocation = './invocation two words';
     const expected = utf8(
@@ -282,7 +267,7 @@ test.concurrent('test_get_argument_preserves_argv_and_shares_cursor_across_routi
   const source = path.join(directory, 'args.b');
   const routine = path.join(directory, 'next.b');
   await runOrThrow([...CLI, '--exe', source, routine, '-o', binary], {
-    env: environ({ CC_FLAGS: '-Wall -Wextra -Werror -pedantic' }),
+    env: withEnv({ CC_FLAGS: '-Wall -Wextra -Werror -pedantic' }),
   });
   const result = await run([binary, 'first', 'two words', '', 'last'], { timeout: 5 });
   expectRun(result, 0, expectedBytes('get-argument-preserves-argv-and-shares-cursor-across-routines.stdout'), EMPTY);
@@ -438,7 +423,7 @@ test.concurrent('test_account_path_uses_working_directory', async () => {
   const source = path.join(ROOT, 'tests/programs/account-path-uses-working-directory.b');
   const cwd = path.join(c.directory, ...Array(4).fill('directory-' + 'x'.repeat(60)));
   mkdirSync(cwd, { recursive: true });
-  const env = environ({ HOME: '/unused-home', PWD: '/unused-pwd' });
+  const env = withEnv({ HOME: '/unused-home', PWD: '/unused-pwd' });
   const result = await c.compileAndRun(source, { env, cwd });
   expect(result.status, result.stderrText).toBe(0);
   expectBytes(result.stdout, utf8(realpathSync(cwd) + '\n'));
@@ -453,7 +438,7 @@ for (const [term, id] of [
   test.concurrent(`test_terminal_type_aliases_follow_term[${id}]`, async () => {
     const c = nativeCompiler();
     const source = path.join(ROOT, 'tests/programs/terminal-type-aliases-follow-term.b');
-    const env = term === null ? environ({}, ['TERM']) : environ({ TERM: term });
+    const env = term === null ? withEnv({}, ['TERM']) : withEnv({ TERM: term });
     const result = await c.compileAndRun(source, { env });
     expect(result.status, result.stderrText).toBe(0);
     const name = term || '';
@@ -471,7 +456,7 @@ for (const [variant, setting] of [
     const directory = path.join(ROOT, 'tests/programs/port-number-aliases-use-startup-environment');
     const main = path.join(directory, 'main.b');
     const routine = path.join(directory, 'show.port.b');
-    const result = await c.compileAndRun([main, routine], { env: environ({ JBCPORTNO: setting }) });
+    const result = await c.compileAndRun([main, routine], { env: withEnv({ JBCPORTNO: setting }) });
     expect(result.status, result.stderrText).toBe(0);
     expectBytes(result.stdout, expectedBytes(`port-number-aliases-use-startup-environment_${variant}.stdout`));
     expectBytes(result.stderr, EMPTY);
@@ -484,7 +469,7 @@ test.concurrent('test_pid_uses_native_process_id_with_port_override', async () =
   const binary = path.join(c.directory, 'pid');
   await runOrThrow([...CLI, source, '-o', c.cFile]);
   await runOrThrow(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-pedantic', c.cFile, '-o', binary]);
-  const proc = await popen([binary], { env: environ({ JBCPORTNO: '0' }) });
+  const proc = await runWithPid([binary], { env: withEnv({ JBCPORTNO: '0' }) });
   expect(proc.status, proc.stderr.toString()).toBe(0);
   expectBytes(
     proc.stdout,
@@ -498,7 +483,7 @@ test.concurrent('test_user_root_is_shared_with_linked_routines_and_userstats', a
   const directory = path.join(ROOT, 'tests/programs/user-root-is-shared-with-linked-routines-and-userstats');
   const source = path.join(directory, 'main.b');
   const routine = path.join(directory, 'publish.b');
-  const result = await c.compileAndRun([source, routine], { env: environ({ JBCPORTNO: '1' }) });
+  const result = await c.compileAndRun([source, routine], { env: withEnv({ JBCPORTNO: '1' }) });
   expectRun(result, 0, expectedBytes('user-root-is-shared-with-linked-routines-and-userstats.stdout'), EMPTY);
 });
 
@@ -515,7 +500,7 @@ test.concurrent('test_userstats_native_snapshot_and_record_writes', async () => 
   const directory = path.join(ROOT, 'tests/programs/userstats-native-snapshot-and-record-writes');
   const source = path.join(directory, 'main.b');
   const routine = path.join(directory, 'stats.b');
-  const env = environ({ JBCPORTNO: '93', JBCLOGNAME: 'stats-user', TERM: 'stats-terminal' });
+  const env = withEnv({ JBCPORTNO: '93', JBCLOGNAME: 'stats-user', TERM: 'stats-terminal' });
   await runOrThrow(
     [...CLI, '--exe', '--memory-file', 'F', '--memory-lock', 'F', 'held', source, routine, '-o', binary],
     {
@@ -523,16 +508,16 @@ test.concurrent('test_userstats_native_snapshot_and_record_writes', async () => 
     },
   );
   const start = Math.floor(Date.now() / 1000);
-  const proc = await popen([binary, 'two words'], { env });
+  const proc = await runWithPid([binary, 'two words'], { env });
   expect([proc.status, proc.stderr.toString('latin1')]).toEqual([0, '']);
-  const lines = splitlines(proc.stdout).map((line) => line.toString('latin1'));
+  const lines = outputLines(proc.stdout).map((line) => line.toString('latin1'));
   expect(lines.slice(0, 2)).toEqual([
     expectedBytes('userstats-native-snapshot-and-record-writes.stdout').toString('latin1'),
     utf8(expectedText('userstats-native-snapshot-and-record-writes_2.stdout', { value_1: proc.pid })).toString(
       'latin1',
     ),
   ]);
-  // int(lines[2]): Python's int() takes surrounding whitespace.
+  // A time stamp, perhaps with white space around it.
   const stamp = Number.parseInt(lines[2]!.trim(), 10);
   expect(String(stamp)).toBe(lines[2]!.trim());
   expect(start <= stamp).toBe(true);
@@ -553,7 +538,7 @@ test.concurrent('test_userstats_open_and_read_counters', async () => {
   const source = path.join(ROOT, 'tests/programs/userstats-open-and-read-counters.b');
   const result = await c.compileAndRun(source, {
     options: ['--memory-file', 'F', '--memory-lock', 'F', 'held'],
-    env: environ({ JBCPORTNO: '1' }),
+    env: withEnv({ JBCPORTNO: '1' }),
   });
   expectRun(result, 0, expectedBytes('userstats-open-and-read-counters.stdout'), EMPTY);
 });
@@ -563,12 +548,12 @@ test.concurrent('test_userstats_delete_and_clearfile_counters', async () => {
   const source = path.join(ROOT, 'tests/programs/userstats-delete-and-clearfile-counters.b');
   const result = await c.compileAndRun(source, {
     options: ['--memory-file', 'F', '--memory-file', 'Busy', '--memory-lock', 'Busy', 'held'],
-    env: environ({ JBCPORTNO: '1' }),
+    env: withEnv({ JBCPORTNO: '1' }),
   });
   expectRun(result, 0, expectedBytes('userstats-delete-and-clearfile-counters.stdout'), EMPTY);
 });
 
-/** reader.read() that fails after seconds, as select() with a timeout. */
+/** reader.read(), failing when nothing arrives within seconds. */
 type ChunkReader = { read(): Promise<{ done: boolean; value?: Uint8Array }> };
 
 async function readWithin(
@@ -594,7 +579,7 @@ test.concurrent('test_userstats_execute_and_input_counters', async () => {
   const c = nativeCompiler();
   const binary = path.join(c.directory, 'terminal-stats');
   const source = path.join(ROOT, 'tests/programs/userstats-execute-and-input-counters.b');
-  const env = environ({ JBCPORTNO: '1' });
+  const env = withEnv({ JBCPORTNO: '1' });
   await runOrThrow([...CLI, '--exe', source, '-o', binary], {
     env: { ...env, CC_FLAGS: '-Wall -Wextra -Werror -pedantic' },
   });
@@ -639,7 +624,7 @@ test.concurrent('test_userstats_execute_and_input_counters', async () => {
 test.concurrent('test_userstats_reports_invalid_port_at_reference', async () => {
   const c = nativeCompiler();
   const source = path.join(ROOT, 'tests/programs/userstats-reports-invalid-port-at-reference.b');
-  const result = await c.compileAndRun(source, { env: environ({ JBCPORTNO: 'bad' }) });
+  const result = await c.compileAndRun(source, { env: withEnv({ JBCPORTNO: 'bad' }) });
   expect(result.status).not.toBe(0);
   expect(
     result.stderr.includes(utf8(expectedText('userstats-reports-invalid-port-at-reference.stderr', { source }))),
@@ -652,10 +637,10 @@ test.concurrent('test_port_number_defaults_to_process_id', async () => {
   const source = path.join(ROOT, 'tests/programs/port-number-defaults-to-process-id.b');
   const binary = path.join(c.directory, 'port');
   await runOrThrow([...CLI, '--exe', source, '-o', binary]);
-  const env = environ({}, ['JBCPORTNO']);
+  const env = withEnv({}, ['JBCPORTNO']);
   for (const empty of [false, true]) {
     if (empty) env.JBCPORTNO = '';
-    const proc = await popen([binary], { env });
+    const proc = await runWithPid([binary], { env });
     expect(proc.status, `empty=${empty}: ${proc.stderr.toString()}`).toBe(0);
     expectBytes(proc.stdout, utf8(`${proc.pid}\n${proc.pid}\n`), `empty=${empty}`);
     expectBytes(proc.stderr, EMPTY, `empty=${empty}`);
@@ -666,7 +651,7 @@ test.concurrent('test_invalid_port_number_reports_call_site', async () => {
   const c = nativeCompiler();
   const source = path.join(ROOT, 'tests/programs/invalid-port-number-reports-call-site.b');
   for (const setting of ['12-15', '42,43', '-1', '12.25', '9'.repeat(80)]) {
-    const result = await c.compileAndRun(source, { env: environ({ JBCPORTNO: setting }) });
+    const result = await c.compileAndRun(source, { env: withEnv({ JBCPORTNO: setting }) });
     expect(result.status, setting).not.toBe(0);
     expectBytes(result.stdout, expectedBytes('invalid-port-number-reports-call-site.stdout'), setting);
     expect(
@@ -685,7 +670,7 @@ for (const [name, legacy, expectedFixture, id] of [
     const main = path.join(ROOT, 'tests/programs/who-uses-startup-login-name/main.b');
     const routine = path.join(ROOT, 'tests/programs/who-uses-startup-login-name/show.login.b');
     const expected = expectedText(expectedFixture!);
-    const env = environ({ JBCLOGNAME: name!, JBASICLOGNAME: legacy! });
+    const env = withEnv({ JBCLOGNAME: name!, JBASICLOGNAME: legacy! });
     const result = await c.compileAndRun([main, routine], { env });
     expect(result.status, result.stderrText).toBe(0);
     expectBytes(result.stdout, utf8(expectedText('who-uses-startup-login-name_3.stdout', { expected })));
@@ -696,7 +681,7 @@ for (const [name, legacy, expectedFixture, id] of [
 test.concurrent('test_who_defaults_to_posix_user_name', async () => {
   const c = nativeCompiler();
   const source = path.join(ROOT, 'tests/programs/who-defaults-to-posix-user-name.b');
-  const env = environ({ USER: 'different', LOGNAME: 'different' }, ['JBCLOGNAME', 'JBASICLOGNAME']);
+  const env = withEnv({ USER: 'different', LOGNAME: 'different' }, ['JBCLOGNAME', 'JBASICLOGNAME']);
   const expected = posixUserName();
   const result = await c.compileAndRun(source, { env });
   expect(result.status, result.stderrText).toBe(0);
@@ -714,7 +699,7 @@ for (const [override, unixName, account, login, id] of [
     const directory = path.join(ROOT, 'tests/programs/account-aliases-use-startup-account-name');
     const main = path.join(directory, 'main.b');
     const routine = path.join(directory, 'show.account.b');
-    const env = environ({ JBCLOGNAME: override!, LOGNAME: unixName!, JBASICLOGNAME: 'GuideLogin' });
+    const env = withEnv({ JBCLOGNAME: override!, LOGNAME: unixName!, JBASICLOGNAME: 'GuideLogin' });
     const result = await c.compileAndRun([main, routine], { env });
     expect(result.status, result.stderrText).toBe(0);
     expectBytes(
@@ -728,7 +713,7 @@ for (const [override, unixName, account, login, id] of [
 test.concurrent('test_account_defaults_to_posix_user_name', async () => {
   const c = nativeCompiler();
   const source = path.join(ROOT, 'tests/programs/account-defaults-to-posix-user-name.b');
-  const env = environ({}, ['JBCLOGNAME', 'LOGNAME', 'JBASICLOGNAME']);
+  const env = withEnv({}, ['JBCLOGNAME', 'LOGNAME', 'JBASICLOGNAME']);
   const expected = posixUserName();
   const result = await c.compileAndRun(source, { env });
   expect(result.status, result.stderrText).toBe(0);

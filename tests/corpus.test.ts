@@ -22,6 +22,8 @@ import {
   expectedBytes,
   expectedText,
   jbcc,
+  expectRun,
+  latin1,
   run,
   temporaryDirectory,
   type Run,
@@ -36,29 +38,18 @@ function lines(text: string): string[] {
 
 const CHECK_CORPUS = [process.execPath, path.join(ROOT, 'tools/check_corpus.ts')];
 
-const latin1 = (data: Buffer | Uint8Array): string => Buffer.from(data).toString('latin1');
-
-/** assert (returncode, stdout, stderr) == (code, stdout, stderr) for bytes. */
-function expectRun(result: Run, code: number, stdout: Buffer | string, stderr: Buffer | string): void {
-  expect([result.status, latin1(result.stdout), latin1(result.stderr)]).toEqual([
-    code,
-    latin1(Buffer.from(stdout)),
-    latin1(Buffer.from(stderr)),
-  ]);
-}
-
-/** subprocess.check_output(command, text=True) */
-async function check_output(command: readonly string[]): Promise<string> {
+/** The stdout of a command that must succeed, as text. */
+async function stdoutOf(command: readonly string[]): Promise<string> {
   return (await runOrThrow(command)).stdoutText;
 }
 
-/** json.loads(subprocess.check_output(command, text=True)) */
+/** The JSON a command that must succeed prints. */
 // any: a JSON report
 async function report_of(command: readonly string[]): Promise<any> {
-  return JSON.parse(await check_output(command));
+  return JSON.parse(await stdoutOf(command));
 }
 
-/** sqlite3.connect(catalog).executescript(fixture/catalog.sql) */
+/** Make a SQLite catalog database from an SQL script. */
 function make_catalog(catalog: string, script: string): void {
   const db = new Database(catalog, { create: true });
   db.exec(script);
@@ -127,10 +118,10 @@ test.concurrent('test_dyntoxmlext_requires_a_backend_when_reached', async () => 
   );
 });
 
-/** ctypes.util.find_library('xml2') and find_library('xslt'): the
- * libraries load, under any of the names the runtime tries (jbc.c):
+/** Whether libxml2 and libxslt load, under any of the names the runtime
+ * tries (jbc.c):
  * libxml2.so.16 from libxml2 2.14 on Linux, .so.2 before. */
-function _xml_libraries(): boolean {
+function xmlLibrariesLoad(): boolean {
   const candidates: [string[], string][] =
     process.platform === 'darwin'
       ? [
@@ -153,7 +144,7 @@ function _xml_libraries(): boolean {
   );
 }
 
-const XML_LIBRARIES = _xml_libraries();
+const XML_LIBRARIES = xmlLibrariesLoad();
 
 for (const [fixture_name, output, id] of [
   // XMLTOXML needs a stylesheet, and XMLTODYN an XML declaration
@@ -449,7 +440,7 @@ test.concurrent('test_corpus_t24_fixes_apply_in_memory_to_known_files', async ()
   expect(reports['nested/LIST.DATA']).toEqual(strict.files['nested/LIST.DATA']);
 });
 
-/** {path: path.read_bytes() for path in directory.iterdir()} */
+/** Each file of a directory (not recursive) by name, as latin1 text. */
 function contents(directory: string): Record<string, string> {
   return Object.fromEntries(
     readdirSync(directory).map((name) => [name, latin1(readFileSync(path.join(directory, name)))]),
@@ -653,7 +644,7 @@ test.concurrent('test_corpus_api_coverage_counts_parsed_calls_by_form', async ()
   });
   const report_path = path.join(c.directory, 'coverage.json');
   writeFileSync(report_path, JSON.stringify(report));
-  const markdown = await check_output([process.execPath, path.join(ROOT, 'tools/api_coverage.ts'), report_path]);
+  const markdown = await stdoutOf([process.execPath, path.join(ROOT, 'tools/api_coverage.ts'), report_path]);
   expect(markdown).toContain('The `corpus` corpus scan passed strict C99 checking');
   expect(markdown).toContain(expectedText('corpus-api-coverage-counts-parsed-calls-by-form.stdout'));
   expect(markdown).toContain(expectedText('corpus-api-coverage-counts-parsed-calls-by-form_2.stdout'));
@@ -959,8 +950,8 @@ test.concurrent('test_utf_runs_a_function_target', async () => {
   expect([result.status, latin1(result.stderr)]).toEqual([0, 'UTF: passed 6 checks in 2 runs\n']);
 });
 
-/** A Python dict argument as compile_program's options take it. */
-function as_map(value: Record<string, string> | undefined): Map<string, string> | undefined {
+/** A record as the Map compileProgram's options take. */
+function toMap(value: Record<string, string> | undefined): Map<string, string> | undefined {
   return value === undefined ? undefined : new Map(Object.entries(value));
 }
 
@@ -995,9 +986,9 @@ async function utf_build(
     [],
     {
       stubMissing: options.stub_missing,
-      utfAliases: as_map(options.utf_aliases),
-      utfRoutines: as_map(options.utf_routines),
-      utfTables: as_map(options.utf_tables),
+      utfAliases: toMap(options.utf_aliases),
+      utfRoutines: toMap(options.utf_routines),
+      utfTables: toMap(options.utf_tables),
       unitOptions: unit_options,
     },
   );

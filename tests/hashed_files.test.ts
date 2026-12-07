@@ -11,7 +11,8 @@
 //
 // The jfiles models are the Python package in jfiles/src: the files a test
 // creates or replays, and the records it reads back, go through it (the
-// `jfiles` bridge below), so the fixtures are the same bytes as pytest's.
+// `jfiles` bridge below), so the fixtures are the same bytes the pytest
+// twin (tests/test_hashed_files.py) uses.
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
@@ -35,7 +36,9 @@ import {
   precompiledRuntime,
   fillTemplate,
   run,
+  latin1,
   temporaryDirectory,
+  withEnv,
 } from './support.ts';
 
 const HASHED = path.join(ROOT, 'tests/hashed');
@@ -49,7 +52,7 @@ const SCENARIOS: [Kind, string][] = KINDS.flatMap((kind) =>
     .sort()
     .map((name) => [kind, name.slice(0, -'.ops'.length)] as [Kind, string]),
 );
-const ENV: Record<string, string> = { ...(process.env as Record<string, string>), JBCC_FILE_TIME: String(STAMP) };
+const ENV: Record<string, string> = withEnv({ JBCC_FILE_TIME: String(STAMP) });
 delete ENV.JEDIFILEPATH;
 
 // ------------------------------------------------------- the jfiles models
@@ -164,7 +167,7 @@ const PROGRAM_NAMES = [
 type Programs = Record<(typeof PROGRAM_NAMES)[number], string>;
 let built: Promise<Programs> | undefined;
 
-/** The module-scoped `programs` fixture: every program built once. */
+/** Every program of PROGRAM_NAMES, built once for the whole file. */
 function programs(): Promise<Programs> {
   built ??= (async () => {
     const work = temporaryDirectory('hashed-');
@@ -174,11 +177,6 @@ function programs(): Promise<Programs> {
     return Object.fromEntries(PROGRAM_NAMES.map((name, i) => [name, binaries[i]!])) as Programs;
   })();
   return built;
-}
-
-/** Buffers as latin1 text, so expect() shows a readable difference. */
-function latin1(data: Buffer): string {
-  return data.toString('latin1');
 }
 
 function sortPairs(pairs: [Buffer, Buffer][]): [string, string][] {
@@ -534,8 +532,8 @@ class Process {
     }
   }
 
-  /** communicate(input, timeout): send input, close stdin, and give the
-   * rest of stdout and all of stderr once the process exits. */
+  /** Send input, close stdin, and give the rest of stdout and all of
+   * stderr once the process exits, at most timeout seconds. */
   async communicate(input: string | null, timeout: number): Promise<[string, string]> {
     if (input !== null && this.child.stdin) {
       const sink = this.child.stdin as import('bun').FileSink;
@@ -557,7 +555,7 @@ class Process {
     const expired = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         this.child.kill('SIGKILL');
-        reject(new Error(`TimeoutExpired after ${timeout} s`));
+        reject(new Error(`timed out after ${timeout} s`));
       }, timeout * 1000);
     });
     try {
@@ -567,7 +565,7 @@ class Process {
     }
   }
 
-  get returncode(): number | null {
+  get status(): number | null {
     return this.child.exitCode;
   }
 }
@@ -582,7 +580,7 @@ async function let_go(holder: Process): Promise<void> {
   // A process that waited can have the record or the file by now.
   const [out] = await holder.communicate('\n', 30);
   expect(['released 0\n', 'released -2\n', 'released -3\n']).toContain(out);
-  expect(holder.returncode).toBe(0);
+  expect(holder.status).toBe(0);
 }
 
 for (const mode of Object.keys(LOCKED)) {
@@ -616,7 +614,7 @@ for (const [held, wanted] of ['UU', 'LU', 'FU', 'UF', 'FF', 'FW'].map((pair) => 
       const holder = await hold(binaries, held!, file);
       const waiter = new Process([binaries.wait, wanted!, file]);
       try {
-        // waiter.wait(timeout=0.5) raises TimeoutExpired.
+        // The waiter is still waiting half a second later.
         const finished = await Promise.race([
           waiter.child.exited.then(() => true),
           new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
@@ -626,7 +624,7 @@ for (const [held, wanted] of ['UU', 'LU', 'FU', 'UF', 'FF', 'FW'].map((pair) => 
         await let_go(holder);
       }
       const [out] = await waiter.communicate(null, 30);
-      expect(waiter.returncode).toBe(0);
+      expect(waiter.status).toBe(0);
       expect(out).toBe('waiting\ndone ' + { U: '2', F: '3', W: '0' }[wanted as 'U' | 'F' | 'W'] + '\n');
     });
   }
@@ -660,7 +658,7 @@ for (const params of ['small', 'large']) {
       for (const [i, name] of names.entries()) {
         const process = running[i]!;
         const [out, err] = await process.communicate(null, 300);
-        expect([process.returncode, out, err]).toEqual([0, `finished ${name}\n`, '']);
+        expect([process.status, out, err]).toEqual([0, `finished ${name}\n`, '']);
       }
       const expected = new Map<string, string>();
       for (const name of names) {

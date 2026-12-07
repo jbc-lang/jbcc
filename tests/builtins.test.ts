@@ -13,26 +13,28 @@ import {
   expectedBytes,
   expectedText,
   run,
+  expectBytes,
+  withEnv,
 } from './support.ts';
 import { TAFC_OBSERVED } from './tafc_observed.ts';
 
 const PROGRAMS = path.join(ROOT, 'tests/programs');
 
-/** bytes `needle in haystack`. */
+/** Whether the bytes hold needle. */
 function contains(haystack: Buffer, needle: string | Buffer): boolean {
   return haystack.includes(Buffer.from(needle));
 }
 
-/** haystack.count(needle) for bytes. */
-function count(haystack: Buffer, needle: string): number {
+/** How many times needle occurs in the bytes, without overlaps. */
+function occurrences(haystack: Buffer, needle: string): number {
   const bytes = Buffer.from(needle);
   let n = 0;
   for (let at = haystack.indexOf(bytes); at !== -1; at = haystack.indexOf(bytes, at + bytes.length)) n++;
   return n;
 }
 
-/** bytes.splitlines() for \n-terminated output. */
-function splitlines(data: Buffer): Buffer[] {
+/** The lines of \n-terminated output, without their \n. */
+function outputLines(data: Buffer): Buffer[] {
   const lines: Buffer[] = [];
   let start = 0;
   for (let at = data.indexOf(10); at !== -1; at = data.indexOf(10, start)) {
@@ -43,11 +45,7 @@ function splitlines(data: Buffer): Buffer[] {
   return lines;
 }
 
-function expectBytes(actual: Buffer, wanted: Buffer | string): void {
-  expect(actual.toString('latin1')).toBe(Buffer.from(wanted).toString('latin1'));
-}
-
-const EXE_ENV = { ...(process.env as Record<string, string>), CC_FLAGS: '-Wall -Wextra -Werror -pedantic' };
+const EXE_ENV = withEnv({ CC_FLAGS: '-Wall -Wextra -Werror -pedantic' });
 
 test.concurrent('test_ins_diagnostics', async () => {
   const c = nativeCompiler();
@@ -178,7 +176,7 @@ test.concurrent('test_unique_key_returns_distinct_uuid_strings', async () => {
   const result = await nativeCompiler().compileAndRun(path.join(PROGRAMS, 'unique-key.b'));
   expect(result.status).toBe(0);
   expectBytes(result.stderr, '');
-  const values = splitlines(result.stdout).map((line) => line.toString('latin1'));
+  const values = outputLines(result.stdout).map((line) => line.toString('latin1'));
   expect(values.length).toBe(5);
   expect(new Set(values).size).toBe(5);
   for (const value of values) {
@@ -201,7 +199,7 @@ test.concurrent('test_oconv_date_past_9999_keeps_four_year_digits', async () => 
   const source = path.join(PROGRAMS, 'oconv-diagnostics/date_7.b');
   const result = await nativeCompiler().compileAndRun(source);
   expect(result.status).toBe(0);
-  expectBytes(splitlines(result.stdout).at(-1)!, '01 JAN 0000');
+  expectBytes(outputLines(result.stdout).at(-1)!, '01 JAN 0000');
 });
 
 for (const [id, fixture_name, message_fixture] of [['repeat-2', 'repeat_2.b', 'str-repetition-diagnostics_2.stderr']]) {
@@ -320,7 +318,7 @@ test.concurrent('test_string_math_nonnumeric_operands_warn', async () => {
   const result = await c.compileAndRun(source);
   expect(result.status, result.stderrText).toBe(0);
   expectBytes(result.stdout, '1 2 0 0\n');
-  expect(count(result.stderr, 'warning: Non-numeric value -- ZERO USED')).toBe(3);
+  expect(occurrences(result.stderr, 'warning: Non-numeric value -- ZERO USED')).toBe(3);
 });
 
 test.concurrent('test_divs_substitutes_zero_for_zero_divisors', async () => {
