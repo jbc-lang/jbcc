@@ -1,19 +1,14 @@
 // compiler.py lines 5196-5883: Compiler methods call_symbol ... step_value.
 
-import { Compiler, factKey } from './compiler.ts';
+import { type ArgumentKind, Compiler, factKey } from './compiler.ts';
 import { type Expr, Token, sameItems } from '../core.ts';
 import { C_FUNCTION_TYPES, RUNTIME_C_FUNCTIONS } from '../tables.ts';
 import { cString } from '../text.ts';
 import { EMPTY_SCALAR_ARGUMENT, argumentFields, kindString, routineSymbol } from '../render.ts';
 import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
 
-/** A call argument kind: true for MAT, false for a scalar, null for an
- * omitted ("") argument. */
-type ArgumentKind = boolean | null;
-
 declare module './compiler.ts' {
   interface Compiler {
-    callSymbol(name: string, kinds: readonly ArgumentKind[]): string;
     cFunctionDeclaration(): void;
     cFunctionCall(): Expr;
     runtimeCFunctionCall(target: Token, count: number): Expr;
@@ -32,14 +27,6 @@ declare module './compiler.ts' {
     stepValue(target: Token, operator: Token, slot: string, postfix?: boolean): Expr;
   }
 }
-
-Compiler.prototype.callSymbol = function (this: Compiler, name: string, kinds: readonly ArgumentKind[]) {
-  const symbol = routineSymbol(name);
-  if (this.separateExternalArities && (!this.routine || this.routine.word !== name)) {
-    return `${symbol}_arity_${kinds.length}`;
-  }
-  return symbol;
-};
 
 Compiler.prototype.cFunctionDeclaration = function (this: Compiler) {
   const keyword = this.current;

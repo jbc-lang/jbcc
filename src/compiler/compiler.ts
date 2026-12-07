@@ -6,6 +6,7 @@
 import { Diagnostic, type Expr, NumericConstant, Token } from '../core.ts';
 import { Rational } from '../rational.ts';
 import {
+  ASSIGNMENT_PREFIXES,
   BUILTINS,
   EMULATIONS,
   PRECEDENCE,
@@ -21,6 +22,7 @@ import {
   XML_TRANSFORMS,
 } from '../tables.ts';
 import { directiveError } from '../lexer.ts';
+import { routineSignature, routineSymbol } from '../render.ts';
 import { cString, longString } from '../text.ts';
 import { type CommonBlock, type ForAssignments, type Matrix } from '../matrix.ts';
 import { checkedMatrix, matrixName, matrixSlot } from './matrices.ts';
@@ -35,6 +37,10 @@ export type ApiCall = (token: Token, arity: number, kind: string, form: string |
 export function factKey(value: Expr | null, truth: boolean): string {
   return `${value}\0${truth}`;
 }
+
+/** A call argument kind: true for MAT, false for a scalar, null for an
+ * omitted ("") argument. */
+export type ArgumentKind = boolean | null;
 
 export type ComponentMember = readonly [string, string, any, string];
 
@@ -1281,5 +1287,78 @@ export class Compiler {
     }
     const message = cString(`REUSE in ${context} requires a scalar`);
     return this.temporary(`jbc_reuse_scalar(${scalar}, ${message}, ${this.location(wrapper)})`);
+  }
+
+  /** The current token, which must be a name; advances past it. */
+  identifier(): Token {
+    const token = this.current;
+    if (token.kind !== 'name') {
+      this.error('expected a name');
+    }
+    this.advance();
+    return token;
+  }
+
+  /** The current word starts statement word, not an assignment to a
+   * variable or matrix of that name. */
+  statementWord(word: string): boolean {
+    return (
+      this.word === word &&
+      this.current.kind === 'name' &&
+      (this.following === null || this.following === undefined || !ASSIGNMENT_PREFIXES.has(this.following.word)) &&
+      !(this.matrices.has(this.word) && this.following!.word === '(')
+    );
+  }
+
+  /** Whether only END and line ends are left in the source. */
+  atProgramEnd(): boolean {
+    for (const token of [this.current, ...this.tokens]) {
+      if (token.kind === 'eof') {
+        return true;
+      }
+      if (token.kind !== 'newline' && token.word !== 'END') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Emit call into a new temporary and return the temporary's name. */
+  temporary(call: Expr): string {
+    const name = `expr_${this.temporaries}`;
+    this.temporaries += 1;
+    this.emit(`const char *${name} = ${call};`);
+    return name;
+  }
+
+  /** Compile the unit's tokens: its header, declarations and statements. */
+  parse(tokens: Token[]): void {
+    this.parseUnit(tokens);
+  }
+
+  /** The unit's C: its frame, its body function and its entry point. */
+  render(
+    memoryFiles: Iterable<string> = [],
+    memoryDicts: Iterable<string> = [],
+    memoryLocks: Iterable<readonly [string, string]> = [],
+  ): string {
+    return this.renderUnit(memoryFiles, memoryDicts, memoryLocks);
+  }
+
+  /** The C symbol of a call to the routine name with arguments of kinds. */
+  callSymbol(name: string, kinds: readonly ArgumentKind[]): string {
+    const symbol = routineSymbol(name);
+    if (this.separateExternalArities && (!this.routine || this.routine.word !== name)) {
+      return `${symbol}_arity_${kinds.length}`;
+    }
+    return symbol;
+  }
+
+  /** The C signature of the unit's entry point: main, or the routine's. */
+  signature(): string {
+    if (!this.routine) {
+      return this.needsArguments ? 'int main(int argc, char **argv)' : 'int main(void)';
+    }
+    return routineSignature(routineSymbol(this.routine!.word), [...this.formals.values()], this.isFunction);
   }
 }

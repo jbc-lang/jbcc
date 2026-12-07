@@ -49,7 +49,6 @@ declare module './compiler.ts' {
       formatStops: Stops,
     ): string;
     conditionalExpression(): string;
-    temporary(call: Expr): string;
     arithmetic(token: Token, left: Expr, right: Expr, op: string): string;
     clause(opening: Token | null, inlineStops?: Set<string> | null): void;
     conditional(): void;
@@ -68,7 +67,6 @@ declare module './compiler.ts' {
     removeExpression(): string;
     removeStatement(): void;
     findStatement(): void;
-    statementWord(word: string): boolean;
     groupstoreStatement(): void;
     locateStatement(): void;
     locateFunctionAhead(): boolean;
@@ -90,7 +88,6 @@ declare module './compiler.ts' {
     fileLockStatement(): void;
     fileErrorAndLockArms(opening: Token, call: string, setting: string): void;
     fileErrorArm(opening: Token, call: string, setting: string): void;
-    atProgramEnd(): boolean;
     fileFailed(opening: Token): string;
     fileFailureArguments(opening: Token): string;
     fileSetting(): string;
@@ -326,13 +323,6 @@ Compiler.prototype.conditionalExpression = function (this: Compiler): string {
     }
   }
   return result;
-};
-
-Compiler.prototype.temporary = function (this: Compiler, call: Expr): string {
-  const name = `expr_${this.temporaries}`;
-  this.temporaries += 1;
-  this.emit(`const char *${name} = ${call};`);
-  return name;
 };
 
 Compiler.prototype.arithmetic = function (this: Compiler, token: Token, left: Expr, right: Expr, op: string): string {
@@ -630,17 +620,6 @@ Compiler.prototype.findStatement = function (this: Compiler): void {
   this.conditionalArms(opening, call);
 };
 
-/** The current word starts statement word, not an assignment to a
- * variable or matrix of that name. */
-Compiler.prototype.statementWord = function (this: Compiler, word: string): boolean {
-  return (
-    this.word === word &&
-    this.current.kind === 'name' &&
-    (this.following === null || this.following === undefined || !ASSIGNMENT_PREFIXES.has(this.following.word)) &&
-    !(this.matrices.has(this.word) && this.following!.word === '(')
-  );
-};
-
 Compiler.prototype.groupstoreStatement = function (this: Compiler): void {
   // GROUPSTORE from IN to USING start, replace{, delimiter} (guide).
   const opening = this.current;
@@ -893,19 +872,6 @@ Compiler.prototype.fileErrorArm = function (this: Compiler, opening: Token, call
   } else {
     this.emit(`${call};`);
   }
-};
-
-/** Whether only END and line ends are left in the source. */
-Compiler.prototype.atProgramEnd = function (this: Compiler): boolean {
-  for (const token of [this.current, ...this.tokens]) {
-    if (token.kind === 'eof') {
-      return true;
-    }
-    if (token.kind !== 'newline' && token.word !== 'END') {
-      return false;
-    }
-  }
-  return true;
 };
 
 /** A failed file statement without ON ERROR: TAFC PB201214 stops with

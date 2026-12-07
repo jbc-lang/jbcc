@@ -56,7 +56,6 @@ declare module './compiler.ts' {
     forStatement(): void;
     guardedBody(opening: Token, terminator: string): Set<string> | null;
     loopStatement(): void;
-    identifier(): Token;
     valueArgument(expression: Expr): string;
     scalarArgument(): [string, string | null];
     ioctlExpression(): string;
@@ -976,15 +975,6 @@ Compiler.prototype.loopStatement = function (this: Compiler): void {
     addAll(this.maybeAssigned, intersection(difference(this.assigned, exits), this.names));
     this.assigned = exits;
   }
-};
-
-Compiler.prototype.identifier = function (this: Compiler): Token {
-  const token = this.current;
-  if (token.kind !== 'name') {
-    this.error('expected a name');
-  }
-  this.advance();
-  return token;
 };
 
 Compiler.prototype.valueArgument = function (this: Compiler, expression: Expr): string {

@@ -28,10 +28,9 @@ declare module './compiler.ts' {
     statementBoundaryIsTarget(): boolean;
     sequence(stops: Set<string>, opening?: Token | null): void;
     parameter(): [Token, boolean];
-    parse(tokens: Token[]): void;
+    parseUnit(tokens: Token[]): void;
     resetSkippedSteps(target: string, activeFors: readonly number[]): string;
-    signature(): string;
-    render(
+    renderUnit(
       memoryFiles?: Iterable<string>,
       memoryDicts?: Iterable<string>,
       memoryLocks?: Iterable<readonly [string, string]>,
@@ -893,7 +892,7 @@ Compiler.prototype.parameter = function (this: Compiler): [Token, boolean] {
   return [this.identifier(), isMatrix];
 };
 
-Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
+Compiler.prototype.parseUnit = function (this: Compiler, tokens: Token[]): void {
   this.hasExpressionWrites = tokens.some(
     (t, i) =>
       (t.kind === 'symbol' && STEP_OPERATORS.has(t.word)) ||
@@ -1039,14 +1038,7 @@ Compiler.prototype.resetSkippedSteps = function (
   return out;
 };
 
-Compiler.prototype.signature = function (this: Compiler): string {
-  if (!this.routine) {
-    return this.needsArguments ? 'int main(int argc, char **argv)' : 'int main(void)';
-  }
-  return routineSignature(routineSymbol(this.routine!.word), [...this.formals.values()], this.isFunction);
-};
-
-Compiler.prototype.render = function (
+Compiler.prototype.renderUnit = function (
   this: Compiler,
   memoryFiles: Iterable<string> = [],
   memoryDicts: Iterable<string> = [],
