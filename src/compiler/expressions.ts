@@ -293,134 +293,7 @@ export function primary(c: Compiler, locateSource = false): Expr {
       c.error("expected ')'");
     }
   } else if (word === '@') {
-    const target = c.current;
-    c.advance();
-    c.knownSystemName();
-    if (c.word === '(') {
-      return postfix(c, cursorExpression(c, target), locateSource);
-    }
-    if (c.word === 'SYSTEM.RETURN.CODE') {
-      c.advance();
-      return postfix(c, c.temporary('jbc_system_return_code()'), locateSource);
-    }
-    if (c.word === 'SELECTED') {
-      c.advance();
-      return postfix(c, c.temporary('jbc_selected()'), locateSource);
-    }
-    if (RECORD_VARIABLES.has(c.word) || SESSION_VARIABLES.has(c.word)) {
-      const record = RECORD_VARIABLES.get(c.word);
-      const slot = record || SESSION_VARIABLES.get(c.word)!;
-      c.advance();
-      return postfix(c, c.temporary(`${slot}.value`), locateSource);
-    }
-    if (c.word === 'DAY' || c.word === 'MONTH' || c.word === 'YEAR') {
-      // The day of the month, the month and the two-digit year of
-      // @DATE, as TAFC PB201214 gives them.
-      c.features.startupClock = true;
-      const part = c.word[0]!;
-      c.advance();
-      const value = c.temporary(`jbc_startup_date_part('${part}', ${c.location(target)})`);
-      return postfix(c, value, locateSource);
-    }
-    if (c.word === 'UID') {
-      c.features.session = true;
-      c.advance();
-      return postfix(c, c.temporary('jbc_uid()'), locateSource);
-    }
-    if (c.word === 'DATE' || c.word === 'TIME') {
-      c.features.startupClock = true;
-      const fn = `jbc_startup_${c.word.toLowerCase()}`;
-      c.advance();
-      const value = c.temporary(`${fn}(${c.location(target)})`);
-      return postfix(c, value, locateSource);
-    }
-    if (c.word === 'WHO') {
-      c.features.session = true;
-      c.advance();
-      return postfix(c, c.temporary('jbc_login_name()'), locateSource);
-    }
-    if (c.word === 'LOGNAME' || c.word === 'ACCOUNT') {
-      c.features.session = true;
-      c.advance();
-      return postfix(c, c.temporary('jbc_account_name()'), locateSource);
-    }
-    if (c.word === 'TERM.TYPE' || c.word === 'TERM_TYPE' || c.word === 'TERMTYPE') {
-      if (c.word !== 'TERM.TYPE') {
-        c.tafcRejects(`@${c.word}`);
-      }
-      c.features.session = true;
-      c.advance();
-      return postfix(c, c.temporary('jbc_terminal_type()'), locateSource);
-    }
-    if (c.word === 'TTY' || c.word === 'USER.TYPE') {
-      c.features.session = true;
-      c.advance();
-      return postfix(c, c.temporary('jbc_terminal_name()'), locateSource);
-    }
-    if (c.word === 'LPTRHIGH') {
-      c.hostOnly(c.current, '@LPTRHIGH');
-      c.features.report = true;
-      c.advance();
-      return postfix(c, c.temporary('jbc_lptrhigh()'), locateSource);
-    }
-    if (c.word === 'PATH') {
-      c.features.session = true;
-      c.advance();
-      return postfix(c, c.temporary(`jbc_account_path(${c.location(target)})`), locateSource);
-    }
-    if (c.word === 'PID') {
-      c.features.session = true;
-      c.advance();
-      return postfix(c, c.temporary('jbc_process_id()'), locateSource);
-    }
-    if (c.word === 'USER.ROOT') {
-      c.features.session = true;
-      c.advance();
-      return postfix(c, c.temporary('jbc_user_root()'), locateSource);
-    }
-    if (c.word === 'USERSTATS') {
-      c.hostOnly(c.current, '@USERSTATS');
-      c.features.session = true;
-      c.features.userstats = true;
-      c.needsArguments = true;
-      c.advance();
-      const call = `jbc_userstats(${c.location(target)})`;
-      return postfix(c, c.temporary(call), locateSource);
-    }
-    if (c.word === 'USERNO' || c.word === 'USER.NO' || c.word === 'USER_NO' || c.word === 'UDTNO') {
-      c.features.session = true;
-      c.advance();
-      const value = c.temporary(`jbc_port_number(${c.location(target)})`);
-      return postfix(c, value, locateSource);
-    }
-    if (c.word === 'SENTENCE' || c.word === 'COMMAND') {
-      c.needsArguments = true;
-      c.advance();
-      return postfix(c, 'jbc_command_line', locateSource);
-    }
-    if (c.word === 'TIMEZONE') {
-      c.advance();
-      return postfix(c, c.temporary('jbc_timezone()'), locateSource);
-    }
-    if (c.word === 'PARASENTENCE') {
-      c.features.session = true;
-      c.needsArguments = true;
-      c.advance();
-      return postfix(c, 'jbc_para_sentence()', locateSource);
-    }
-    if (c.word === 'DATA') {
-      // @DATA takes what DATA queued, a newline after each item,
-      // and empties the queue (TAFC PB201214, tests/tafc/data-stack.b).
-      c.advance();
-      return postfix(c, c.temporary('jbc_take_data()'), locateSource);
-    }
-    if (!SYSTEM_CONSTANTS.has(c.word)) {
-      if (c.current.kind === 'name' || c.current.kind === 'system_name') {
-        c.error(`unsupported system variable '@${c.word}'`);
-      }
-      c.error('expected a system variable name');
-    }
-    value = SYSTEM_CONSTANTS.get(c.word)!;
+    return postfix(c, systemValue(c), locateSource);
   } else if (c.usesMatrix(word, c.following!.word)) {
     const target = c.current;
     c.advance();
@@ -563,321 +436,7 @@ export function primary(c: Compiler, locateSource = false): Expr {
     const value = arrayUpdateFunction(c);
     return postfix(c, value, locateSource);
   } else if (BUILTINS.has(word) && c.following!.word === '(') {
-    const target = c.current;
-    if (TAFC_MISSING_FUNCTIONS.has(word)) {
-      c.tafcRejects(`the function ${word}`);
-    }
-    c.advance();
-    c.advance();
-    let args: Expr[] = [];
-    const reusePositions: readonly number[] = REUSE_POSITIONS.get(word) ?? [];
-    const reuse = [0, 0, 0];
-    if (c.word !== ')') {
-      while (true) {
-        const index = args.length;
-        if (word === 'FILEINFO') {
-          c.features.session = true; // field 30 is the user
-        }
-        if (
-          word === 'FILEINFO' &&
-          index === 0 &&
-          c.current.kind === 'name' &&
-          (c.following!.word as string) === ',' && // `as string`: see ASSIGNED above
-          !c.matrices.has(c.word)
-        ) {
-          // A bare file variable can be unassigned when probed.
-          const slot = c.variable(c.identifier().word);
-          args.push(c.temporary(`${slot}.value`));
-        } else if (reusePositions.includes(index) && isReuseCall(c)) {
-          args.push(reuseScalar(c, word));
-          reuse[index] = 1;
-        } else {
-          c.argumentPositions.push(index);
-          args.push(expression(c));
-          c.argumentPositions.pop();
-        }
-        if (c.word !== ',') {
-          break;
-        }
-        c.advance();
-      }
-    }
-    if (c.word !== ')') {
-      c.error("expected ')' after function arguments");
-    }
-    if (!BUILTINS.get(word)!.includes(args.length)) {
-      c.error(`wrong argument count for '${word}'`, target);
-    }
-    if (c.apiCall !== null && c.apiCall !== undefined) {
-      let form: string | null = null;
-      if (word === 'ENCRYPT' || word === 'DECRYPT') {
-        // re.fullmatch(r'"([0-9]{1,4})"', args[2])
-        const method = /^"([0-9]{1,4})"$/.exec(String(args[2]!));
-        form = method ? `method ${method[1]}` : 'computed method';
-      }
-      c.recordApiCall(target, args.length, 'expression', form);
-    }
-    for (const i of reusePositions) args.push(String(reuse[i]));
-    if (word === 'CONVERT' && c.prime) {
-      // Prime emulation reads CONVERT(from, to, text); TAFC fixes
-      // the order at compile time. Arguments are already
-      // evaluated left to right into temporaries.
-      args = [args[2]!, args[0]!, args[1]!];
-    }
-    if (word === 'DELETE' || word === 'EXTRACT') {
-      const indices = args.slice(1);
-      args = [args[0]!, `(const char *[]){${indices.join(', ')}}`, String(indices.length)];
-    }
-    if (word === 'CHANGE' || word === 'EREPLACE' || word === 'SWAP') {
-      if (args.length === 3) {
-        args.push('"-1"');
-      }
-      if (args.length === 4) {
-        args.push('"1"');
-      }
-      args.push(cString(`${word} requires integer occurrence arguments`));
-      word = 'CHANGE';
-    }
-    if ((word === 'FIELD' || word === 'FIELDS' || word === 'GROUP') && args.length === 3) {
-      args.push('"1"');
-    }
-    if (word === 'GROUP') {
-      word = 'FIELD';
-    }
-    if (
-      (word === 'DROUND' && args.length === 1) ||
-      (word === 'SMUL' && args.length === 2) ||
-      (word === 'SDIV' && args.length === 2) ||
-      (word === 'SADD' && args.length === 2) ||
-      (word === 'SSUB' && args.length === 2)
-    ) {
-      args.push('NULL');
-    }
-    if (word === 'BITLOAD' && args.length === 0) {
-      args.push('NULL');
-    }
-    if (word === 'COMPARE' && args.length === 2) {
-      args.push('"L"');
-    }
-    if (word === 'TRIMS' || word === 'TRIMBS' || word === 'TRIMFS') {
-      args.push(({ TRIMS: "'R'", TRIMBS: "'E'", TRIMFS: "'F'" } as const)[word]);
-      word = 'TRIM_ARRAY';
-    }
-    if (word === 'TRIMF' || word === 'TRIMB') {
-      args.push('" "', word === 'TRIMF' ? '"L"' : '"T"');
-      word = 'TRIM';
-    } else if (word === 'TRIM') {
-      if (args.length === 1) {
-        args.push('" "');
-      }
-      if (args.length === 2) {
-        args.push('"R"');
-      }
-    }
-    if (word === 'MOD' || word === 'REM') {
-      args.push(cString(`${word} requires numeric operands`));
-      word = 'MOD';
-    }
-    if (
-      (
-        [
-          'SIN',
-          'COS',
-          'TAN',
-          'ASIN',
-          'ACOS',
-          'ATAN',
-          'PWR',
-          'SQRT',
-          'EXP',
-          'LN',
-          'FSUB',
-          'FADD',
-          'FMUL',
-          'FDIV',
-          'FCMP',
-        ] as string[]
-      ).includes(word)
-    ) {
-      c.features.math = true;
-    }
-    if (word === 'REGEXP') {
-      c.features.regexp = true;
-    }
-    if (word === 'DELENV') {
-      c.hostOnly(target);
-      c.features.putenv = true;
-    }
-    if (word === 'DIR' || word === 'GETUSERNAME' || word === 'GETUSERGROUP') {
-      c.hostOnly(target);
-      c.features.hostInfo = true;
-    }
-    if (word === 'CALLONEXIT') {
-      c.features.callonexit = true;
-    }
-    if (word === 'PUTENV') {
-      c.hostOnly(target);
-      c.features.putenv = true;
-    }
-    if (word === 'CHDIR') {
-      c.hostOnly(target);
-      c.features.chdir = true;
-    }
-    if (word === 'SENTENCE') {
-      c.needsArguments = true;
-      if (args.length === 0) {
-        args.push('NULL');
-      }
-      args.push(c.location(target));
-    }
-    if (word === 'KEYIN' || word === 'IN') {
-      c.hostOnly(target);
-      c.features.terminal = true;
-      word = 'KEYIN';
-      args.push(c.location(target));
-    }
-    if (
-      (['TIMESTAMP', 'MAKETIMESTAMP', 'LOCALDATE', 'LOCALTIME', 'TIMEDIFF', 'CHANGETIMESTAMP'] as string[]).includes(
-        word,
-      )
-    ) {
-      c.features.timestamp = true;
-    }
-    if (word === 'SYSTEM') {
-      c.features.terminal = true;
-      c.features.session = true;
-      c.needsArguments = true;
-    }
-    if (
-      (
-        [
-          'JBASECOREDUMP',
-          'VALIDATE_PRODUCT_LICENSE',
-          'DATELOCALETOGREGORIAN',
-          'DATEGREGORIANTOLOCALE',
-          'CHECKSUM',
-          'LN',
-          'EXP',
-          'SQRT',
-          'PWR',
-          'RND',
-          'BITOR',
-          'BITAND',
-          'BITNOT',
-          'BITXOR',
-          'DTX',
-          'LATIN1',
-          'DROUND',
-          'MATCHFIELD',
-          'COMPARE',
-          'FILEINFO',
-          'CHANGE',
-          'DELETE',
-          'EXTRACT',
-          'TIMEDATE',
-          'TIMESTAMP',
-          'MAKETIMESTAMP',
-          'LOCALDATE',
-          'LOCALTIME',
-          'TIMEDIFF',
-          'UNIQUEKEY',
-          'TIME',
-          'DATE',
-          'ITYPE',
-          'ICONV',
-          'ICONVS',
-          'OCONV',
-          'OCONVS',
-          'TRIM',
-          'ABS',
-          'ABSS',
-          'FSUB',
-          'NEG',
-          'NEGS',
-          'ADDS',
-          'SUBS',
-          'MULS',
-          'SMUL',
-          'SDIV',
-          'DIVS',
-          'DIV',
-          'MOD',
-          'SUM',
-          'SUMMATION',
-          'LEFT',
-          'RIGHT',
-          'FOLD',
-          'SUBSTRINGS',
-          'CHAR',
-          'FIELD',
-          'FIELDS',
-          'FMT',
-          'FMTS',
-          'INDEX',
-          'SPACE',
-          'SPACES',
-          'STR',
-          'INT',
-          'SIN',
-          'COS',
-          'SYSTEM',
-          'TAN',
-          'ASIN',
-          'ACOS',
-          'ATAN',
-          'FADD',
-          'FMUL',
-          'FDIV',
-          'FCMP',
-          'SADD',
-          'SSUB',
-          'SCMP',
-          'BITSET',
-          'BITRESET',
-          'BITCHANGE',
-          'BITCHECK',
-          'MODS',
-          'CHARS',
-          'STRS',
-          'CHANGETIMESTAMP',
-          'TRANS',
-          'XLATE',
-        ] as string[]
-      ).includes(word)
-    ) {
-      args.push(c.location(target));
-    }
-    if (word === 'ENCRYPT' || word === 'DECRYPT') {
-      args.push(word === 'DECRYPT' ? '1' : '0', c.location(target));
-      word = 'CRYPT';
-    }
-    if (word === 'TRANS' || word === 'XLATE') {
-      c.features.hashedFiles = true;
-    }
-    if (word === 'XLATE') {
-      word = 'TRANS';
-    }
-    if (word === 'LOWCASE') {
-      word = 'DOWNCASE';
-    } else if (word === 'DQUOTE') {
-      word = 'QUOTE';
-    } else if (word === 'BYTELEN' || word === 'LENDP') {
-      word = 'LEN';
-    } else if (word === 'LENSDP') {
-      word = 'LENS';
-    } else if (word === 'ISALPHA') {
-      word = 'ALPHA';
-    } else if (word === 'COMPARE') {
-      word = 'COMPARE_STRINGS';
-    }
-    value = c.temporary(`jbc_${word.toLowerCase()}(${args.join(', ')})`);
-    if (word === 'NOT') {
-      for (const truth of [true, false]) {
-        if (c.assignmentFacts.has(factKey(args[0]!, truth))) {
-          c.assignmentFacts.set(factKey(value, !truth), c.assignmentFacts.get(factKey(args[0]!, truth))!);
-        }
-      }
-    }
+    value = builtinCall(c, word);
   } else if (word === 'IF' && !c.assigned.has(word)) {
     return postfix(c, conditionalExpression(c), locateSource);
   } else if (c.current.kind === 'name' && STEP_OPERATORS.has(c.following!.word)) {
@@ -911,6 +470,459 @@ export function primary(c: Compiler, locateSource = false): Expr {
   }
   c.advance();
   return postfix(c, value, locateSource);
+}
+
+/** An @ name after its @: a system variable, or @(col, row). */
+export function systemValue(c: Compiler): Expr {
+  const target = c.current;
+  c.advance();
+  c.knownSystemName();
+  if (c.word === '(') {
+    return cursorExpression(c, target);
+  }
+  if (c.word === 'SYSTEM.RETURN.CODE') {
+    c.advance();
+    return c.temporary('jbc_system_return_code()');
+  }
+  if (c.word === 'SELECTED') {
+    c.advance();
+    return c.temporary('jbc_selected()');
+  }
+  if (RECORD_VARIABLES.has(c.word) || SESSION_VARIABLES.has(c.word)) {
+    const record = RECORD_VARIABLES.get(c.word);
+    const slot = record || SESSION_VARIABLES.get(c.word)!;
+    c.advance();
+    return c.temporary(`${slot}.value`);
+  }
+  if (c.word === 'DAY' || c.word === 'MONTH' || c.word === 'YEAR') {
+    // The day of the month, the month and the two-digit year of
+    // @DATE, as TAFC PB201214 gives them.
+    c.features.startupClock = true;
+    const part = c.word[0]!;
+    c.advance();
+    const value = c.temporary(`jbc_startup_date_part('${part}', ${c.location(target)})`);
+    return value;
+  }
+  if (c.word === 'UID') {
+    c.features.session = true;
+    c.advance();
+    return c.temporary('jbc_uid()');
+  }
+  if (c.word === 'DATE' || c.word === 'TIME') {
+    c.features.startupClock = true;
+    const fn = `jbc_startup_${c.word.toLowerCase()}`;
+    c.advance();
+    const value = c.temporary(`${fn}(${c.location(target)})`);
+    return value;
+  }
+  if (c.word === 'WHO') {
+    c.features.session = true;
+    c.advance();
+    return c.temporary('jbc_login_name()');
+  }
+  if (c.word === 'LOGNAME' || c.word === 'ACCOUNT') {
+    c.features.session = true;
+    c.advance();
+    return c.temporary('jbc_account_name()');
+  }
+  if (c.word === 'TERM.TYPE' || c.word === 'TERM_TYPE' || c.word === 'TERMTYPE') {
+    if (c.word !== 'TERM.TYPE') {
+      c.tafcRejects(`@${c.word}`);
+    }
+    c.features.session = true;
+    c.advance();
+    return c.temporary('jbc_terminal_type()');
+  }
+  if (c.word === 'TTY' || c.word === 'USER.TYPE') {
+    c.features.session = true;
+    c.advance();
+    return c.temporary('jbc_terminal_name()');
+  }
+  if (c.word === 'LPTRHIGH') {
+    c.hostOnly(c.current, '@LPTRHIGH');
+    c.features.report = true;
+    c.advance();
+    return c.temporary('jbc_lptrhigh()');
+  }
+  if (c.word === 'PATH') {
+    c.features.session = true;
+    c.advance();
+    return c.temporary(`jbc_account_path(${c.location(target)})`);
+  }
+  if (c.word === 'PID') {
+    c.features.session = true;
+    c.advance();
+    return c.temporary('jbc_process_id()');
+  }
+  if (c.word === 'USER.ROOT') {
+    c.features.session = true;
+    c.advance();
+    return c.temporary('jbc_user_root()');
+  }
+  if (c.word === 'USERSTATS') {
+    c.hostOnly(c.current, '@USERSTATS');
+    c.features.session = true;
+    c.features.userstats = true;
+    c.needsArguments = true;
+    c.advance();
+    const call = `jbc_userstats(${c.location(target)})`;
+    return c.temporary(call);
+  }
+  if (c.word === 'USERNO' || c.word === 'USER.NO' || c.word === 'USER_NO' || c.word === 'UDTNO') {
+    c.features.session = true;
+    c.advance();
+    const value = c.temporary(`jbc_port_number(${c.location(target)})`);
+    return value;
+  }
+  if (c.word === 'SENTENCE' || c.word === 'COMMAND') {
+    c.needsArguments = true;
+    c.advance();
+    return 'jbc_command_line';
+  }
+  if (c.word === 'TIMEZONE') {
+    c.advance();
+    return c.temporary('jbc_timezone()');
+  }
+  if (c.word === 'PARASENTENCE') {
+    c.features.session = true;
+    c.needsArguments = true;
+    c.advance();
+    return 'jbc_para_sentence()';
+  }
+  if (c.word === 'DATA') {
+    // @DATA takes what DATA queued, a newline after each item,
+    // and empties the queue (TAFC PB201214, tests/tafc/data-stack.b).
+    c.advance();
+    return c.temporary('jbc_take_data()');
+  }
+  if (!SYSTEM_CONSTANTS.has(c.word)) {
+    if (c.current.kind === 'name' || c.current.kind === 'system_name') {
+      c.error(`unsupported system variable '@${c.word}'`);
+    }
+    c.error('expected a system variable name');
+  }
+  const value = SYSTEM_CONSTANTS.get(c.word)!;
+  c.advance();
+  return value;
+}
+
+/** A call of the built-in function word, up to its closing parenthesis. */
+export function builtinCall(c: Compiler, word: string): Expr {
+  let value: Expr;
+  const target = c.current;
+  if (TAFC_MISSING_FUNCTIONS.has(word)) {
+    c.tafcRejects(`the function ${word}`);
+  }
+  c.advance();
+  c.advance();
+  let args: Expr[] = [];
+  const reusePositions: readonly number[] = REUSE_POSITIONS.get(word) ?? [];
+  const reuse = [0, 0, 0];
+  if (c.word !== ')') {
+    while (true) {
+      const index = args.length;
+      if (word === 'FILEINFO') {
+        c.features.session = true; // field 30 is the user
+      }
+      if (
+        word === 'FILEINFO' &&
+        index === 0 &&
+        c.current.kind === 'name' &&
+        (c.following!.word as string) === ',' && // `as string`: see ASSIGNED above
+        !c.matrices.has(c.word)
+      ) {
+        // A bare file variable can be unassigned when probed.
+        const slot = c.variable(c.identifier().word);
+        args.push(c.temporary(`${slot}.value`));
+      } else if (reusePositions.includes(index) && isReuseCall(c)) {
+        args.push(reuseScalar(c, word));
+        reuse[index] = 1;
+      } else {
+        c.argumentPositions.push(index);
+        args.push(expression(c));
+        c.argumentPositions.pop();
+      }
+      if (c.word !== ',') {
+        break;
+      }
+      c.advance();
+    }
+  }
+  if (c.word !== ')') {
+    c.error("expected ')' after function arguments");
+  }
+  if (!BUILTINS.get(word)!.includes(args.length)) {
+    c.error(`wrong argument count for '${word}'`, target);
+  }
+  if (c.apiCall !== null && c.apiCall !== undefined) {
+    let form: string | null = null;
+    if (word === 'ENCRYPT' || word === 'DECRYPT') {
+      // re.fullmatch(r'"([0-9]{1,4})"', args[2])
+      const method = /^"([0-9]{1,4})"$/.exec(String(args[2]!));
+      form = method ? `method ${method[1]}` : 'computed method';
+    }
+    c.recordApiCall(target, args.length, 'expression', form);
+  }
+  for (const i of reusePositions) args.push(String(reuse[i]));
+  if (word === 'CONVERT' && c.prime) {
+    // Prime emulation reads CONVERT(from, to, text); TAFC fixes
+    // the order at compile time. Arguments are already
+    // evaluated left to right into temporaries.
+    args = [args[2]!, args[0]!, args[1]!];
+  }
+  if (word === 'DELETE' || word === 'EXTRACT') {
+    const indices = args.slice(1);
+    args = [args[0]!, `(const char *[]){${indices.join(', ')}}`, String(indices.length)];
+  }
+  if (word === 'CHANGE' || word === 'EREPLACE' || word === 'SWAP') {
+    if (args.length === 3) {
+      args.push('"-1"');
+    }
+    if (args.length === 4) {
+      args.push('"1"');
+    }
+    args.push(cString(`${word} requires integer occurrence arguments`));
+    word = 'CHANGE';
+  }
+  if ((word === 'FIELD' || word === 'FIELDS' || word === 'GROUP') && args.length === 3) {
+    args.push('"1"');
+  }
+  if (word === 'GROUP') {
+    word = 'FIELD';
+  }
+  if (
+    (word === 'DROUND' && args.length === 1) ||
+    (word === 'SMUL' && args.length === 2) ||
+    (word === 'SDIV' && args.length === 2) ||
+    (word === 'SADD' && args.length === 2) ||
+    (word === 'SSUB' && args.length === 2)
+  ) {
+    args.push('NULL');
+  }
+  if (word === 'BITLOAD' && args.length === 0) {
+    args.push('NULL');
+  }
+  if (word === 'COMPARE' && args.length === 2) {
+    args.push('"L"');
+  }
+  if (word === 'TRIMS' || word === 'TRIMBS' || word === 'TRIMFS') {
+    args.push(({ TRIMS: "'R'", TRIMBS: "'E'", TRIMFS: "'F'" } as const)[word]);
+    word = 'TRIM_ARRAY';
+  }
+  if (word === 'TRIMF' || word === 'TRIMB') {
+    args.push('" "', word === 'TRIMF' ? '"L"' : '"T"');
+    word = 'TRIM';
+  } else if (word === 'TRIM') {
+    if (args.length === 1) {
+      args.push('" "');
+    }
+    if (args.length === 2) {
+      args.push('"R"');
+    }
+  }
+  if (word === 'MOD' || word === 'REM') {
+    args.push(cString(`${word} requires numeric operands`));
+    word = 'MOD';
+  }
+  if (
+    (
+      [
+        'SIN',
+        'COS',
+        'TAN',
+        'ASIN',
+        'ACOS',
+        'ATAN',
+        'PWR',
+        'SQRT',
+        'EXP',
+        'LN',
+        'FSUB',
+        'FADD',
+        'FMUL',
+        'FDIV',
+        'FCMP',
+      ] as string[]
+    ).includes(word)
+  ) {
+    c.features.math = true;
+  }
+  if (word === 'REGEXP') {
+    c.features.regexp = true;
+  }
+  if (word === 'DELENV') {
+    c.hostOnly(target);
+    c.features.putenv = true;
+  }
+  if (word === 'DIR' || word === 'GETUSERNAME' || word === 'GETUSERGROUP') {
+    c.hostOnly(target);
+    c.features.hostInfo = true;
+  }
+  if (word === 'CALLONEXIT') {
+    c.features.callonexit = true;
+  }
+  if (word === 'PUTENV') {
+    c.hostOnly(target);
+    c.features.putenv = true;
+  }
+  if (word === 'CHDIR') {
+    c.hostOnly(target);
+    c.features.chdir = true;
+  }
+  if (word === 'SENTENCE') {
+    c.needsArguments = true;
+    if (args.length === 0) {
+      args.push('NULL');
+    }
+    args.push(c.location(target));
+  }
+  if (word === 'KEYIN' || word === 'IN') {
+    c.hostOnly(target);
+    c.features.terminal = true;
+    word = 'KEYIN';
+    args.push(c.location(target));
+  }
+  if (
+    (['TIMESTAMP', 'MAKETIMESTAMP', 'LOCALDATE', 'LOCALTIME', 'TIMEDIFF', 'CHANGETIMESTAMP'] as string[]).includes(word)
+  ) {
+    c.features.timestamp = true;
+  }
+  if (word === 'SYSTEM') {
+    c.features.terminal = true;
+    c.features.session = true;
+    c.needsArguments = true;
+  }
+  if (
+    (
+      [
+        'JBASECOREDUMP',
+        'VALIDATE_PRODUCT_LICENSE',
+        'DATELOCALETOGREGORIAN',
+        'DATEGREGORIANTOLOCALE',
+        'CHECKSUM',
+        'LN',
+        'EXP',
+        'SQRT',
+        'PWR',
+        'RND',
+        'BITOR',
+        'BITAND',
+        'BITNOT',
+        'BITXOR',
+        'DTX',
+        'LATIN1',
+        'DROUND',
+        'MATCHFIELD',
+        'COMPARE',
+        'FILEINFO',
+        'CHANGE',
+        'DELETE',
+        'EXTRACT',
+        'TIMEDATE',
+        'TIMESTAMP',
+        'MAKETIMESTAMP',
+        'LOCALDATE',
+        'LOCALTIME',
+        'TIMEDIFF',
+        'UNIQUEKEY',
+        'TIME',
+        'DATE',
+        'ITYPE',
+        'ICONV',
+        'ICONVS',
+        'OCONV',
+        'OCONVS',
+        'TRIM',
+        'ABS',
+        'ABSS',
+        'FSUB',
+        'NEG',
+        'NEGS',
+        'ADDS',
+        'SUBS',
+        'MULS',
+        'SMUL',
+        'SDIV',
+        'DIVS',
+        'DIV',
+        'MOD',
+        'SUM',
+        'SUMMATION',
+        'LEFT',
+        'RIGHT',
+        'FOLD',
+        'SUBSTRINGS',
+        'CHAR',
+        'FIELD',
+        'FIELDS',
+        'FMT',
+        'FMTS',
+        'INDEX',
+        'SPACE',
+        'SPACES',
+        'STR',
+        'INT',
+        'SIN',
+        'COS',
+        'SYSTEM',
+        'TAN',
+        'ASIN',
+        'ACOS',
+        'ATAN',
+        'FADD',
+        'FMUL',
+        'FDIV',
+        'FCMP',
+        'SADD',
+        'SSUB',
+        'SCMP',
+        'BITSET',
+        'BITRESET',
+        'BITCHANGE',
+        'BITCHECK',
+        'MODS',
+        'CHARS',
+        'STRS',
+        'CHANGETIMESTAMP',
+        'TRANS',
+        'XLATE',
+      ] as string[]
+    ).includes(word)
+  ) {
+    args.push(c.location(target));
+  }
+  if (word === 'ENCRYPT' || word === 'DECRYPT') {
+    args.push(word === 'DECRYPT' ? '1' : '0', c.location(target));
+    word = 'CRYPT';
+  }
+  if (word === 'TRANS' || word === 'XLATE') {
+    c.features.hashedFiles = true;
+  }
+  if (word === 'XLATE') {
+    word = 'TRANS';
+  }
+  if (word === 'LOWCASE') {
+    word = 'DOWNCASE';
+  } else if (word === 'DQUOTE') {
+    word = 'QUOTE';
+  } else if (word === 'BYTELEN' || word === 'LENDP') {
+    word = 'LEN';
+  } else if (word === 'LENSDP') {
+    word = 'LENS';
+  } else if (word === 'ISALPHA') {
+    word = 'ALPHA';
+  } else if (word === 'COMPARE') {
+    word = 'COMPARE_STRINGS';
+  }
+  value = c.temporary(`jbc_${word.toLowerCase()}(${args.join(', ')})`);
+  if (word === 'NOT') {
+    for (const truth of [true, false]) {
+      if (c.assignmentFacts.has(factKey(args[0]!, truth))) {
+        c.assignmentFacts.set(factKey(value, !truth), c.assignmentFacts.get(factKey(args[0]!, truth))!);
+      }
+    }
+  }
+  return value;
 }
 
 export function postfix(c: Compiler, value: Expr, locateSource = false): Expr {
