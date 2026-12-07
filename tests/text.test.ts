@@ -2,12 +2,12 @@
 // pinned at the edges where they reach the C or a diagnostic.
 import { describe, expect, test } from 'bun:test';
 
-import { trimSpace, trimSpaceStart } from '../src/jbc-text.ts';
+import { compareCodePoints, trimSpace, trimSpaceStart } from '../src/jbc-text.ts';
 
 // Every character str.isspace() accepts, as compiler.py trimmed lines.
 const SPACES =
-  '\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0       ' +
-  '         　';
+  '\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005' +
+  '\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000';
 
 describe('jBC white space', () => {
   test('trims every Python white space character', () => {
@@ -18,8 +18,8 @@ describe('jBC white space', () => {
   });
 
   test('keeps what String.prototype.trim would remove but Python does not', () => {
-    expect(trimSpace('﻿//﻿')).toBe('﻿//﻿');
-    expect(trimSpaceStart('﻿*')).toBe('﻿*');
+    expect(trimSpace('\ufeff//\ufeff')).toBe('\ufeff//\ufeff');
+    expect(trimSpaceStart('\ufeff*')).toBe('\ufeff*');
   });
 
   test('trims what String.prototype.trim keeps', () => {
@@ -28,7 +28,7 @@ describe('jBC white space', () => {
   });
 
   test('leaves other characters, astral ones and lone surrogates alone', () => {
-    expect(trimSpace('​ x ​')).toBe('​ x ​');
+    expect(trimSpace('\u200b x \u200b')).toBe('\u200b x \u200b');
     expect(trimSpace(' \u{1f600}\u{1d7ce} ')).toBe('\u{1f600}\u{1d7ce}');
     expect(trimSpace('\ud800 \udc00')).toBe('\ud800 \udc00');
     expect(trimSpace(` \ud800`)).toBe('\ud800');
@@ -37,5 +37,27 @@ describe('jBC white space', () => {
   test('an all-space line trims to nothing', () => {
     expect(trimSpace(SPACES)).toBe('');
     expect(trimSpaceStart(SPACES)).toBe('');
+  });
+});
+
+describe('code point order', () => {
+  test('puts astral characters after the end of the BMP, unlike <', () => {
+    expect(compareCodePoints('\u{10000}', '\uffff')).toBe(1);
+    expect(compareCodePoints('\ufb01', '\u{1d400}')).toBe(-1);
+    expect('\u{10000}' < '\uffff').toBe(true);
+    expect(['\u{1f600}', '\ue000', 'z', '\uffff'].sort(compareCodePoints)).toEqual(['z', '\ue000', '\uffff', '\u{1f600}']);
+  });
+
+  test('orders lone surrogates by their value', () => {
+    expect(compareCodePoints('\udc80', '\ud7ff')).toBe(1);
+    expect(compareCodePoints('\udc80', '\ue000')).toBe(-1);
+    expect(compareCodePoints('\udc80', '\u{10000}')).toBe(-1);
+  });
+
+  test('a prefix comes first, and equal strings compare equal', () => {
+    expect(compareCodePoints('AB', 'ABC')).toBe(-1);
+    expect(compareCodePoints('ABC', 'AB')).toBe(1);
+    expect(compareCodePoints('A.B', 'A.B')).toBe(0);
+    expect(compareCodePoints('', '')).toBe(0);
   });
 });

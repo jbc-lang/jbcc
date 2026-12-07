@@ -4,7 +4,8 @@
 
 import type { Token } from './core.ts';
 import { encodeUtf8 } from './core.ts';
-import { PyError, sorted } from './py.ts';
+import { PyError } from './py.ts';
+import { compareCodePoints } from './jbc-text.ts';
 import { cString } from './text.ts';
 import type { Compiler } from './compiler/index.ts';
 
@@ -191,7 +192,7 @@ export function renderUtfTargets(
     'const char *jbc_utf_table_file(const char *table)',
     '{',
     '    (void)table;',
-    ...sorted([...(tables ?? new Map<string, string>())]).map(
+    ...[...(tables ?? new Map<string, string>())].sort(([a], [b]) => compareCodePoints(a, b)).map(
       ([name, file]) => `    if (!strcmp(table, ${cString(name)})) return ${cString(file)};`,
     ),
     '    return NULL;',
@@ -199,7 +200,7 @@ export function renderUtfTargets(
     'const char *jbc_utf_routine_name(const char *method)',
     '{',
     '    (void)method;',
-    ...sorted([...(routines ?? new Map<string, string>())]).map(
+    ...[...(routines ?? new Map<string, string>())].sort(([a], [b]) => compareCodePoints(a, b)).map(
       ([name, routine]) => `    if (!strcmp(method, ${cString(name)})) return ${cString(routine)};`,
     ),
     '    return NULL;',
@@ -239,7 +240,7 @@ export function renderUtfTargets(
     if (unit.isFunction) {
       args.unshift('result');
     }
-    const names = [unit.routine.word, ...sorted(aliasesOf.get(unit.routine.word) ?? [])];
+    const names = [unit.routine.word, ...[...(aliasesOf.get(unit.routine.word) ?? [])].sort(compareCodePoints)];
     const matches = names.map((n) => `strcmp(name, ${cString(n, unit.encoding)}) == 0`).join(' || ');
     lines.push(
       `    if (${matches}) {`,
@@ -279,8 +280,7 @@ export function renderUtfTargets(
  * as the runtime compiled once with every feature calls it (jbc.h). */
 export function renderCommonSizes(layouts: ReadonlyMap<string, readonly unknown[]>): string {
   let lines = ['size_t jbc_common_size(const char *name)', '{', '    (void)name;'];
-  // sorted(layouts.items()): the names are distinct, so they decide.
-  for (const [name, shapes] of sorted([...layouts], ([name]) => name)) {
+  for (const [name, shapes] of [...layouts].sort(([a], [b]) => compareCodePoints(a, b))) {
     lines.push(`    if (!strcmp(name, ${cString(name)})) return ${shapes.length};`);
   }
   lines = [...lines, '    return 0;', '}'];

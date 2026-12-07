@@ -3,7 +3,8 @@
 
 import { Diagnostic, host, packagePath, printStderr, readText, type Token } from './core.ts';
 import { PyPath } from './path.ts';
-import { PyError, repr, shlexJoin, shlexSplit, sorted } from './py.ts';
+import { PyError, repr, shlexJoin, shlexSplit } from './py.ts';
+import { compareCodePoints } from './jbc-text.ts';
 import { Compiler } from './compiler/index.ts';
 import { Preprocessor } from './preprocessor.ts';
 import { SOURCE_ENCODINGS } from './tables.ts';
@@ -126,7 +127,8 @@ export function builtinIncludes(): ReadonlyMap<string, PyPath> {
 }
 
 export function builtinIncludeNote(names: Iterable<string>): string {
-  return sorted(names)
+  return [...names]
+    .sort(compareCodePoints)
     .map(
       (name) =>
         `note: using jbcc's built-in ${name} (definitions used by the jBC guide's ` +

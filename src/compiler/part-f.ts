@@ -2,7 +2,8 @@
 
 import { Compiler } from './core.ts';
 import { Token, printStderr } from '../core.ts';
-import { at, pyEquals, sorted } from '../py.ts';
+import { at, pyEquals } from '../py.ts';
+import { compareCodePoints } from '../jbc-text.ts';
 import {
   ASSIGNMENTS,
   ASSIGNMENT_PREFIXES,
@@ -1130,7 +1131,7 @@ Compiler.prototype.render = function (
       .map((m) => `struct jbc_slots *${m.field};`),
   );
   fields.push(
-    ...sorted(this.matParameterStorage).map((field) => `struct jbc_slots *${field};`),
+    ...[...this.matParameterStorage].sort(compareCodePoints).map((field) => `struct jbc_slots *${field};`),
   );
   const lines: string[] = [
     `struct frame_${u} {`,
@@ -1277,7 +1278,7 @@ Compiler.prototype.render = function (
   for (const field of this.localArrays.keys()) {
     lines.push(`    if (frame.${field}) jbc_release(frame.${field}->values);`);
   }
-  for (const field of sorted(this.matParameterStorage)) {
+  for (const field of [...this.matParameterStorage].sort(compareCodePoints)) {
     lines.push(`    if (frame.${field}) jbc_release(frame.${field}->values);`);
   }
   if (seqScope) {

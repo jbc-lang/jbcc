@@ -17,3 +17,19 @@ export function trimSpaceStart(line: string): string {
 export function trimSpace(line: string): string {
   return trimSpaceStart(line).replace(TRAILING_SPACE, '');
 }
+
+/** Orders strings by code point, as jbcc lists names in the C it writes.
+ * JavaScript's < compares UTF-16 units, which puts U+10000 and above
+ * before U+E000-U+FFFF. */
+export function compareCodePoints(a: string, b: string): number {
+  const left = a[Symbol.iterator]();
+  const right = b[Symbol.iterator]();
+  for (;;) {
+    const x = left.next();
+    const y = right.next();
+    if (x.done) return y.done ? 0 : -1;
+    if (y.done) return 1;
+    const difference = x.value.codePointAt(0)! - y.value.codePointAt(0)!;
+    if (difference !== 0) return difference < 0 ? -1 : 1;
+  }
+}
