@@ -1,5 +1,5 @@
-// compiler.py lines 1682-1846: COMMON blocks, matrices and their
-// declarations.
+// COMMON blocks, matrices and their declarations. (compiler.py lines
+// 1682-1846 in the Python reference.)
 
 import { Token } from './core.ts';
 import { isLabel } from './lexer.ts';

@@ -414,8 +414,8 @@ export function fileLockStatement(c: Compiler): void {
 
 export function fileErrorAndLockArms(c: Compiler, opening: Token, call: string, setting: string): void {
   const before = new Set(c.assigned);
-  // Python's local `switch` (a reserved word in JavaScript).
-  const switch_ = c.body.length;
+  // The emitted switch's line, which a LOCKED arm rewrites.
+  const switchLine = c.body.length;
   c.emit(`switch (${call}) {`);
   c.emit('case 0: break;');
   c.emit('default: {');
@@ -443,7 +443,7 @@ export function fileErrorAndLockArms(c: Compiler, opening: Token, call: string, 
   } else if (opening.word === 'FILELOCK') {
     // Without LOCKED it waits for another process (the runtime
     // clears the flag).
-    c.body[switch_] = `jbc_lock_waits = 1; ${c.body[switch_]!.trimStart()}`;
+    c.body[switchLine] = `jbc_lock_waits = 1; ${c.body[switchLine]!.trimStart()}`;
   }
   c.emit('}');
 }
@@ -472,7 +472,6 @@ export function fileFailed(c: Compiler, opening: Token): string {
 }
 
 export function fileFailureArguments(c: Compiler, opening: Token): string {
-  // getattr(self, 'file_handle_name', None) or c_string('(UNKNOWN)')
   const handleName = c.fileHandleName;
   let name = handleName ? (handleName as string) : cString('(UNKNOWN)');
   if (SEQUENTIAL_CHECKED.has(opening.word)) {

@@ -111,7 +111,7 @@ export function parseUnit(c: Compiler, tokens: Token[]): void {
       c.error('unexpected text after final END');
     }
   }
-  // Set by this.sequence(), which TypeScript cannot see.
+  // Set by sequence(), which TypeScript cannot see.
   const pending = c.pendingAssignmentError as readonly [string, Token] | null;
   if (pending && !c.hasGoto) {
     const [message, token] = pending;

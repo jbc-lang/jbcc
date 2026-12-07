@@ -1,6 +1,7 @@
-// compiler.py lines 1-938: the constants, sets, dicts and compiled regular
-// expressions the compiler shares, and fold_constants. NumericConstant
-// (lines 868-877) lives in src/core.ts.
+// The constants, sets, maps and regular expressions the compiler shares,
+// and foldConstants. NumericConstant lives in src/core.ts. (compiler.py
+// lines 1-938 in the Python reference; the compiler.py:NN notes below
+// point at each definition there.)
 //
 // Python sets are ReadonlySet<string> and dicts ReadonlyMap, in the order
 // the Python source writes them.

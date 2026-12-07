@@ -1,6 +1,7 @@
-// compiler.py lines 7116-7417: the program-level C that links units
-// together (routine symbols, indirect calls, UTF targets, COMMON sizes,
-// exit callbacks, SUBROUTINE.EXISTS).
+// The program-level C that links units together: routine symbols,
+// indirect calls, UTF targets, COMMON sizes, exit callbacks and
+// SUBROUTINE.EXISTS. (compiler.py lines 7116-7417 in the Python
+// reference.)
 
 import type { Token } from './core.ts';
 import { encodeUtf8 } from './core.ts';

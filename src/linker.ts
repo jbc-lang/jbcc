@@ -1,5 +1,6 @@
-// compiler.py lines 7418-7910: compiling units, linking them into one C
-// program, and building an executable with the C compiler.
+// Compiling units, linking them into one C program, and building an
+// executable with the C compiler. (compiler.py lines 7418-7910 in the
+// Python reference.)
 
 import { Diagnostic, host, packagePath, printStderr, readText, type Token } from './core.ts';
 import { joinPath, parentPath } from './paths.ts';

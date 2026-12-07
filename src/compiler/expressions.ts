@@ -105,7 +105,6 @@ export function expressionTail(
       continue;
     }
     const reuseOperator = REUSE_OPERATORS.get(operator);
-    // Python: reuse_operator and self.is_reuse_call() (None, False or True).
     let reuseRight = reuseOperator !== undefined && isReuseCall(c);
     let right: Expr;
     if (reuseRight) {
@@ -284,8 +283,8 @@ export function primary(c: Compiler, locateSource = false): Expr {
     }
     return negated;
   }
-  // Definitely assigned on every path that reaches the end, as in the
-  // Python; the tafc_strict branch below always raises.
+  // Assigned on every path that reaches the end; the tafcStrict branch
+  // below always throws.
   let value!: Expr;
   if (word === '(') {
     c.advance();
@@ -330,7 +329,6 @@ export function primary(c: Compiler, locateSource = false): Expr {
     }
     if (c.word === 'DATE' || c.word === 'TIME') {
       c.features.startupClock = true;
-      // DATE and TIME are ASCII, so toLowerCase is Python's lower().
       const fn = `jbc_startup_${c.word.toLowerCase()}`;
       c.advance();
       const value = c.temporary(`${fn}(${c.location(target)})`);
@@ -526,7 +524,7 @@ export function primary(c: Compiler, locateSource = false): Expr {
     c.advance();
     c.expect('(');
     // `as string`: TypeScript keeps the narrowing of the elif test above
-    // across this.advance(), which changes the token.
+    // across c.advance(), which changes the token.
     const followingWord = c.following!.word as string;
     if (
       c.current.kind !== 'name' ||
@@ -872,7 +870,6 @@ export function primary(c: Compiler, locateSource = false): Expr {
     } else if (word === 'COMPARE') {
       word = 'COMPARE_STRINGS';
     }
-    // Built-in names are ASCII, so toLowerCase is Python's lower().
     value = c.temporary(`jbc_${word.toLowerCase()}(${args.join(', ')})`);
     if (word === 'NOT') {
       for (const truth of [true, false]) {
@@ -1098,7 +1095,7 @@ export function recordedExpression(c: Compiler): [Expr, Token[]] {
   return [value, [...tokens, c.current]];
 }
 
-/** Parse again an expression recorded by recorded_expression. */
+/** Parse again an expression recorded by recordedExpression. */
 export function replayedExpression(c: Compiler, tokens: readonly Token[]): Expr {
   c.tokens.unshift(c.current);
   // extendleft(reversed(tokens[1:])) leaves tokens[1:] in their order.

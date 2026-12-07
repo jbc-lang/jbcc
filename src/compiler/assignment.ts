@@ -54,7 +54,7 @@ export function arrayIndices(c: Compiler): string {
   return `(const char *[]){${indices.join(', ')}}, ${indices.length}`;
 }
 
-export function prefixStep(c: Compiler, statement: boolean = false): Expr {
+export function prefixStep(c: Compiler, statement = false): Expr {
   const operator = c.current;
   c.advance();
   const target = c.identifier();
@@ -65,7 +65,7 @@ export function prefixStep(c: Compiler, statement: boolean = false): Expr {
   return stepValue(c, target, operator, slot);
 }
 
-export function stepValue(c: Compiler, target: Token, operator: Token, slot: string, postfix: boolean = false): Expr {
+export function stepValue(c: Compiler, target: Token, operator: Token, slot: string, postfix = false): Expr {
   const scalar = !c.matrices.has(target.word);
   if (scalar && !c.assigned.has(target.word) && !c.hasUnstructuredJumps) {
     c.unassignedRead(target, `unassigned variable '${target.word}'`);

@@ -44,7 +44,7 @@ export function subroutineName(c: Compiler): Token {
   return prefix.replace({ word: '!' + c.identifier().word, kind: 'name' });
 }
 
-export function callArguments(c: Compiler, statement: boolean = false): [string[], ArgumentKind[]] {
+export function callArguments(c: Compiler, statement = false): [string[], ArgumentKind[]] {
   const args: string[] = [];
   const kinds: ArgumentKind[] = [];
   if (c.word === '(') {
@@ -187,7 +187,6 @@ export function subroutineExistsCall(c: Compiler): string {
   c.expect(',');
   const [info, target] = scalarArgument(c);
   c.expect(')');
-  // record_api_call(opening, 2, form=function.word)
   c.recordApiCall(opening, 2, 'expression', fn.word);
   c.recordApiCall(fn, 2);
   if (target !== null) {
@@ -266,7 +265,7 @@ export function componentCall(
   target: Token,
   { expression = false }: { expression?: boolean } = {},
 ): string | null {
-  // A TypeError in Python if the member is None.
+  // The caller has checked that the member exists.
   const [access, kind, value, owner] = componentCallMember(c, target.word)!;
   // A method's value is its signature; only a constant's is a literal.
   let signature = value as readonly boolean[] | null;
@@ -390,7 +389,7 @@ export function cFunctionDeclaration(c: Compiler): void {
   if (C_FUNCTION_TYPES.has(c.word)) {
     c.advance();
   }
-  const fn = c.identifier(); // Python: function
+  const fn = c.identifier();
   c.expect('(');
   const argumentTypes: string[] = [];
   if (c.word !== ')') {

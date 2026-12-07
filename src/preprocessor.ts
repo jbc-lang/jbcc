@@ -1,4 +1,6 @@
-// compiler.py lines 1272-1635: class Preprocessor.
+// The preprocessor: source lines to tokens, with INCLUDE, $INSERT,
+// conditional directives and $PACKAGE. (compiler.py lines 1272-1635 in
+// the Python reference.)
 
 import {
   Utf8DecodeError,
@@ -91,7 +93,8 @@ function decodeSurrogateEscape(bytes: Uint8Array): string {
   return out;
 }
 
-/** words[i] where words may be a generator, which Python cannot index. */
+/** words[i]. words may be a generator, which cannot be indexed: that
+ * throws, as in the Python reference. */
 function indexWords(words: Iterable<Token>, i: number): Token {
   if (!Array.isArray(words)) throw new TypeError("'generator' object is not subscriptable");
   return (words as Token[])[i]!;
@@ -409,8 +412,8 @@ export class Preprocessor {
     const conditions: ConditionalDirective[] = [];
     const lines = source.split('\n');
     const joined = branchContinuations(lines);
-    // Python's loop variable outlives the loop; source.split always gives
-    // at least one line, so it is always set.
+    // The last line's newline, set by the loop below: source.split always
+    // gives at least one line.
     let newline!: Token;
     for (let k = 0; k < lines.length; k++) {
       const n = k + 1;

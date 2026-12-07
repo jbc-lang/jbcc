@@ -179,8 +179,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
     }
   } else if (c.word === 'DEFFUN') {
     c.advance();
-    // `function` in the Python; a reserved word in TypeScript.
-    const function_ = c.identifier();
+    const name = c.identifier();
     const kinds: boolean[] = [];
     c.expect('(');
     if ((c.word as string) !== ')') {
@@ -190,7 +189,7 @@ export function statement(c: Compiler, stops: Set<string>): void {
         kinds.push(parameter(c)[1]);
       }
     }
-    c.functions.set(function_.word, [...kinds]);
+    c.functions.set(name.word, [...kinds]);
     c.expect(')');
   } else if (c.word === 'DEFC') {
     cFunctionDeclaration(c);

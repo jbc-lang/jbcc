@@ -13,7 +13,7 @@ import { expression } from './expressions.ts';
 /** A dimension bound: a constant, or the C name of a computed bound. */
 export type Bound = number | string;
 
-/** Python's == between two Optional[str] values (None on either side). */
+/** Whether two optional names are equal, null and undefined alike. */
 export function sameOptional(a: string | null | undefined, b: string | null | undefined): boolean {
   return (a ?? null) === (b ?? null);
 }
@@ -123,7 +123,7 @@ export function declarationMember(c: Compiler, blockName: string | null, block: 
     c.word === '(' &&
     (!common || sameOptional(matrix.commonBlock, blockName))
   ) {
-    redeclareMatrix(c, token, matrix, !common);
+    redeclareMatrix(c, token, matrix);
     return;
   }
   if (!common && c.commonScalars.has(name) && c.word === '(') {
@@ -225,8 +225,7 @@ export function matrixStorageCall(
   );
 }
 
-export function redeclareMatrix(c: Compiler, token: Token, matrix: Matrix, resize: boolean): void {
-  void resize; // unused in the Python too
+export function redeclareMatrix(c: Compiler, token: Token, matrix: Matrix): void {
   const bounds = dimensionBounds(c);
   const shape = bounds.map((bound: Bound) => (typeof bound === 'number' ? bound : null));
   const blockName = matrix.commonBlock ?? null;
@@ -380,7 +379,7 @@ export function matrixAssignment(c: Compiler): void {
 
 /** The element a subscripted matrix names. A read takes a negative
  * subscript as 1, as TAFC PB201214 does; an assignment stops. */
-export function matrixSlot(c: Compiler, token: Token, reading: boolean = false, assigning: boolean = false): string {
+export function matrixSlot(c: Compiler, token: Token, reading = false, assigning = false): string {
   const matrix = checkedMatrix(c, token);
   const rank = matrix.rank;
   c.expect('(');

@@ -14,7 +14,7 @@ import type { Bound } from './matrices.ts';
 import { RuntimeFeatures } from './features.ts';
 import { parseUnit, renderUnit } from './unit.ts';
 
-/** api_call(token, arity, kind, form): the --api-scan hook. */
+/** The --api-scan hook: called for each built-in call with its arity. */
 export type ApiCall = (token: Token, arity: number, kind: string, form: string | null) => void;
 
 /** The key of assignmentFacts for an expression and a truth value. */
@@ -44,7 +44,7 @@ export function isStop(stops: Stops, word: string): boolean {
   return 'has' in stops ? stops.has(word) : stops.includes(word);
 }
 
-/** Compiler(path, unit, encoding, *, ...): the keyword-only arguments. */
+/** The Compiler's options after its path, unit index and encoding. */
 export interface CompilerOptions {
   separateExternalArities?: boolean;
   deferUnassignedReads?: boolean;
@@ -62,7 +62,7 @@ export interface CompilerOptions {
 }
 
 export class Compiler {
-  // ------------------------------------------------- fields set in __init__
+  // ------------------------------------------- set by the constructor
   tafcStrict: boolean;
   argumentPositions: number[];
   emulation: string;
@@ -85,28 +85,28 @@ export class Compiler {
   undeclaredAccessors: Set<string>;
   warnedTables: Set<string>;
   package: string;
-  /** Set by compile_unit after parsing (Python: unit.package_directives = tuple(...)). */
+  /** The unit's $PACKAGE directives, set by compileUnit after parsing. */
   packageDirectives: readonly Token[] = [];
   warnings: string[];
   routine: Token | null;
   isFunction: boolean;
-  /** DEFFUN name to tuple(kinds): each parameter's is_matrix. */
+  /** DEFFUN name to whether each parameter is a matrix. */
   functions: Map<string, readonly boolean[]>;
   /** DEFC name to its argument types. */
   cFunctions: Map<string, string[]>;
   /** Parameter name to matrix/scalar kind, in declaration order. */
   formals: Map<string, boolean>;
-  /** Label to tuple(self.for_stack) where it is defined. */
+  /** Label to the FOR loops (forStack) where it is defined. */
   labels: Map<string, readonly number[]>;
   targets: Map<string, number>;
   /** Each call to another routine: its target, its argument kinds and
    * whether it is a function. */
   calls: Array<[target: Token, kinds: CallKinds, isFunction: boolean]>;
   references: Token[];
-  /** len(self.body) to (target word, tuple(self.for_stack)). */
+  /** A GOTO's line in body to its target and the FOR loops it is in. */
   gotoSites: Map<number, readonly [string, readonly number[]]>;
   returnTargets: Map<string, Token>;
-  /** len(self.body) to tuple(self.for_stack). */
+  /** A GOSUB's line in body to the FOR loops it is in. */
   gosubSites: Map<number, readonly number[]>;
   hasUnstructuredJumps: boolean;
   hasIndirectCall: boolean;
@@ -148,20 +148,21 @@ export class Compiler {
   statementStops: Set<string>;
   omittedConcatenations: number;
 
-  // ------------------------------------ fields first set outside __init__
-  /** advance() (compiler.py 1986) */
+  // ------------------------------------ set when parsing starts or later
+  /** The token being parsed (advance). */
   current!: Token;
-  /** advance() (compiler.py 1985) */
+  /** The token before it (advance). */
   previous!: Token | null;
-  /** file_handle_expression (compiler.py 3583) */
+  /** The C string of the last file handle's name (fileHandleExpression). */
   fileHandleName!: string;
-  /** parse() (compiler.py 6774) */
+  /** Whether an expression in the unit can write a variable (parseUnit). */
   hasExpressionWrites!: boolean;
-  /** parse() (compiler.py 6807) */
+  /** The first unassigned-read error, held until the unit is known to
+   * have no GO jump (parseUnit). */
   pendingAssignmentError!: readonly [string, Token] | null;
-  /** parse() (compiler.py 6802) */
+  /** Whether the unit may use GO as a jump (parseUnit). */
   possibleGo!: boolean;
-  /** parse() (compiler.py 6808): Python's deque. */
+  /** The tokens after current, consumed from the front (parseUnit). */
   tokens!: Token[];
 
   constructor(
@@ -197,7 +198,7 @@ export class Compiler {
     this.relaxAccess = relaxAccess;
     this.browser = browser;
     this.stubVoidResults = stubVoidResults;
-    // Unit test builds only (tools/run_tuts.py): a DEFC function the
+    // Unit test builds only (tools/run_tuts.ts): a DEFC function the
     // runtime lacks answers from the UTF stubs.
     this.stubCFunctions = stubCFunctions;
     // Unit test builds only: T24 R19's tests were written for TAFJ,

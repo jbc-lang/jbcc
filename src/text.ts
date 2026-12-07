@@ -1,5 +1,6 @@
-// compiler.py lines 1636-1681: C string literals. (Diagnostic,
-// SourceLimitError and SourceEncodingError are in core.ts.)
+// C string literals. (compiler.py lines 1636-1681 in the Python
+// reference; Diagnostic, SourceLimitError and SourceEncodingError are in
+// core.ts.)
 
 import { decodeLatin1, encode } from './core.ts';
 

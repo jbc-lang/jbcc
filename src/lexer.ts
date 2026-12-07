@@ -1,6 +1,7 @@
-// compiler.py lines 939-1271: the tokenizer (lex_line), jpp's angle
-// bracket pairing, the preprocessor's regular expressions and the small
-// helpers around them. Token (lines 939-944) lives in src/core.ts.
+// The tokenizer (lexLine), jpp's angle bracket pairing, the
+// preprocessor's regular expressions and the small helpers around them.
+// Token lives in src/core.ts. (compiler.py lines 939-1271 in the Python
+// reference.)
 
 import { Diagnostic, Token } from './core.ts';
 import { JBC_SPACE, JBC_WORD, characterLength, trimSpace } from './jbc-text.ts';
@@ -360,7 +361,7 @@ export class ConditionalDirective {
     readonly hasElse: boolean = false,
   ) {}
 
-  /** Tuple equality, as Python compares NamedTuples. */
+  /** Whether other is a ConditionalDirective with the same fields. */
   equals(other: unknown): boolean {
     return (
       other instanceof ConditionalDirective &&

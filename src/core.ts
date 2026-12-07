@@ -1,8 +1,7 @@
 // The types every module shares (Token, NumericConstant, the diagnostics)
-// and the Host: the filesystem and streams the compiler sees. Python's
-// compiler reaches these through pathlib, sys.stderr and os; the port
-// reaches them through host(), which the CLI, the playground and the
-// differential harness each set to their own implementation.
+// and the Host: the filesystem and streams the compiler sees, through
+// host(), which the CLI, the playground and the replay each set to their
+// own implementation.
 
 import { OSError } from './errors.ts';
 import { Rational } from './rational.ts';
@@ -10,7 +9,7 @@ import { joinPath } from './paths.ts';
 
 // ------------------------------------------------------------------ Token
 
-/** compiler.py's Token(NamedTuple): word, kind, line, column, path. */
+/** A source token: its word, kind, line, column and path. */
 export class Token {
   constructor(
     readonly word: string,
@@ -31,7 +30,7 @@ export class Token {
     );
   }
 
-  /** Tuple equality, as Python compares NamedTuples. */
+  /** Whether other is a Token with the same fields. */
   equals(other: unknown): boolean {
     return (
       other instanceof Token &&
@@ -60,10 +59,10 @@ export class Token {
 
 // -------------------------------------------------------- NumericConstant
 
-/** compiler.py's NumericConstant(str): the C text of an expression made
- * only of number literals, with its exact value. It is a String object, so
- * template literals, concatenation and string methods work on it; compare
- * it with String(value) or pyEquals, never ===. */
+/** The C text of an expression made only of number literals, with its
+ * exact value. It is a String object, so template literals,
+ * concatenation and string methods work on it; compare it with
+ * String(value), never ===. */
 export class NumericConstant extends String {
   constructor(
     text: string,
@@ -78,7 +77,8 @@ export type Expr = string | NumericConstant;
 
 // ------------------------------------------------------------ diagnostics
 
-/** compiler.py's Diagnostic(Exception); String(error) is its message. */
+/** An error in the jBC source, reported with its location; String(error)
+ * is its message. */
 export class Diagnostic extends Error {
   constructor(message: string) {
     super(message);
@@ -97,7 +97,7 @@ export class SourceLimitError extends Diagnostic {
   }
 }
 
-/** compiler.py's SourceEncodingError(UnicodeError). */
+/** A source file that is not valid in its encoding. */
 export class SourceEncodingError extends Error {
   constructor(message: string) {
     super(message);

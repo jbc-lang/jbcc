@@ -38,7 +38,6 @@ export function printStatement(c: Compiler): void {
   }
   while (c.word && !OUTPUT_END.has(c.word)) {
     if (c.word !== ':' && c.word !== ',') {
-      // expression(minimum=1, colon_stops=OUTPUT_END)
       const value = expression(c, 1, OUTPUT_END);
       c.emit(`jbc_output(${destination}, ${value}, ${location});`);
     }
