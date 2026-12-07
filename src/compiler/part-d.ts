@@ -16,7 +16,6 @@ import {
   pyInt,
   repr,
   rsplit,
-  slice,
   tupleKey,
   upper,
 } from '../py.ts';
@@ -376,7 +375,7 @@ Compiler.prototype.listOperand = function (
 ): string {
   const quoted = quotedNumber && this.current.kind === 'string';
   if (this.current.kind === 'number' || quoted) {
-    const text = quoted ? slice(this.word, 1, -1) : this.word;
+    const text = quoted ? this.word.slice(1, -1) : this.word;
     const stripped = lstrip(text, '0');
     const number = stripped ? stripped : '0';
     if (!text || !isascii(number) || !isdigit(number)) {
@@ -803,7 +802,7 @@ Compiler.prototype.beginLoop = function (this: Compiler): void {
 };
 
 Compiler.prototype.endLoopBody = function (this: Compiler): void {
-  const loop = at(this.loopStack, -1);
+  const loop = this.loopStack.at(-1)!;
   if (this.continuedLoops.has(loop)) {
     this.emit(`continue_${loop}: ;`);
   }
@@ -813,7 +812,7 @@ Compiler.prototype.continueStatement = function (this: Compiler): void {
   const token = this.current;
   this.advance();
   if (this.loopStack.length > 0) {
-    const loop = at(this.loopStack, -1);
+    const loop = this.loopStack.at(-1)!;
     this.continuedLoops.add(loop);
     this.emit(`goto continue_${loop};`);
   } else {
@@ -830,7 +829,7 @@ Compiler.prototype.exitStatement = function (this: Compiler): void {
     this.expect(')');
     this.emit(`jbc_exit(${status}, ${this.location(token)});`);
   } else if (this.loopStack.length > 0) {
-    const loop = at(this.loopStack, -1);
+    const loop = this.loopStack.at(-1)!;
     if (this.loopExitAssignments.has(loop)) {
       intersectionUpdate(this.loopExitAssignments.get(loop)!, this.assigned);
     } else {
@@ -966,7 +965,7 @@ Compiler.prototype.forStatement = function (this: Compiler): void {
     this.advance();
   }
   this.endLoopBody();
-  if (this.savedSteps.has(at(this.forStack, -1))) {
+  if (this.savedSteps.has(this.forStack.at(-1)!)) {
     this.emit(
       `if (!${step}) jbc_numeric_error(${this.location(terminator)}, ` +
         '"NEXT requires the STEP expression from the FOR header");',
@@ -987,7 +986,7 @@ Compiler.prototype.forStatement = function (this: Compiler): void {
   // A plain assignment in the loop can supply a read on a later iteration.
   const assignments = this.forAssignments.pop()!;
   if (this.forAssignments.length > 0) {
-    update(at(this.forAssignments, -1).initializers, assignments.initializers);
+    update(this.forAssignments.at(-1)!.initializers, assignments.initializers);
   }
   for (const [message, token, warn] of assignments.reads) {
     if (!assignments.initializers.has(token.word)) {
@@ -1240,7 +1239,7 @@ Compiler.prototype.utfCall = function (
   this.usesUtf = true;
   const args = this.utfArguments();
   const vector = args.length > 0 ? `(jbc_utf_argument[]){${args.join(', ')}}` : 'NULL';
-  const call = `jbc_utf(${cString(slice(target.word, 4))}, ${args.length}, ${vector}, ` + `${this.location(target)})`;
+  const call = `jbc_utf(${cString(target.word.slice(4))}, ${args.length}, ${vector}, ` + `${this.location(target)})`;
   return statement ? call : this.temporary(call);
 };
 

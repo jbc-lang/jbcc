@@ -6,7 +6,7 @@
 import { Diagnostic, NumericConstant, Token } from '../core.ts';
 import type { Expr } from '../core.ts';
 import type { PyPath } from '../path.ts';
-import { PyError, at, casefold, contains, lstrip, partition, rstrip, slice, times, tupleKey } from '../py.ts';
+import { PyError, at, casefold, contains, lstrip, partition, rstrip, tupleKey } from '../py.ts';
 import { Rational } from '../py.ts';
 import {
   BUILTINS,
@@ -389,7 +389,7 @@ export class Compiler {
   }
 
   emit(line: string): void {
-    this.body.push(times('    ', this.depth) + line);
+    this.body.push('    '.repeat(this.depth) + line);
   }
 
   usesMatrix(name: string, nextWord: string | null = null): boolean {
@@ -429,7 +429,7 @@ export class Compiler {
 
   assignmentError(message: string, token: Token, { warn = false }: { warn?: boolean } = {}): void {
     if (this.forAssignments.length > 0) {
-      at(this.forAssignments, -1).reads.push([message, token, warn]);
+      this.forAssignments.at(-1)!.reads.push([message, token, warn]);
       return;
     }
     if (warn) {
@@ -741,7 +741,7 @@ export class Compiler {
       return this.postfix(this.temporary(call), locateSource);
     } else if (word === 'INMAT' && this.following!.word === '(') {
       const opening = this.current;
-      if (this.argumentPositions.length > 0 && at(this.argumentPositions, -1) !== 0) {
+      if (this.argumentPositions.length > 0 && this.argumentPositions.at(-1) !== 0) {
         this.tafcRejects('INMAT() in a later argument of a function');
       }
       this.advance();
@@ -1143,7 +1143,7 @@ export class Compiler {
         Rational.parse(word[0] !== '.' ? word : '0' + word),
       );
     } else if (this.current.kind === 'string') {
-      value = longString(slice(word, 1, -1), this.encoding);
+      value = longString(word.slice(1, -1), this.encoding);
     } else {
       this.error('expected a variable, integer, string or parenthesized expression');
     }

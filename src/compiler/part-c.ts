@@ -202,7 +202,7 @@ Compiler.prototype.missingConcatOperand = function (this: Compiler): boolean {
     return true;
   }
   // IN with a parenthesized operand can also be a statement delimiter.
-  if (this.word === 'IN' && this.following!.word === '(' && at(this.tokens, 1).word === ')') {
+  if (this.word === 'IN' && this.following!.word === '(' && this.tokens[1]!.word === ')') {
     return false;
   }
   return (

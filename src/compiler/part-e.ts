@@ -2,7 +2,7 @@
 
 import { Compiler } from './core.ts';
 import { Token, type Expr } from '../core.ts';
-import { isdigit, lower, pyEquals, pyInt, slice, tupleKey } from '../py.ts';
+import { isdigit, lower, pyEquals, pyInt, tupleKey } from '../py.ts';
 import { C_FUNCTION_TYPES, RUNTIME_C_FUNCTIONS, SYSTEM_CONSTANTS } from '../tables.ts';
 import { cString } from '../text.ts';
 import { CommonBlock, Matrix, isCommonBlockName } from '../matrix.ts';
@@ -169,7 +169,7 @@ Compiler.prototype.runtimeCFunctionCall = function (this: Compiler, target: Toke
   this.recordApiCall(target, count, 'defc');
   this.usesCache = true;
   // re.sub(r'(?<!^)(?=[A-Z])', '_', target.word[5:]).lower()
-  const name = lower(slice(target.word, 5).replace(/(?<!^)(?=[A-Z])/g, '_'));
+  const name = lower(target.word.slice(5).replace(/(?<!^)(?=[A-Z])/g, '_'));
   return this.temporary(`jbc_cache_${name}(${args.join(', ')})`);
 };
 

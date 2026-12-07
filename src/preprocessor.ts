@@ -11,7 +11,7 @@ import {
   readText,
 } from './core.ts';
 import { PyPath } from './path.ts';
-import { at, index, isdigit, lower, lstrip, slice, sliceList, times, upper } from './py.ts';
+import { at, index, isdigit, lower, lstrip, upper } from './py.ts';
 import { EQUATE_OPERATORS } from './tables.ts';
 import {
   ConditionalDirective,
@@ -253,13 +253,13 @@ export class Preprocessor {
       if (end === i + 2) {
         directiveError(name, 'empty EQUATE expression');
       }
-      let replacement = sliceList(words, i + 2, end);
+      let replacement = words.slice(i + 2, end);
       const literal = replacement[0]!;
       if (
         words[i + 1]!.word !== 'TO' &&
         replacement.length === 1 &&
         literal.kind === 'string' &&
-        "\"'".includes(at(literal.word, 0))
+        "\"'".includes(literal.word[0]!)
       ) {
         replacement = [literal.replace({ kind: 'equate_text' })];
       }
@@ -287,7 +287,7 @@ export class Preprocessor {
       if (token.kind === 'equate_text') {
         const replacement: Token[] = [];
         // Preserve the column within the quoted text, including for lexer errors.
-        const text = times(' ', token.column) + slice(token.word, 1, -1);
+        const text = ' '.repeat(token.column) + token.word.slice(1, -1);
         lexLine(text, token.line, token.path, replacement, 0);
         yield* this.expand([...angleTokens(replacement)], stack);
       } else if (token.kind === 'name' && this.equates.has(token.word)) {
@@ -376,7 +376,7 @@ export class Preprocessor {
       offset = operand!.end();
     }
     const args: Token[] = [];
-    lexLine(times(' ', cp(line.slice(0, offset))) + line.slice(offset), n, path, args, 0);
+    lexLine(' '.repeat(cp(line.slice(0, offset))) + line.slice(offset), n, path, args, 0);
     if (name === 'DEFINE') {
       if (args.length === 0) {
         directiveError(opening, 'expected a replacement after #DEFINE symbol');
@@ -442,7 +442,7 @@ export class Preprocessor {
    * skips too, and stops when there is none (TAFC PB201214). */
   strictInactiveInclude(line: string, path: PyPath, number: number): void {
     const include = reFullmatch(INCLUDE, line);
-    if (!include || slice(lstrip(line), 0, 1) === '#') {
+    if (!include || lstrip(line).startsWith('#')) {
       return;
     }
     const name = include.group(include.lastindex!)!;
@@ -524,7 +524,7 @@ export class Preprocessor {
         let name = include.group(group)!;
         if (
           this.tafcStrict &&
-          slice(lstrip(line), 0, 1) !== '#' &&
+          !lstrip(line).startsWith('#') &&
           line.slice(include.end(group)).slice(0, 1) === ';'
         ) {
           // jpp takes a ';' right after the name, and the comment
@@ -599,7 +599,7 @@ export class Preprocessor {
       directiveError(conditions[conditions.length - 1]!.opening, 'missing #ENDIF');
     }
     if (words.length > 0) {
-      const last = at([...splitStatements(words)], -1)[1];
+      const last = [...splitStatements(words)].at(-1)![1];
       // jpp ends an EQUATE list at a trailing comma (EQU X TO 2,).
       if (
         parentheses !== 0 ||

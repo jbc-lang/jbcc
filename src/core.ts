@@ -4,7 +4,7 @@
 // reaches them through host(), which the CLI, the playground and the
 // differential harness each set to their own implementation.
 
-import { PyOSError, Rational, slice } from './py.ts';
+import { PyOSError, Rational } from './py.ts';
 import { PyPath } from './path.ts';
 
 // ------------------------------------------------------------------ Token
@@ -297,4 +297,4 @@ export function printStderr(text: string, end = '\n'): void {
   host().writeStderr(text + end);
 }
 
-export { PyOSError, PyPath, slice };
+export { PyOSError, PyPath };

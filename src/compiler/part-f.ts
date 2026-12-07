@@ -2,7 +2,7 @@
 
 import { Compiler } from './core.ts';
 import { Token, printStderr } from '../core.ts';
-import { at, isdigit, lstrip, pyEquals, pyInt, slice, sliceList, sorted, times } from '../py.ts';
+import { at, isdigit, lstrip, pyEquals, pyInt, sorted } from '../py.ts';
 import {
   ASSIGNMENTS,
   ASSIGNMENT_PREFIXES,
@@ -773,7 +773,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
   } else if (this.current.kind === 'name') {
     const start = this.current;
     const assignments: ForAssignments | null = this.forAssignments.length
-      ? at(this.forAssignments, -1)
+      ? this.forAssignments.at(-1)!
       : null;
     const firstRead = assignments ? assignments.reads.length : 0;
     this.advance();
@@ -861,7 +861,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
       if (
         assignments &&
         !compound &&
-        !sliceList(assignments.reads, firstRead).some(([, token]) => token.word === start.word)
+        !assignments.reads.slice(firstRead).some(([, token]) => token.word === start.word)
       ) {
         assignments.initializers.add(start.word);
       }
@@ -971,7 +971,7 @@ Compiler.prototype.parse = function (this: Compiler, tokens: Token[]): void {
     this.isFunction = header === 'FUNCTION';
     this.advance();
     this.routine = this.isFunction ? this.identifier() : this.subroutineName();
-    if (slice(this.routine.word, 0, 1) === '"') {
+    if (this.routine.word.startsWith('"')) {
       this.tafcRejects(`a double-quoted ${header} name`, this.routine);
     }
     if (this.word === '(') {
@@ -1083,7 +1083,7 @@ Compiler.prototype.resetSkippedSteps = function (
     const loop = entered[depth - 1]!;
     if (
       this.savedSteps.has(loop) &&
-      !pyEquals(sliceList(entered, 0, depth), sliceList(activeFors, 0, depth))
+      !pyEquals(entered.slice(0, depth), activeFors.slice(0, depth))
     ) {
       out += `${this.savedSteps.get(loop)} = NULL; `;
     }
@@ -1195,7 +1195,7 @@ Compiler.prototype.render = function (
         const [gotoTarget, gotoFors] = this.gotoSites.get(i)!;
         const resets = this.resetSkippedSteps(gotoTarget, gotoFors);
         if (resets) {
-          const indent = times(' ', line.length - lstrip(line).length);
+          const indent = ' '.repeat(line.length - lstrip(line).length);
           line = indent + resets + lstrip(line);
         }
       }
