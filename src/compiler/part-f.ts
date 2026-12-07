@@ -1,8 +1,7 @@
 // Compiler methods `statement` … `render` (compiler.py lines 5884–7115).
 
 import { Compiler } from './core.ts';
-import { Token, printStderr } from '../core.ts';
-import { at, pyEquals } from '../py.ts';
+import { Token, printStderr, sameItems } from '../core.ts';
 import { compareCodePoints } from '../jbc-text.ts';
 import {
   ASSIGNMENTS,
@@ -1087,7 +1086,7 @@ Compiler.prototype.resetSkippedSteps = function (
     const loop = entered[depth - 1]!;
     if (
       this.savedSteps.has(loop) &&
-      !pyEquals(entered.slice(0, depth), activeFors.slice(0, depth))
+      !sameItems(entered.slice(0, depth), activeFors.slice(0, depth))
     ) {
       out += `${this.savedSteps.get(loop)} = NULL; `;
     }

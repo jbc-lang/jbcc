@@ -2,7 +2,6 @@
 // declarations.
 
 import { Token } from './core.ts';
-import { pyEquals, tupleKey } from './py.ts';
 import { isLabel } from './lexer.ts';
 
 /** A matrix shape: a bound per dimension, null where it is not a literal. */
@@ -75,21 +74,6 @@ export class Matrix {
       'shape' in fields ? fields.shape! : this.shape,
       'commonBlock' in fields ? fields.commonBlock! : this.commonBlock,
     );
-  }
-
-  /** Tuple equality, as Python compares NamedTuples. */
-  equals(other: unknown): boolean {
-    return (
-      other instanceof Matrix &&
-      other.field === this.field &&
-      pyEquals(other.shape, this.shape) &&
-      other.commonBlock === this.commonBlock
-    );
-  }
-
-  /** A Map or Set key with the same equality as equals(). */
-  key(): string {
-    return tupleKey(this.field, this.shape, this.commonBlock);
   }
 
   /** Destructuring: const [field, shape, common_block] = matrix. */
@@ -234,12 +218,4 @@ export class ForAssignments {
     readonly initializers: Set<string>,
     readonly reads: [string, Token, boolean][], // (message, token, warn)
   ) {}
-
-  equals(other: unknown): boolean {
-    return (
-      other instanceof ForAssignments &&
-      pyEquals(other.initializers, this.initializers) &&
-      pyEquals(other.reads, this.reads)
-    );
-  }
 }

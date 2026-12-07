@@ -292,6 +292,13 @@ export function packagePath(...segments: string[]): PyPath {
   return host().packageDir().join(...segments);
 }
 
+/** Whether two arrays hold the same items in the same order; null and
+ * undefined equal only themselves. */
+export function sameItems<T>(a: readonly T[] | null | undefined, b: readonly T[] | null | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
+
 /** print(text, file=sys.stderr) */
 export function printStderr(text: string, end = '\n'): void {
   host().writeStderr(text + end);

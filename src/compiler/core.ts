@@ -6,7 +6,7 @@
 import { Diagnostic, NumericConstant, Token } from '../core.ts';
 import type { Expr } from '../core.ts';
 import type { PyPath } from '../path.ts';
-import { PyError, at, tupleKey } from '../py.ts';
+import { PyError } from '../py.ts';
 import { Rational } from '../py.ts';
 import {
   BUILTINS,
@@ -33,6 +33,11 @@ export type ApiCall = (token: Token, arity: number, kind: string, form: string |
 /** A component_members value: (access, kind, literal or signature, owner). */
 // any: the third element is a constant's literal or a member's signature,
 // whose shape the component export tooling decides.
+/** The key of assignmentFacts for an expression and a truth value. */
+export function factKey(value: Expr | null, truth: boolean): string {
+  return `${value}\0${truth}`;
+}
+
 export type ComponentMember = readonly [string, string, any, string];
 
 /** Words that end a construct, only tested for membership. */
@@ -158,8 +163,8 @@ export class Compiler {
   depth: number;
   assigned: Set<string>;
   maybeAssigned: Set<string>;
-  /** Python's dict keyed by (expression value, truth): the key here is
-   * tupleKey(value, truth), with truth a boolean. */
+  /** The variables an expression assigns when it has a truth value, by
+   * factKey(value, truth). */
   assignmentFacts: Map<string, Set<string>>;
   statementStops: Set<string>;
   omittedConcatenations: number;
@@ -699,7 +704,7 @@ export class Compiler {
       if (target && !this.matrices.has(target.word)) {
         this.assigned.add(target.word);
         for (const truth of [true, false]) {
-          this.assignmentFacts.set(tupleKey(value, truth), new Set([target.word]));
+          this.assignmentFacts.set(factKey(value, truth), new Set([target.word]));
         }
       }
       return this.postfix(value, locateSource);
@@ -715,7 +720,7 @@ export class Compiler {
       this.recordApiCall(opening, 1);
       const value = this.temporary(`jbc_getcwd(${output})`);
       if (!this.matrices.has(target.word)) {
-        this.assignmentFacts.set(tupleKey(value, true), new Set([target.word]));
+        this.assignmentFacts.set(factKey(value, true), new Set([target.word]));
       }
       return this.postfix(value, locateSource);
     } else if (word === 'IOCTL' && this.following!.word === '(') {
@@ -801,7 +806,7 @@ export class Compiler {
           `${'"' + (assigned ? '1' : '0') + '"'}`,
       );
       if (!this.matrices.has(target.word)) {
-        this.assignmentFacts.set(tupleKey(value, assigned), new Set([target.word]));
+        this.assignmentFacts.set(factKey(value, assigned), new Set([target.word]));
       }
       return this.postfix(value, locateSource);
     } else if ((word === 'INSERT' || word === 'REPLACE') && this.following!.word === '(') {
@@ -1120,8 +1125,8 @@ export class Compiler {
       value = this.temporary(`jbc_${word.toLowerCase()}(${args.join(', ')})`);
       if (word === 'NOT') {
         for (const truth of [true, false]) {
-          if (this.assignmentFacts.has(tupleKey(args[0]!, truth))) {
-            this.assignmentFacts.set(tupleKey(value, !truth), this.assignmentFacts.get(tupleKey(args[0]!, truth))!);
+          if (this.assignmentFacts.has(factKey(args[0]!, truth))) {
+            this.assignmentFacts.set(factKey(value, !truth), this.assignmentFacts.get(factKey(args[0]!, truth))!);
           }
         }
       }

@@ -1,9 +1,9 @@
 // Compiler methods record_read_destination … component_call
 // (src/jbcc/compiler.py lines 4050–5195).
 
-import { Compiler, isStop } from './core.ts';
+import { Compiler, isStop, factKey } from './core.ts';
 import { type Expr, type Token, printStderr } from '../core.ts';
-import { PyError, at, count, pyEquals, repr, tupleKey, upper } from '../py.ts';
+import { PyError, repr } from '../py.ts';
 import {
   CONCATENATION,
   OUTPUT_END,
@@ -198,7 +198,7 @@ Compiler.prototype.fileKey = function (this: Compiler, opening: Token | null = n
       TAFC_FILE_VARIABLE_STATEMENTS.has(opening.word) &&
       !(
         start.kind === 'name' &&
-        (pyEquals(this.previous, start) || (this.matrices.has(start.word) && this.previous!.word === ')'))
+        (start.equals(this.previous) || (this.matrices.has(start.word) && this.previous!.word === ')'))
       )
     ) {
       this.tafcRejects(`a file after ${opening.word} that is not a variable`, start);
@@ -222,7 +222,7 @@ Compiler.prototype.fieldFileKey = function (this: Compiler): [Expr, Expr, Expr] 
   if (this.word === ',') {
     this.advance();
     this.fileHandleName =
-      pyEquals(previous, start) && start.kind === 'name' ? cString(start.word) : cString('(UNKNOWN)');
+      start.equals(previous) && start.kind === 'name' ? cString(start.word) : cString('(UNKNOWN)');
     [handle, key, field] = [key, field, this.expression()];
   }
   return [handle, key, field];
@@ -668,7 +668,7 @@ Compiler.prototype.caseStatement = function (this: Compiler): void {
     }
     this.emit(`if (jbc_truth(${condition})) {`);
     this.depth += 1;
-    update(this.assigned, this.assignmentFacts.get(tupleKey(condition, true)) ?? []);
+    update(this.assigned, this.assignmentFacts.get(factKey(condition, true)) ?? []);
     this.sequence(new Set(['CASE', 'END']), opening);
     if (!exhaustive && String(condition) !== '""' && String(condition) !== '"0"') {
       outcomes.push(this.assigned);
@@ -876,8 +876,8 @@ Compiler.prototype.guard = function (this: Compiler): Set<string> {
   this.advance();
   const condition = this.expression();
   this.emit(`if (${until ? '' : '!'}jbc_truth(${condition})) break;`);
-  const exitAssigned = union(this.assigned, this.assignmentFacts.get(tupleKey(condition, until)) ?? []);
-  update(this.assigned, this.assignmentFacts.get(tupleKey(condition, !until)) ?? []);
+  const exitAssigned = union(this.assigned, this.assignmentFacts.get(factKey(condition, until)) ?? []);
+  update(this.assigned, this.assignmentFacts.get(factKey(condition, !until)) ?? []);
   return exitAssigned;
 };
 
@@ -1075,7 +1075,7 @@ Compiler.prototype.ioctlExpression = function (this: Compiler): string {
   this.recordApiCall(opening, 3);
   const value = this.temporary(`jbc_ioctl(${handle}, ${command}, ${output}, ${this.location(opening)})`);
   if (name !== null) {
-    this.assignmentFacts.set(tupleKey(value, true), new Set([name]));
+    this.assignmentFacts.set(factKey(value, true), new Set([name]));
   }
   return value;
 };

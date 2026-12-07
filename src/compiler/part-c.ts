@@ -1,9 +1,9 @@
 // Compiler methods expression … sequential_statement (compiler.py lines
 // 2896–4049), attached to the class declared in ./core.ts.
 
-import { Compiler, type Stops, isStop } from './core.ts';
+import { Compiler, type Stops, isStop, factKey } from './core.ts';
 import { type Expr, NumericConstant, Token } from '../core.ts';
-import { PyError, at, pyEquals, tupleKey } from '../py.ts';
+import { PyError } from '../py.ts';
 import {
   ASSIGNMENT_PREFIXES,
   COMPARISONS,
@@ -327,12 +327,12 @@ Compiler.prototype.logicalExpression = function (
   // A call on the skipped path cannot definitely initialize an argument.
   const before = new Set(this.assigned);
   const both = evaluateAt === '1'; // AND needs both true, OR needs both false.
-  const leftFacts = this.assignmentFacts.get(tupleKey(left, both)) ?? new Set<string>();
+  const leftFacts = this.assignmentFacts.get(factKey(left, both)) ?? new Set<string>();
   update(this.assigned, leftFacts);
   const right = this.expression(item(PRECEDENCE, operator) + 1, colonStops, locateSource, formatStops);
-  const facts = union(leftFacts, this.assignmentFacts.get(tupleKey(right, both)) ?? new Set<string>());
+  const facts = union(leftFacts, this.assignmentFacts.get(factKey(right, both)) ?? new Set<string>());
   if (facts.size > 0) {
-    this.assignmentFacts.set(tupleKey(result, both), facts);
+    this.assignmentFacts.set(factKey(result, both), facts);
   }
   this.assigned = before;
   this.emit(`${result} = jbc_truth(${right}) ? "1" : "0";`);
@@ -349,7 +349,7 @@ Compiler.prototype.conditionalExpression = function (this: Compiler): string {
   const before = new Set(this.assigned);
   this.emit(`if (jbc_truth(${condition})) {`);
   this.depth += 1;
-  update(this.assigned, this.assignmentFacts.get(tupleKey(condition, true)) ?? []);
+  update(this.assigned, this.assignmentFacts.get(factKey(condition, true)) ?? []);
   const yes = this.expression();
   this.expect('ELSE');
   this.emit(`${result} = ${yes};`);
@@ -357,7 +357,7 @@ Compiler.prototype.conditionalExpression = function (this: Compiler): string {
   this.depth -= 1;
   this.emit('} else {');
   this.depth += 1;
-  this.assigned = union(before, this.assignmentFacts.get(tupleKey(condition, false)) ?? []);
+  this.assigned = union(before, this.assignmentFacts.get(factKey(condition, false)) ?? []);
   // The reference grammar gives ELSE the left-associative precedence of ^.
   const no = this.expression(item(PRECEDENCE, '^') + 1);
   this.emit(`${result} = ${no};`);
@@ -366,11 +366,11 @@ Compiler.prototype.conditionalExpression = function (this: Compiler): string {
   const noAssigned = this.assigned;
   this.assigned = intersection(yesAssigned, noAssigned);
   for (const truth of [true, false]) {
-    const yesFacts = union(yesAssigned, this.assignmentFacts.get(tupleKey(yes, truth)) ?? []);
-    const noFacts = union(noAssigned, this.assignmentFacts.get(tupleKey(no, truth)) ?? []);
+    const yesFacts = union(yesAssigned, this.assignmentFacts.get(factKey(yes, truth)) ?? []);
+    const noFacts = union(noAssigned, this.assignmentFacts.get(factKey(no, truth)) ?? []);
     const facts = difference(intersection(yesFacts, noFacts), this.assigned);
     if (facts.size > 0) {
-      this.assignmentFacts.set(tupleKey(result, truth), facts);
+      this.assignmentFacts.set(factKey(result, truth), facts);
     }
   }
   return result;
@@ -452,13 +452,13 @@ Compiler.prototype.conditionalArms = function (
   this.emit(`if (${inverted ? '!' : ''}${condition}) {`);
   const before = new Set(this.assigned);
   const beforeMaybe = new Set(this.maybeAssigned);
-  update(this.assigned, this.assignmentFacts.get(tupleKey(expression, !inverted)) ?? []);
+  update(this.assigned, this.assignmentFacts.get(factKey(expression, !inverted)) ?? []);
   this.clause(opening);
   const taken = this.assigned;
   const takenMaybe = this.maybeAssigned;
   this.assigned = before;
   this.maybeAssigned = beforeMaybe;
-  update(this.assigned, this.assignmentFacts.get(tupleKey(expression, inverted)) ?? []);
+  update(this.assigned, this.assignmentFacts.get(factKey(expression, inverted)) ?? []);
   if (!inverted && (this.word as string) === 'ELSE') {
     this.advance();
     this.emit('} else {');
@@ -871,7 +871,7 @@ Compiler.prototype.clearfileStatement = function (this: Compiler): void {
 /** The name TAFC gives a file variable in NOT_FILE_VAR: the
  * variable's, or (UNKNOWN) for the default file or an expression. */
 Compiler.prototype.handleName = function (this: Compiler, start: Token | null = null): void {
-  if (start !== null && start !== undefined && pyEquals(this.previous, start) && start.kind === 'name') {
+  if (start !== null && start !== undefined && start.equals(this.previous) && start.kind === 'name') {
     this.fileHandleName = cString(start.word);
   } else {
     this.fileHandleName = cString('(UNKNOWN)');

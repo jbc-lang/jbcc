@@ -1,8 +1,7 @@
 // compiler.py lines 5196-5883: Compiler methods call_symbol ... step_value.
 
-import { Compiler } from './core.ts';
-import { Token, type Expr } from '../core.ts';
-import { pyEquals, tupleKey } from '../py.ts';
+import { Compiler, factKey } from './core.ts';
+import { Token, type Expr, sameItems } from '../core.ts';
 import { C_FUNCTION_TYPES, RUNTIME_C_FUNCTIONS, SYSTEM_CONSTANTS } from '../tables.ts';
 import { cString } from '../text.ts';
 import { CommonBlock, Matrix, isCommonBlockName } from '../matrix.ts';
@@ -91,7 +90,7 @@ Compiler.prototype.cFunctionDeclaration = function (this: Compiler) {
     }
   }
   this.expect(')');
-  if (!pyEquals(RUNTIME_C_FUNCTIONS.get(fn.word), argumentTypes)) {
+  if (!sameItems(RUNTIME_C_FUNCTIONS.get(fn.word), argumentTypes)) {
     this.hostOnly(keyword);
   }
   // The reference retains the original declaration when it sees a duplicate.
@@ -103,7 +102,7 @@ Compiler.prototype.cFunctionDeclaration = function (this: Compiler) {
 Compiler.prototype.cFunctionCall = function (this: Compiler) {
   const target = this.identifier();
   const types = this.cFunctions.get(target.word)!;
-  if (pyEquals(RUNTIME_C_FUNCTIONS.get(target.word), types)) {
+  if (sameItems(RUNTIME_C_FUNCTIONS.get(target.word), types)) {
     return this.runtimeCFunctionCall(target, types.length);
   }
   this.expect('(');
@@ -466,7 +465,7 @@ Compiler.prototype.declarationMember = function (
   const name = token.word;
   this.reservedName(name, token);
   let matrix: Matrix | null = this.matrices.get(name) ?? null;
-  const pending = pyEquals(this.pendingMatrices.get(name), token);
+  const pending = token.equals(this.pendingMatrices.get(name));
   if (common && this.word !== '(') {
     if (this.commonScalars.has(name) && sameOptional(this.commonScalars.get(name), blockName)) {
       return;
@@ -606,7 +605,7 @@ Compiler.prototype.redeclareMatrix = function (this: Compiler, token: Token, mat
     // it takes the new ones (TAFC PB201214, tests/tafc/matrix-shapes.b).
     this.matrices.set(token.word, matrix.replace({ shape: shape }));
   }
-  if (!shape.includes(null) && pyEquals(matrix.shape, shape)) {
+  if (!shape.includes(null) && sameItems(matrix.shape, shape)) {
     return;
   }
 
@@ -819,7 +818,7 @@ Compiler.prototype.getArgumentStatement = function (this: Compiler) {
   if (this.word === 'THEN' || this.word === 'ELSE') {
     this.emit(`if (${value}) jbc_assign_value(&${slot}, ${value});`);
     if (scalar) {
-      this.assignmentFacts.set(tupleKey(value, true), new Set([target.word]));
+      this.assignmentFacts.set(factKey(value, true), new Set([target.word]));
     }
 
     const assignEmpty = (): void => {
