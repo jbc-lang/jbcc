@@ -2,7 +2,7 @@
 // pinned at the edges where they reach the C or a diagnostic.
 import { describe, expect, test } from 'bun:test';
 
-import { compareCodePoints, trimSpace, trimSpaceStart } from '../src/jbc-text.ts';
+import { JBC_SPACE, JBC_WORD, compareCodePoints, trimSpace, trimSpaceStart } from '../src/jbc-text.ts';
 
 // Every character str.isspace() accepts, as compiler.py trimmed lines.
 const SPACES =
@@ -37,6 +37,28 @@ describe('jBC white space', () => {
   test('an all-space line trims to nothing', () => {
     expect(trimSpace(SPACES)).toBe('');
     expect(trimSpaceStart(SPACES)).toBe('');
+  });
+});
+
+describe('jBC regex classes', () => {
+  // Checked against python3: re.match(r'\s', ch) and re.match(r'\w', ch).
+  const space = new RegExp(`^[${JBC_SPACE}]$`, 'u');
+  const word = new RegExp(`^[${JBC_WORD}]$`, 'u');
+
+  test("JBC_SPACE is Python's \\s, not JavaScript's", () => {
+    for (const ch of SPACES) expect(space.test(ch)).toBe(true);
+    expect(space.test('\ufeff')).toBe(false);
+    expect(/\s/.test('\ufeff')).toBe(true);
+    expect(/\s/.test('\x1c')).toBe(false);
+    for (const ch of ['\u200b', 'x', '\u{1f600}', '\x00']) expect(space.test(ch)).toBe(false);
+  });
+
+  test("JBC_WORD is Python's Unicode \\w, not JavaScript's ASCII one", () => {
+    for (const ch of ['a', 'Z', '0', '_', '\u00e9', '\u0663', '\u00b2', '\u216b', '\u00aa', '\u{1d7ce}']) {
+      expect(word.test(ch)).toBe(true);
+    }
+    for (const ch of ['\u0301', '\u200b', '\u2028', '\ufeff', '-', ' ', '$']) expect(word.test(ch)).toBe(false);
+    expect(/^\w$/u.test('\u00e9')).toBe(false);
   });
 });
 

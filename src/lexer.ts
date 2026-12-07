@@ -3,15 +3,13 @@
 // helpers around them. Token (lines 939-944) lives in src/core.ts.
 
 import { Diagnostic, Token } from './core.ts';
-import { trimSpace } from './jbc-text.ts';
+import { JBC_SPACE, JBC_WORD, trimSpace } from './jbc-text.ts';
 import {
   ASSIGNMENT_PREFIXES,
   BARE_ROUTINE_NAME,
   LOGICAL,
   NAME_PATTERN,
   PROGRAM_NAME,
-  PY_SPACE_CLASS,
-  PY_WORD_CLASS,
   PyMatch,
   PyPattern,
   QUOTED_ROUTINE_NAME,
@@ -345,10 +343,10 @@ export function lexLine(
 // INCLUDE = re.compile(
 //     r"""\s*[$#]?(?:INSERT|INCLUDE)\s+(?:"([^"]+)"|'([^']+)'|([^;\s]+))\s*(?:;\s*(?:[*!]|REM\b).*)?"""
 // )
-// Unicode \s is PY_SPACE_CLASS; Unicode REM\b (followed by no \w) is a
-// lookahead on PY_WORD_CLASS, hence the u flag.
+// Unicode \s is JBC_SPACE; Unicode REM\b (followed by no \w) is a
+// lookahead on JBC_WORD, hence the u flag.
 export const INCLUDE = new PyPattern(
-  String.raw`[${PY_SPACE_CLASS}]*[$#]?(?:INSERT|INCLUDE)[${PY_SPACE_CLASS}]+(?:"([^"]+)"|'([^']+)'|([^;${PY_SPACE_CLASS}]+))[${PY_SPACE_CLASS}]*(?:;[${PY_SPACE_CLASS}]*(?:[*!]|REM(?![${PY_WORD_CLASS}]))[^\n]*)?`,
+  String.raw`[${JBC_SPACE}]*[$#]?(?:INSERT|INCLUDE)[${JBC_SPACE}]+(?:"([^"]+)"|'([^']+)'|([^;${JBC_SPACE}]+))[${JBC_SPACE}]*(?:;[${JBC_SPACE}]*(?:[*!]|REM(?![${JBC_WORD}]))[^\n]*)?`,
   'u',
 );
 // compiler.py:1198

@@ -5,7 +5,7 @@
 // the surrogateescape UTF-8 decoder, Counter and textwrap.fill for the
 // inputs the tools give them.
 
-import { PY_SPACE_CLASS, PY_WORD_CLASS } from '../src/tables.ts';
+import { JBC_SPACE as PY_SPACE_CLASS, JBC_WORD as PY_WORD_CLASS } from '../src/jbc-text.ts';
 
 // --------------------------------------------------------------------- re
 

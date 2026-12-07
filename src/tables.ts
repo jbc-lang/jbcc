@@ -8,6 +8,7 @@
 // expressions").
 
 import { NumericConstant } from './core.ts';
+import { JBC_SPACE } from './jbc-text.ts';
 import { Rational } from './rational.ts';
 
 // ------------------------------------------------- Python re, as needed
@@ -94,17 +95,6 @@ export class PyPattern extends RegExp {
   }
 }
 
-/** Python's \s for str patterns (Unicode, without re.ASCII), as the inside
- * of a character class: the characters for which str.isspace() is true.
- * JavaScript's \s differs (it has U+FEFF and lacks U+001C-U+001F and
- * U+0085). */
-export const PY_SPACE_CLASS =
-  '\\t\\n\\x0b\\x0c\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
-
-/** Python's Unicode \w (str.isalnum() or '_') as the inside of a
- * character class; needs the u flag. */
-export const PY_WORD_CLASS = '\\p{L}\\p{N}_';
-
 // compiler.py:18
 export const SOURCE_ENCODINGS: ReadonlyMap<string, string> = new Map<string, string>([
   ['utf-8', 'utf-8'],
@@ -145,9 +135,9 @@ export const SOURCE_CONTINUATION = new PyPattern(String.raw`(?:\\|\.\.\.)[ \t]*(
 // PROGRAM_NAME = re.compile(
 //     r"""[ \t]+(?![=(<\[]|[:+*/-][ \t]*=|\+\+|--)("[^"]*"|'[^']*'|\\[^\\]*\\|[^\s(;'"\\]+)"""
 // )
-// Python's Unicode \s is PY_SPACE_CLASS.
+// Python's Unicode \s is JBC_SPACE.
 export const PROGRAM_NAME = new PyPattern(
-  String.raw`[ \t]+(?![=(<\[]|[:+*/-][ \t]*=|\+\+|--)("[^"]*"|'[^']*'|\\[^\\]*\\|[^${PY_SPACE_CLASS}(;'"\\]+)`,
+  String.raw`[ \t]+(?![=(<\[]|[:+*/-][ \t]*=|\+\+|--)("[^"]*"|'[^']*'|\\[^\\]*\\|[^${JBC_SPACE}(;'"\\]+)`,
 );
 
 // compiler.py:33

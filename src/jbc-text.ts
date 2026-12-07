@@ -1,12 +1,20 @@
 // Text rules jbcc applies to jBC source where JavaScript's defaults differ.
 
-import { PY_SPACE_CLASS } from './tables.ts';
+/** jBC white space, as the inside of a character class: the characters
+ * of Python's str.isspace() and its Unicode regex \s, which jbcc trims
+ * from source lines and which separate INCLUDE and PROGRAM from their
+ * names. JavaScript's \s and String.prototype.trim differ: they have
+ * U+FEFF and lack U+001C-U+001F and U+0085. */
+export const JBC_SPACE = String.raw`\t\n\x0b\x0c\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000`;
 
-// jbcc trims source lines of the white space Python's str.isspace() knows,
-// which String.prototype.trim does not: it adds U+001C-U+001F and U+0085
-// and leaves out U+FEFF.
-const LEADING_SPACE = new RegExp(`^[${PY_SPACE_CLASS}]+`);
-const TRAILING_SPACE = new RegExp(`[${PY_SPACE_CLASS}]+$`);
+/** A jBC word character, as the inside of a character class: Python's
+ * Unicode regex \w (str.isalnum() or '_'), which decides where a word
+ * such as REM ends. JavaScript's \w and \b are ASCII, even with the u
+ * flag. Needs the u flag. */
+export const JBC_WORD = String.raw`\p{L}\p{N}_`;
+
+const LEADING_SPACE = new RegExp(`^[${JBC_SPACE}]+`);
+const TRAILING_SPACE = new RegExp(`[${JBC_SPACE}]+$`);
 
 /** line without its leading jBC white space. */
 export function trimSpaceStart(line: string): string {
