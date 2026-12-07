@@ -23,7 +23,8 @@ export class Rational {
     this.denominator = denominator / g;
   }
 
-  /** A decimal literal: '12.50', '7' or '.5'. */
+  /** A decimal literal: '12.50', '7' or '.5'. jbcc passes number tokens,
+   * which are ASCII, so JavaScript's ASCII \d does for Python's Unicode one. */
   static parse(text: string): Rational {
     const match = /^\s*([+-]?)(\d*)(?:\.(\d*))?\s*$/.exec(text);
     if (!match || (match[2] === '' && (match[3] ?? '') === '')) {
