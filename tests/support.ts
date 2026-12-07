@@ -139,11 +139,14 @@ export function jbcc(args: readonly string[], options: RunOptions = {}): Promise
 // ------------------------------------------------------------- temp dirs
 
 const temporaries: string[] = [];
-process.on('exit', () => {
-  for (const directory of temporaries) rmSync(directory, { recursive: true, force: true });
-});
 
-/** pytest's tmp_path: a fresh directory, removed when the process exits.
+/** Removes the directories tmp_path made. tests/setup.ts runs it after the
+ * last test of each process: bun test does not emit process 'exit'. */
+export function removeTemporaries(): void {
+  for (const directory of temporaries.splice(0)) rmSync(directory, { recursive: true, force: true });
+}
+
+/** pytest's tmp_path: a fresh directory, removed after the last test.
  * Like pytest's, it is a real path (/private/var/... on macOS, not the
  * /var/... symlink), which paths the CLI resolves are compared with. */
 export function tmp_path(prefix = 'jbcc-test-'): string {
