@@ -14,7 +14,7 @@
 // creates or replays, and the records it reads back, go through it (the
 // `jfiles` bridge below), so the fixtures are the same bytes the pytest
 // twin (tests/test_hashed_files.py) uses.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -41,6 +41,9 @@ import {
   temporaryDirectory,
   withEnv,
 } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 const HASHED = path.join(ROOT, 'tests/hashed');
 const STAMP = 1800000000; // the time TAFC's clock gave when it made the listings

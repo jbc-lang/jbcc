@@ -1,10 +1,13 @@
 // Compile-time and runtime diagnostics, the preprocessor, source encodings
 // and byte conversions. The pytest twin is tests/test_diagnostics.py.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { ROOT, expectRun, expectedBytes, expectedText, headerOptions, jbcc, nativeCompiler } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 // ------------------------------------------------------------- helpers
 

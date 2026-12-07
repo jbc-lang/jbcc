@@ -2,7 +2,7 @@
 // Python's regex semantics, which jbcc keeps, differ from JavaScript's
 // defaults. Expected values come from compiler.py's lex_line and
 // Preprocessor under python3.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 
 import {
   DIRECTIVE,
@@ -15,6 +15,9 @@ import {
   matchAt,
   matchEnd,
 } from '../src/lexer.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 function lex(line: string): [[string, string, number][], boolean] {
   const words: Parameters<typeof lexLine>[3] = [];

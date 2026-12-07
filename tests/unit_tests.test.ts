@@ -1,7 +1,7 @@
 // R19's unit tests (*.tut): the UTF framework jbcc links them with, its
 // stubs, and how tools/run_tuts.ts finds targets, wraps components and
 // batches tests. The pytest twin is tests/test_corpus.py.
-import { expect, test } from 'bun:test';
+import { setDefaultTimeout, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,9 @@ import { compileProgram, type CompileUnitOptions } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { propertyBindings, readComponentMembers, readComponentMethods } from '../tools/t24_components.ts';
 import { ROOT, jbcc, latin1, nativeCompiler, run, runOrThrow, temporaryDirectory, type Run } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 setHost(nodeHost);
 
@@ -85,7 +88,7 @@ async function utfBuild(
     stubMissing?: boolean;
     unitOptions?: { stubCFunctions?: boolean; componentMembers?: Record<string, ComponentMember> };
   } = {},
-): Promise<Run> {
+): Promise<Run & { warnings: string }> {
   const unitOptions: CompileUnitOptions | undefined = options.unitOptions
     ? {
         ...(options.unitOptions.stubCFunctions !== undefined
@@ -96,24 +99,33 @@ async function utfBuild(
           : {}),
       }
     : undefined;
-  const [source] = compileProgram(
-    sources.map((s) => path.join(TESTCASES, s)),
-    [],
-    [],
-    [],
-    [],
-    {
-      stubMissing: options.stubMissing,
-      utfAliases: toMap(options.utfAliases),
-      utfRoutines: toMap(options.utfRoutines),
-      utfTables: toMap(options.utfTables),
-      unitOptions: unitOptions,
-    },
-  );
+  // The compiler's warnings are captured, not printed among the test
+  // results. Compiling is synchronous, so no other test runs meanwhile.
+  let warnings = '';
+  setHost({ ...nodeHost, writeStderr: (text: string) => void (warnings += text) });
+  let source: string;
+  try {
+    [source] = compileProgram(
+      sources.map((s) => path.join(TESTCASES, s)),
+      [],
+      [],
+      [],
+      [],
+      {
+        stubMissing: options.stubMissing,
+        utfAliases: toMap(options.utfAliases),
+        utfRoutines: toMap(options.utfRoutines),
+        utfTables: toMap(options.utfTables),
+        unitOptions: unitOptions,
+      },
+    );
+  } finally {
+    setHost(nodeHost);
+  }
   writeFileSync(c.cFile, source);
   const program = path.join(c.directory, 'utf-test');
   await runOrThrow(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-pedantic', c.cFile, '-o', program]);
-  return run([program]);
+  return { ...(await run([program])), warnings };
 }
 
 function expectUtf(result: Run, code: number, stderr: string): void {
@@ -238,6 +250,23 @@ test.concurrent('UTF native components', async () => {
     unitOptions: { componentMembers: members, stubCFunctions: true },
   });
   expectUtf(result, 0, 'UTF: passed 5 checks in 1 runs\n');
+  const stubbed = (file: string, at: string, member: string): string =>
+    `${path.join(TESTCASES, file)}:${at}: warning: component member '${member}' is stubbed for testing\n`;
+  expect(result.warnings).toBe(
+    [
+      stubbed('native.tut', '8:5', 'TF.List.add'),
+      stubbed('native.tut', '9:5', 'TF.List.add'),
+      stubbed('native.tut', '10:5', 'TF.List.insert'),
+      stubbed('native.tut', '11:5', 'TF.List.insert'),
+      stubbed('native.tut', '12:15', 'TF.List.remove'),
+      stubbed('native.tut', '13:5', 'TF.List.set'),
+      stubbed('native.tut', '15:22', 'TF.List.get'),
+      stubbed('native.tut', '16:22', 'TF.List.size'),
+      stubbed('native.tut', '17:5', 'TF.ErrorHandling.setException'),
+      stubbed('native.tut', '21:22', 'TF.ErrorHandling.consumeException'),
+      stubbed('SAMPLE.NATIVE.b', '4:17', 'TF.ErrorHandling.consumeException'),
+    ].join(''),
+  );
 });
 
 test.concurrent('UTF MATREAD and opened file stubs', async () => {

@@ -2,7 +2,7 @@
 // transactions, DEFC, CALLJ, core dumps): the C compiles, and the program
 // reports the missing backend only when it reaches the call. The pytest twin
 // is tests/test_corpus.py.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { dlopen } from 'bun:ffi';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -19,6 +19,9 @@ import {
   run,
   runOrThrow,
 } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 const programs = (...parts: string[]): string => path.join(ROOT, 'tests/programs', ...parts);
 

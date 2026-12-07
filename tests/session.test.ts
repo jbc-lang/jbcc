@@ -1,6 +1,6 @@
 // Environment, invocation, EXECUTE and user-session system variables. The
 // pytest twin is tests/test_session.py.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import path from 'node:path';
@@ -18,6 +18,9 @@ import {
   runOrThrow,
   withEnv,
 } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 // ------------------------------------------------------------- helpers
 

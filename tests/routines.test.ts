@@ -1,6 +1,6 @@
 // Programs linked with external subroutines and functions, and the build
 // modes (--exe, --run). The pytest twin is tests/test_routines.py.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -16,6 +16,9 @@ import {
   runOrThrow,
   withEnv,
 } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 const R = (...parts: string[]) => path.join(ROOT, 'tests/routines', ...parts);
 

@@ -2,12 +2,15 @@
 // --c-batch). The pytest twin is tests/test_c_batch.py.
 //
 // The C is a latin-1 Buffer here, as tools/c_batch.ts reads it.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import * as cBatch from '../tools/c_batch.ts';
 import { ROOT, runOrThrow, run, temporaryDirectory } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 const b = (text: string): Buffer => Buffer.from(text, 'latin1');
 

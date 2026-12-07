@@ -1,6 +1,6 @@
 // Sequential, OS, record, list, printer and tape I/O statements. The pytest
 // twin is tests/test_io.py.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { dlopen, FFIType } from 'bun:ffi';
 import {
   chmodSync,
@@ -31,6 +31,9 @@ import {
   type Run,
   withEnv,
 } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 // ---------------------------------------------------------------- helpers
 

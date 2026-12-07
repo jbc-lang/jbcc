@@ -1,7 +1,7 @@
 // Built-in functions and statements, their diagnostics, and element-wise
 // operations as TAFC PB201214 runs them. The pytest twin is
 // tests/test_builtins.py.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -18,6 +18,9 @@ import {
   withEnv,
 } from './support.ts';
 import { TAFC_OBSERVED } from './tafc_observed.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 const PROGRAMS = path.join(ROOT, 'tests/programs');
 

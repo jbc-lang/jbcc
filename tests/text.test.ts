@@ -1,8 +1,11 @@
 // The jBC text rules that differ from JavaScript's defaults (src/jbc-text.ts),
 // pinned at the edges where they reach the C or a diagnostic.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 
 import { JBC_SPACE, JBC_WORD, characterLength, compareCodePoints, trimSpace, trimSpaceStart } from '../src/jbc-text.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 // Every character str.isspace() accepts, as compiler.py trimmed lines.
 const SPACES =

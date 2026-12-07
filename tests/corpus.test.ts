@@ -1,7 +1,7 @@
 // The corpus checker (tools/check_corpus.ts), API coverage
 // (tools/api_coverage.ts) and the runtime object (tools/runtime_object.ts).
 // The pytest twin is tests/test_corpus.py.
-import { expect, test } from 'bun:test';
+import { setDefaultTimeout, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -18,6 +18,9 @@ import {
   runOrThrow,
   temporaryDirectory,
 } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 /** text's lines, without their line ends. */
 function lines(text: string): string[] {

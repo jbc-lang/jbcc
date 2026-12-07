@@ -5,7 +5,7 @@
 // (`just tafc-compile`, observed reference runs; UT-TAFC-COMPILE-CHECK.md):
 // TAFC rejects those in rejects/ and takes those in accepts/. jbcc takes
 // them all by default.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
@@ -13,6 +13,9 @@ import { Diagnostic, setHost } from '../src/core.ts';
 import { compileUnit } from '../src/linker.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { ROOT, jbcc, temporaryDirectory } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 setHost(nodeHost);
 

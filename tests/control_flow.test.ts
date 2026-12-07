@@ -1,7 +1,7 @@
 // Control flow: the example programs, STOP and ABORT, loops, FOR, jumps and
 // RETURN TO, CLEAR, COMMON, DIM and matrices, and the definite-assignment
 // checks along these paths. The pytest twin is tests/test_control_flow.py.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -21,6 +21,9 @@ import {
   run,
   withEnv,
 } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 // ------------------------------------------------------------- helpers
 

@@ -1,7 +1,7 @@
 // jbcc's built-in JBC.h: used when no JBC.h is on the include path, by the
 // browser build too, and left out with --no-builtin-includes. The pytest
 // twin is tests/test_builtin_includes.py.
-import { expect, test } from 'bun:test';
+import { setDefaultTimeout, expect, test } from 'bun:test';
 import { copyFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -9,6 +9,9 @@ import { translate } from '../src/browser.ts';
 import { setHost, type Host } from '../src/core.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { ROOT, runOrThrow, nativeCompiler, jbcc, temporaryDirectory } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 const SOURCE = path.join(ROOT, 'tests/includes/uses-jbc-h.b');
 const NOTE = "note: using jbcc's built-in JBC.h";

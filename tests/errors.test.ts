@@ -1,7 +1,10 @@
 // The text of the errors jbcc prints outside its diagnostics (src/errors.ts).
-import { expect, test } from 'bun:test';
+import { setDefaultTimeout, expect, test } from 'bun:test';
 
 import { OSError, quoteText } from '../src/errors.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 test('an OSError names its file as jbcc always printed it', () => {
   expect(new OSError(2, 'No such file or directory', 'x').message).toBe("[Errno 2] No such file or directory: 'x'");

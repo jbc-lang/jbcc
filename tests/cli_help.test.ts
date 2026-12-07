@@ -1,8 +1,11 @@
 // --help lists every option under its heading, each with a description.
-import { expect, test } from 'bun:test';
+import { setDefaultTimeout, expect, test } from 'bun:test';
 import path from 'node:path';
 
 import { CLI, ROOT, runOrThrow } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 async function helpText(command: readonly string[]): Promise<string> {
   const run = await runOrThrow([...command, '--help']);

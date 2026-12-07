@@ -4,12 +4,15 @@
 // runs; TAFC-CROSSCHECK.md). This test needs no Docker: it builds each probe
 // with jbcc, under the emulation and jbcc options the probe names, and compares
 // its stdout with TAFC's, without the warnings TAFC prints on stdout.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import * as crosscheck from '../tools/tafc_crosscheck/crosscheck.ts';
 import { CLI, ROOT, runOrThrow, nativeCompiler, run } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 function sortedGlob(directory: string, suffix: string): string[] {
   return readdirSync(path.join(ROOT, directory))

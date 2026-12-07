@@ -1,10 +1,13 @@
 // Path text in pathlib's form (src/paths.ts), pinned at the edges where it
 // differs from node:path. The expected values are what Python 3 prints for
 // str(PurePosixPath(...)) and str(PurePosixPath(...).parent).
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import * as nodePath from 'node:path';
 
 import { joinPath, parentPath } from '../src/paths.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 // [path, str(PurePosixPath(path)), str(PurePosixPath(path).parent)]
 const CASES: [string, string, string][] = [

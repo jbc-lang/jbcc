@@ -4,7 +4,7 @@
 // The tests drive pseudo-terminals through libc (tests/pty.ts). The
 // controlling-terminal launcher of 'break key controls terminal interrupts'
 // is a small Bun script doing ioctl(0, TIOCSCTTY) and execv.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { closeSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -44,6 +44,9 @@ import {
   type Run,
   withEnv,
 } from './support.ts';
+
+// Clang compiles take longer than Bun's 5 s default when every core is busy.
+setDefaultTimeout(60_000);
 
 function contains(haystack: Buffer, needle: string | Buffer) {
   const bytes = typeof needle === 'string' ? Buffer.from(needle) : needle;
