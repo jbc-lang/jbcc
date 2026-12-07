@@ -24,65 +24,17 @@ import {
   angleTokens,
   branchContinuations,
   directiveError,
+  includeName,
   isEquate,
   lexLine,
+  matchAt,
+  matchEnd,
   sourceNulError,
   splitStatements,
 } from './lexer.ts';
 import { builtinIncludes } from './linker.ts';
 
 // ------------------------------------------------------- local helpers
-
-/** A Python re.Match, for the parts this module reads: m[n] (group),
- * start(n), end(n) and lastindex. Indices are JavaScript string indices
- * (UTF-16 units); columns are converted to code points with cp(). */
-class PyMatch {
-  constructor(private readonly m: RegExpExecArray) {}
-
-  /** m[n]: null for a group that did not take part. */
-  group(n = 0): string | null {
-    const value = this.m[n];
-    return value === undefined ? null : value;
-  }
-
-  start(n = 0): number {
-    const indices = this.m.indices![n];
-    return indices === undefined ? -1 : indices[0];
-  }
-
-  end(n = 0): number {
-    const indices = this.m.indices![n];
-    return indices === undefined ? -1 : indices[1];
-  }
-
-  /** The highest-numbered group that matched (Python's lastindex for the
-   * patterns here, whose groups are alternatives that do not nest). */
-  get lastindex(): number | null {
-    for (let n = this.m.length - 1; n >= 1; n--) if (this.m[n] !== undefined) return n;
-    return null;
-  }
-}
-
-function flagsFor(pattern: RegExp): string {
-  return pattern.flags.replace(/[gyd]/g, '') + 'yd';
-}
-
-/** pattern.match(s, pos) */
-function reMatch(pattern: RegExp, s: string, pos = 0): PyMatch | null {
-  const re = new RegExp(pattern.source, flagsFor(pattern));
-  re.lastIndex = pos;
-  const m = re.exec(s);
-  return m ? new PyMatch(m) : null;
-}
-
-/** pattern.fullmatch(s, pos): the subjects here are single source lines,
- * with no newline, so a final $ is exact. */
-function reFullmatch(pattern: RegExp, s: string, pos = 0): PyMatch | null {
-  const re = new RegExp('(?:' + pattern.source + ')$', flagsFor(pattern));
-  re.lastIndex = pos;
-  const m = re.exec(s);
-  return m ? new PyMatch(m) : null;
-}
 
 /** len() in code points of a string, for column numbers. */
 function cp(s: string): number {
@@ -353,27 +305,27 @@ export class Preprocessor {
   }
 
   directive(
-    match: PyMatch,
+    match: RegExpExecArray,
     line: string,
     path: string,
     n: number,
     conditions: ConditionalDirective[],
   ): void {
-    const name = match.group(1)!.toUpperCase();
+    const name = match[1]!.toUpperCase();
     const opening = new Token('#' + name, 'directive', n, 1, path);
     const active = conditions.length === 0 || conditions[conditions.length - 1]!.active;
     if (name === 'DEFINE' && !active) {
       return;
     }
-    let offset = match.end();
+    let offset = matchEnd(match);
     let symbol: string | null = null;
     if (['IFDEF', 'IFNDEF', 'DEFINE'].includes(name)) {
-      const operand = reMatch(DIRECTIVE_SYMBOL, line, offset);
+      const operand = matchAt(DIRECTIVE_SYMBOL, line, offset);
       if (!operand) {
         directiveError(opening, `expected a symbol after ${opening.word}`);
       }
-      symbol = operand!.group(1)!;
-      offset = operand!.end();
+      symbol = operand[1]!;
+      offset = matchEnd(operand);
     }
     const args: Token[] = [];
     lexLine(' '.repeat(cp(line.slice(0, offset))) + line.slice(offset), n, path, args, 0);
@@ -411,8 +363,8 @@ export class Preprocessor {
     }
   }
 
-  packageDirective(directive: PyMatch, line: string, path: string, number: number): void {
-    const kind = directive.group(1)!.toLowerCase();
+  packageDirective(directive: RegExpExecArray, line: string, path: string, number: number): void {
+    const kind = directive[1]!.toLowerCase();
     const opening = new Token(
       '$' + kind.toUpperCase(),
       'directive',
@@ -420,18 +372,12 @@ export class Preprocessor {
       cp(line.slice(0, line.indexOf('$'))) + 1,
       path,
     );
-    const name = reFullmatch(PACKAGE_ARGUMENT, line, directive.end());
+    const name = matchAt(PACKAGE_ARGUMENT, line, matchEnd(directive));
     if (!name) {
       directiveError(opening, `expected a package name after ${opening.word}`);
     }
     // jpp takes a second $PACKAGE too; the first one names the unit.
-    const token = new Token(
-      name!.group(1)!,
-      kind,
-      number,
-      cp(line.slice(0, name!.start(1))) + 1,
-      path,
-    );
+    const token = new Token(name[1]!, kind, number, cp(line.slice(0, name.indices![1]![0])) + 1, path);
     if (kind === 'package' && this.package === null) {
       this.package = token;
     }
@@ -441,11 +387,11 @@ export class Preprocessor {
   /** jpp looks for the file of an $INSERT or INCLUDE in a branch it
    * skips too, and stops when there is none (TAFC PB201214). */
   strictInactiveInclude(line: string, path: string, number: number): void {
-    const include = reFullmatch(INCLUDE, line);
+    const include = INCLUDE.exec(line);
     if (!include || trimSpaceStart(line).startsWith('#')) {
       return;
     }
-    const name = include.group(include.lastindex!)!;
+    const { name } = includeName(include);
     const opening = new Token('\n', 'newline', number, 1, path);
     let found: boolean;
     if (this.includeResolver === null) {
@@ -497,7 +443,7 @@ export class Preprocessor {
       const n = k + 1;
       const line = lines[k]!;
       newline = new Token('\n', 'newline', n, cp(line) + 1, path);
-      const directive = reMatch(DIRECTIVE, line);
+      const directive = DIRECTIVE.exec(line);
       if (directive) {
         this.directive(directive, line, path, n, conditions);
         continue;
@@ -509,35 +455,31 @@ export class Preprocessor {
         continue;
       }
       if (words.length === 0 && !this.tafjSyntax) {
-        if (reMatch(UNKNOWN_DOLLAR_DIRECTIVE, line)) {
+        if (UNKNOWN_DOLLAR_DIRECTIVE.test(line)) {
           break;
         }
       }
-      const package_ = reMatch(PACKAGE_DIRECTIVE, line);
+      const package_ = PACKAGE_DIRECTIVE.exec(line);
       if (package_ && words.length === 0) {
         this.packageDirective(package_, line, path, n);
         continue;
       }
-      const include = reFullmatch(INCLUDE, line);
+      const include = INCLUDE.exec(line);
       if (include && words.length === 0) {
-        const group = include.lastindex!;
-        let name = include.group(group)!;
-        if (
-          this.tafcStrict &&
-          !trimSpaceStart(line).startsWith('#') &&
-          line.slice(include.end(group)).slice(0, 1) === ';'
-        ) {
+        const { start, end, name: written } = includeName(include);
+        let name = written;
+        if (this.tafcStrict && !trimSpaceStart(line).startsWith('#') && line[end] === ';') {
           // jpp takes a ';' right after the name, and the comment
           // it starts, as part of the file name; after a space
           // the comment is a comment (TAFC PB201214).
           directiveError(
-            newline.replace({ column: cp(line.slice(0, include.end(group))) + 1 }),
+            newline.replace({ column: cp(line.slice(0, end)) + 1 }),
             "TAFC rejects ';' right after an include file name " + '(--tafc-strict)',
           );
         }
         const nul = name.indexOf('\0');
         if (nul >= 0) {
-          sourceNulError(path, n, cp(line.slice(0, include.start(group))) + cp(name.slice(0, nul)));
+          sourceNulError(path, n, cp(line.slice(0, start)) + cp(name.slice(0, nul)));
         }
         if (this.encoding === 'latin-1') {
           name = fsdecode(encode(name, this.encoding));

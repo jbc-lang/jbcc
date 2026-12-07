@@ -10,7 +10,6 @@ import {
   LOGICAL,
   NAME,
   PROGRAM_NAME,
-  PyPattern,
   QUOTED_ROUTINE_NAME,
   SOURCE_CONTINUATION,
   TOKEN,
@@ -45,7 +44,7 @@ function tokenKind(match: RegExpExecArray): string {
 }
 
 /** The end of a match in its text. */
-function matchEnd(match: RegExpExecArray): number {
+export function matchEnd(match: RegExpExecArray): number {
   return match.index + match[0].length;
 }
 
@@ -354,57 +353,44 @@ export function lexLine(
 }
 
 // compiler.py:1195
-// INCLUDE = re.compile(
-//     r"""\s*[$#]?(?:INSERT|INCLUDE)\s+(?:"([^"]+)"|'([^']+)'|([^;\s]+))\s*(?:;\s*(?:[*!]|REM\b).*)?"""
-// )
-// Unicode \s is JBC_SPACE; Unicode REM\b (followed by no \w) is a
-// lookahead on JBC_WORD, hence the u flag.
-export const INCLUDE = new PyPattern(
-  String.raw`[${JBC_SPACE}]*[$#]?(?:INSERT|INCLUDE)[${JBC_SPACE}]+(?:"([^"]+)"|'([^']+)'|([^;${JBC_SPACE}]+))[${JBC_SPACE}]*(?:;[${JBC_SPACE}]*(?:[*!]|REM(?![${JBC_WORD}]))[^\n]*)?`,
-  'u',
+// A whole $INSERT or INCLUDE line; includeName reads the name. White space
+// is JBC_SPACE and REM ends where no JBC_WORD character follows, as
+// Python's Unicode \s and \b have it.
+export const INCLUDE = new RegExp(
+  String.raw`^[${JBC_SPACE}]*[$#]?(?:INSERT|INCLUDE)[${JBC_SPACE}]+(?:"([^"]+)"|'([^']+)'|([^;${JBC_SPACE}]+))` +
+    String.raw`[${JBC_SPACE}]*(?:;[${JBC_SPACE}]*(?:[*!]|REM(?![${JBC_WORD}]))[^\n]*)?$`,
+  'du',
 );
+
+/** The file name of an INCLUDE match, double-quoted, single-quoted or
+ * bare, and where it starts and ends in the line. */
+export function includeName(match: RegExpExecArray): { name: string; start: number; end: number } {
+  const group = [1, 2, 3].find((n) => match[n] !== undefined)!;
+  const [start, end] = match.indices![group]!;
+  return { name: match[group]!, start, end };
+}
+
+// The directives are ASCII words, matched without regard to case: the i
+// flag without u folds ASCII letters only (and \b is ASCII), as Python's
+// re.IGNORECASE | re.ASCII does.
 // compiler.py:1198
-// DIRECTIVE = re.compile(
-//     r"^[#$][ \t]*(IFDEF|IFNDEF|ELSE|ENDIF|END|DEFINE)\b",
-//     re.IGNORECASE | re.ASCII,
-// )
-// The i flag without u folds ASCII letters only, as re.ASCII does; \b is
-// ASCII in JavaScript.
-export const DIRECTIVE = new PyPattern(String.raw`^[#$][ \t]*(IFDEF|IFNDEF|ELSE|ENDIF|END|DEFINE)\b`, 'i');
+export const DIRECTIVE = /^[#$][ \t]*(IFDEF|IFNDEF|ELSE|ENDIF|END|DEFINE)\b/i;
 // compiler.py:1202
-// DIRECTIVE_SYMBOL = re.compile(rf"[ \t]+({NAME_PATTERN})")
-export const DIRECTIVE_SYMBOL = new PyPattern(String.raw`[ \t]+(${NAME.source})`);
+export const DIRECTIVE_SYMBOL = new RegExp(String.raw`[ \t]+(${NAME.source})`, 'y');
 // compiler.py:1203
-// PACKAGE_DIRECTIVE = re.compile(
-//     r"^[ \t]*\$(PACKAGE|USING)\b", re.IGNORECASE | re.ASCII
-// )
-export const PACKAGE_DIRECTIVE = new PyPattern(String.raw`^[ \t]*\$(PACKAGE|USING)\b`, 'i');
+export const PACKAGE_DIRECTIVE = /^[ \t]*\$(PACKAGE|USING)\b/i;
 // jpp ends the source at a line that starts with a $ directive it does not
 // know, such as $TAFC_HOME/config/policy.all in the guide, and drops the
 // rest (TAFC PB201214, tests/tafc/source-lines.b).
 // compiler.py:1209
-// UNKNOWN_DOLLAR_DIRECTIVE = re.compile(
-//     r"^[ \t]*\$(?!(?:INSERT|INCLUDE|OPTIONS|PACKAGE|USING)\b)",
-//     re.IGNORECASE | re.ASCII,
-// )
-export const UNKNOWN_DOLLAR_DIRECTIVE = new PyPattern(
-  String.raw`^[ \t]*\$(?!(?:INSERT|INCLUDE|OPTIONS|PACKAGE|USING)\b)`,
-  'i',
-);
+export const UNKNOWN_DOLLAR_DIRECTIVE = /^[ \t]*\$(?!(?:INSERT|INCLUDE|OPTIONS|PACKAGE|USING)\b)/i;
 // A run of dots alone, the guide's mark for code left out.
 // compiler.py:1214
 export const DOTS_LINE = /[ \t]*\.+[ \t]*$/y;
+// The rest of a $PACKAGE or $USING line, from the end of the directive.
 // compiler.py:1215
-// PACKAGE_ARGUMENT = re.compile(
-//     r"[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)"
-//     r"[ \t]*(?:;[ \t]*(?:(?:[*!]|REM\b).*)?)?",
-//     re.IGNORECASE | re.ASCII,
-// )
-export const PACKAGE_ARGUMENT = new PyPattern(
-  String.raw`[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)` +
-    String.raw`[ \t]*(?:;[ \t]*(?:(?:[*!]|REM\b)[^\n]*)?)?`,
-  'i',
-);
+export const PACKAGE_ARGUMENT =
+  /[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)[ \t]*(?:;[ \t]*(?:(?:[*!]|REM\b)[^\n]*)?)?$/diy;
 
 // compiler.py:1222
 export class ConditionalDirective {

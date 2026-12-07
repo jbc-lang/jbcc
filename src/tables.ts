@@ -3,97 +3,11 @@
 // (lines 868-877) lives in src/core.ts.
 //
 // Python sets are ReadonlySet<string> and dicts ReadonlyMap, in the order
-// the Python source writes them. Each regular expression keeps its Python
-// source in a comment above the translation (PORTING.md, "Regular
-// expressions").
+// the Python source writes them.
 
 import { NumericConstant } from './core.ts';
 import { JBC_SPACE } from './jbc-text.ts';
 import { Rational } from './rational.ts';
-
-// ------------------------------------------------- Python re, as needed
-
-// A small rendering of re.Pattern.match/fullmatch and the
-// match object, so that the callers read like the Python. Indices are
-// UTF-16 units, as everywhere in the port (PORTING.md, "Strings").
-
-/** A match object: group(), start(), end() and lastgroup as in Python. */
-export class PyMatch {
-  constructor(private readonly m: RegExpExecArray) {}
-
-  /** m.group(n) or m[n]: null for a group that did not take part. */
-  group(n: number | string = 0): string | null {
-    const value = typeof n === 'number' ? this.m[n] : this.m.groups?.[n];
-    return value ?? null;
-  }
-
-  private span(n: number | string): [number, number] | undefined {
-    const indices = this.m.indices!;
-    return typeof n === 'number' ? indices[n] : indices.groups?.[n];
-  }
-
-  /** m.start(n): -1 for a group that did not take part. */
-  start(n: number | string = 0): number {
-    return this.span(n)?.[0] ?? -1;
-  }
-
-  /** m.end(n): -1 for a group that did not take part. */
-  end(n: number | string = 0): number {
-    return this.span(n)?.[1] ?? -1;
-  }
-
-  /** m.lastgroup: the name of the group that closed last. Exact for
-   * patterns whose named groups do not nest and whose unnamed groups are
-   * non-capturing (TOKEN, the only pattern whose lastgroup is read). */
-  get lastgroup(): string | null {
-    const groups = this.m.indices?.groups;
-    if (!groups) return null;
-    let best: string | null = null;
-    let bestStart = 0;
-    let bestEnd = -1;
-    for (const [name, span] of Object.entries(groups)) {
-      if (!span) continue;
-      if (span[1] > bestEnd || (span[1] === bestEnd && span[0] < bestStart)) {
-        best = name;
-        bestStart = span[0];
-        bestEnd = span[1];
-      }
-    }
-    return best;
-  }
-}
-
-/** re.compile(pattern): match(s, pos) anchors at pos with a sticky regex,
- * fullmatch(s, pos) also at the end of s. `source` is the JavaScript
- * translation of the Python pattern. It is a RegExp itself (with the given
- * flags only, not sticky), so code that reads .source and .flags to build
- * its own sticky regex works as well. */
-export class PyPattern extends RegExp {
-  private readonly matcher: RegExp;
-  private readonly fullmatcher: RegExp;
-
-  constructor(source: string, flags: string = '') {
-    super(source, flags);
-    this.matcher = new RegExp(source, flags + 'dy');
-    this.fullmatcher = new RegExp(`(?:${source})$`, flags + 'dy');
-  }
-
-  private run(regex: RegExp, s: string, pos: number): PyMatch | null {
-    regex.lastIndex = Math.min(Math.max(pos, 0), s.length);
-    const m = regex.exec(s);
-    return m ? new PyMatch(m) : null;
-  }
-
-  /** pattern.match(s, pos) */
-  match(s: string, pos = 0): PyMatch | null {
-    return this.run(this.matcher, s, pos);
-  }
-
-  /** pattern.fullmatch(s, pos) */
-  fullmatch(s: string, pos = 0): PyMatch | null {
-    return this.run(this.fullmatcher, s, pos);
-  }
-}
 
 // compiler.py:18
 export const SOURCE_ENCODINGS: ReadonlyMap<string, string> = new Map<string, string>([
