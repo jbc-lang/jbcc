@@ -17,7 +17,8 @@ import {
   SourceEncodingError,
 } from './core.ts';
 import { PyPath } from './path.ts';
-import { dedent, PyOSError, pyInt, repr } from './py.ts';
+import { OSError, quoteText } from './errors.ts';
+import { trimSpace } from './jbc-text.ts';
 import { EMULATIONS, SOURCE_ENCODINGS } from './tables.ts';
 import {
   buildExecutable,
@@ -130,6 +131,36 @@ export class BlockHelpFormatter {
 
 function trimNewlines(text: string): string {
   return text.replace(/^\n+|\n+$/g, '');
+}
+
+/** An integer option's value: decimal digits with an optional sign,
+ * underscores between digits and white space around them. */
+function parseInteger(text: string): number {
+  const digits = trimSpace(text);
+  const value = Number(digits.replaceAll('_', ''));
+  if (!/^[+-]?[0-9]+(?:_[0-9]+)*$/.test(digits) || !Number.isSafeInteger(value)) {
+    throw new Error(`not an integer: ${text}`);
+  }
+  return value;
+}
+
+/** text without the indentation its non-blank lines share; lines of
+ * only spaces and tabs become empty. */
+function dedent(text: string): string {
+  const lines = text.split('\n');
+  const blank = (line: string) => /^[ \t]*$/.test(line);
+  let margin: string | null = null;
+  for (const line of lines) {
+    if (blank(line)) continue;
+    const indent = /^[ \t]*/.exec(line)![0];
+    if (margin === null || margin.startsWith(indent)) margin = indent;
+    else {
+      let i = 0;
+      while (i < margin.length && i < indent.length && margin[i] === indent[i]) i++;
+      margin = margin.slice(0, i);
+    }
+  }
+  return lines.map((line) => (blank(line) ? '' : line.slice((margin ?? '').length))).join('\n');
 }
 
 /** Dedent a help block written as an indented triple-quoted string. */
@@ -474,9 +505,9 @@ export class ArgumentParser {
     if (action.type === 'int') {
       // type=int: int(arg_string), or "invalid int value: 'x'".
       try {
-        return pyInt(argString);
+        return parseInteger(argString);
       } catch {
-        throw new ArgumentError(action, `invalid int value: ${repr(argString)}`);
+        throw new ArgumentError(action, `invalid int value: ${quoteText(argString)}`);
       }
     }
     return action.type === 'path' ? new PyPath(argString) : argString;
@@ -486,12 +517,12 @@ export class ArgumentParser {
     const choices = action.choices;
     if (choices === undefined) return;
     if (choices.includes(value as string)) return;
-    const shown = choices.map((choice) => repr(choice)).join(', ');
+    const shown = choices.map((choice) => quoteText(choice)).join(', ');
     const closest = closeMatch(String(value), choices);
     const message =
       closest !== null
-        ? `invalid choice: ${repr(String(value))}, maybe you meant ${repr(closest)}? (choose from ${shown})`
-        : `invalid choice: ${repr(String(value))} (choose from ${shown})`;
+        ? `invalid choice: ${quoteText(String(value))}, maybe you meant ${quoteText(closest)}? (choose from ${shown})`
+        : `invalid choice: ${quoteText(String(value))} (choose from ${shown})`;
     throw new ArgumentError(action, message);
   }
 
@@ -574,7 +605,7 @@ export class ArgumentParser {
           const argCount = this.matchArgument(action, 'A');
           if (argCount === 0 && optionString[1] !== '-' && explicitArg !== '') {
             if (sep || explicitArg[0] === '-') {
-              throw new ArgumentError(action, `ignored explicit argument ${repr(explicitArg)}`);
+              throw new ArgumentError(action, `ignored explicit argument ${quoteText(explicitArg)}`);
             }
             actionTuples.push([action, []]);
             const char = optionString[0]!;
@@ -601,7 +632,7 @@ export class ArgumentParser {
             actionTuples.push([action, [explicitArg]]);
             break;
           } else {
-            throw new ArgumentError(action, `ignored explicit argument ${repr(explicitArg)}`);
+            throw new ArgumentError(action, `ignored explicit argument ${quoteText(explicitArg)}`);
           }
         } else {
           const start = startIndex + 1;
@@ -677,7 +708,7 @@ function isReportedError(error: unknown): boolean {
   // except (Diagnostic, OSError, UnicodeError)
   return (
     error instanceof Diagnostic ||
-    error instanceof PyOSError ||
+    error instanceof OSError ||
     error instanceof SourceEncodingError ||
     error instanceof PyUnicodeDecodeError
   );

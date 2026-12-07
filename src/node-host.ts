@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { encodeUtf8, type Host } from './core.ts';
 import { PyPath } from './path.ts';
-import { PyOSError } from './py.ts';
+import { OSError } from './errors.ts';
 import type { CliSystem } from './cli.ts';
 
 // os.strerror for the errors jbcc's users meet.
@@ -31,15 +31,15 @@ const STRERROR: Record<string, [number, string]> = {
   ENOTEMPTY: [66, 'Directory not empty'],
 };
 
-/** A Node error as Python's OSError: "[Errno N] strerror: 'filename'". */
-function toPyOSError(error: unknown, filename?: string): unknown {
-  if (error instanceof PyOSError) return error;
+/** A Node error as an OSError: "[Errno N] strerror: 'filename'". */
+function toOSError(error: unknown, filename?: string): unknown {
+  if (error instanceof OSError) return error;
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code !== 'string') return error;
   const known = STRERROR[code];
   // Linux and macOS number some errors differently; take the platform's.
   const errno = (os.constants.errno as Record<string, number>)[code] ?? known?.[0] ?? 0;
-  return new PyOSError(errno, known?.[1] ?? code, filename);
+  return new OSError(errno, known?.[1] ?? code, filename);
 }
 
 /** Write all of text to a file descriptor synchronously, so nothing is
@@ -93,7 +93,7 @@ export const nodeHost: Host = {
     try {
       return new Uint8Array(fs.readFileSync(String(path)));
     } catch (error) {
-      throw toPyOSError(error, String(path));
+      throw toOSError(error, String(path));
     }
   },
   isFile(path: PyPath): boolean {
@@ -139,7 +139,7 @@ export const nodeSystem: CliSystem = {
 
   run(command: readonly string[]): number {
     const completed = spawnSync(command[0]!, command.slice(1), { stdio: 'inherit' });
-    if (completed.error) throw toPyOSError(completed.error, command[0]);
+    if (completed.error) throw toOSError(completed.error, command[0]);
     if (completed.status !== null) return completed.status;
     const signal = completed.signal ? os.constants.signals[completed.signal] : undefined;
     return signal !== undefined ? -signal : 1;
@@ -154,7 +154,7 @@ export const nodeSystem: CliSystem = {
         return new PyPath(nodePath.isAbsolute(candidate) ? candidate : nodePath.resolve(candidate));
       } catch (error) {
         if ((error as { code?: string }).code === 'EEXIST') continue;
-        throw toPyOSError(error, candidate);
+        throw toOSError(error, candidate);
       }
     }
   },
@@ -167,7 +167,7 @@ export const nodeSystem: CliSystem = {
     try {
       fs.writeFileSync(String(path), encodeUtf8(text));
     } catch (error) {
-      throw toPyOSError(error, String(path));
+      throw toOSError(error, String(path));
     }
   },
 
@@ -175,7 +175,7 @@ export const nodeSystem: CliSystem = {
     try {
       fs.renameSync(String(source), String(destination));
     } catch (error) {
-      throw toPyOSError(error, String(source));
+      throw toOSError(error, String(source));
     }
   },
 
@@ -197,13 +197,13 @@ export const nodeSystem: CliSystem = {
       } catch (error) {
         if (name === null && (error as { code?: string }).code === 'EEXIST') continue;
         if (name !== null && fs.existsSync(name)) fs.unlinkSync(name);
-        throw toPyOSError(error, nodePath.resolve(candidate));
+        throw toOSError(error, nodePath.resolve(candidate));
       }
     }
     try {
       fs.renameSync(name, String(path));
     } catch (error) {
-      throw toPyOSError(error, name);
+      throw toOSError(error, name);
     } finally {
       if (fs.existsSync(name)) fs.unlinkSync(name);
     }

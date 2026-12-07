@@ -4,7 +4,6 @@
 
 import type { Token } from './core.ts';
 import { encodeUtf8 } from './core.ts';
-import { PyError } from './py.ts';
 import { compareCodePoints } from './jbc-text.ts';
 import { cString } from './text.ts';
 import type { Compiler } from './compiler/index.ts';
@@ -72,7 +71,7 @@ function signatureOf(
   symbol: string,
 ): readonly boolean[] {
   const found = signatures.get(symbol);
-  if (found === undefined) throw new PyError('KeyError', `'${symbol}'`);
+  if (found === undefined) throw new Error(`no signature for '${symbol}'`);
   return found;
 }
 

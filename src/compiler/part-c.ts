@@ -3,7 +3,6 @@
 
 import { Compiler, type Stops, isStop, factKey } from './core.ts';
 import { type Expr, NumericConstant, Token } from '../core.ts';
-import { PyError } from '../py.ts';
 import {
   ASSIGNMENT_PREFIXES,
   COMPARISONS,
@@ -21,11 +20,9 @@ import {
 } from '../tables.ts';
 import { cString } from '../text.ts';
 
-// ------------------------------------------------- local Python helpers
-
-/** dict[key], raising KeyError when the key is missing. */
+/** map.get(key) for a key that must be there. */
 function item<V>(map: ReadonlyMap<string, V>, key: string): V {
-  if (!map.has(key)) throw new PyError('KeyError', `'${key}'`);
+  if (!map.has(key)) throw new Error(`no entry for '${key}'`);
   return map.get(key) as V;
 }
 

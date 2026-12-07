@@ -8,7 +8,7 @@
 // expressions").
 
 import { NumericConstant } from './core.ts';
-import { PyError, Rational } from './py.ts';
+import { Rational } from './rational.ts';
 
 // ------------------------------------------------- Python re, as needed
 
@@ -1110,32 +1110,25 @@ export function foldConstants(op: string, left: unknown, right: unknown): Ration
     return null;
   }
   const [a, b] = [left.value, right.value];
-  try {
-    if (op === '+') {
-      return a.add(b);
-    }
-    if (op === '-') {
-      return a.sub(b);
-    }
-    if (op === '*') {
-      return a.mul(b);
-    }
-    if (op === '/') {
-      return a.div(b);
-    }
-    if (
-      (op === '^' || op === '**') &&
-      b.denominator === 1n &&
-      b.abs().compare(Rational.of(64)) <= 0 &&
-      (!a.isZero() || b.compare(Rational.of(0)) >= 0)
-    ) {
-      return a.pow(b.toBigInt());
-    }
-  } catch (e) {
-    if (e instanceof PyError && e.pyType === 'ZeroDivisionError') {
-      return null;
-    }
-    throw e;
+  if (op === '+') {
+    return a.add(b);
+  }
+  if (op === '-') {
+    return a.sub(b);
+  }
+  if (op === '*') {
+    return a.mul(b);
+  }
+  if (op === '/') {
+    return b.isZero() ? null : a.div(b);
+  }
+  if (
+    (op === '^' || op === '**') &&
+    b.denominator === 1n &&
+    b.abs().compare(Rational.of(64)) <= 0 &&
+    (!a.isZero() || b.compare(Rational.of(0)) >= 0)
+  ) {
+    return a.pow(b.toBigInt());
   }
   return null;
 }

@@ -4,7 +4,8 @@
 // reaches them through host(), which the CLI, the playground and the
 // differential harness each set to their own implementation.
 
-import { PyOSError, Rational } from './py.ts';
+import { OSError } from './errors.ts';
+import { Rational } from './rational.ts';
 import { PyPath } from './path.ts';
 
 // ------------------------------------------------------------------ Token
@@ -250,7 +251,7 @@ export function decode(bytes: Uint8Array, encoding: string): string {
 // ------------------------------------------------------------------- Host
 
 export interface Host {
-  /** The bytes of a file; throws PyOSError like Python's open(). */
+  /** The bytes of a file; throws OSError when it cannot be read. */
   readBytes(path: PyPath): Uint8Array;
   /** Path.is_file() */
   isFile(path: PyPath): boolean;
@@ -304,4 +305,4 @@ export function printStderr(text: string, end = '\n'): void {
   host().writeStderr(text + end);
 }
 
-export { PyOSError, PyPath };
+export { OSError, PyPath };

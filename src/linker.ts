@@ -3,7 +3,7 @@
 
 import { Diagnostic, host, packagePath, printStderr, readText, type Token } from './core.ts';
 import { PyPath } from './path.ts';
-import { PyError, repr, shlexJoin, shlexSplit } from './py.ts';
+import { ShellSyntaxError, joinShellWords, splitShellWords } from './shell.ts';
 import { compareCodePoints } from './jbc-text.ts';
 import { Compiler } from './compiler/index.ts';
 import { Preprocessor } from './preprocessor.ts';
@@ -48,10 +48,10 @@ export interface CompileUnitOptions {
   tafcStrict?: boolean;
 }
 
-/** SOURCE_ENCODINGS[source_encoding], raising KeyError like the dict. */
+/** The encoding a --source-encoding name stands for. */
 function sourceEncodingOf(sourceEncoding: string): string {
   const found = SOURCE_ENCODINGS.get(sourceEncoding);
-  if (found === undefined) throw new PyError('KeyError', repr(sourceEncoding));
+  if (found === undefined) throw new Error(`unknown source encoding '${sourceEncoding}'`);
   return found;
 }
 
@@ -237,7 +237,7 @@ export function compileProgram(
     // compile_unit(..., **unit_options) refuses a keyword given twice.
     for (const key of Object.keys(unitOptions)) {
       if (key in explicit) {
-        throw new PyError('TypeError', `compile_unit() got multiple values for keyword argument '${key}'`);
+        throw new TypeError(`compileUnit() got the option '${key}' twice`);
       }
     }
     const unit = compileUnit(path, directories, i, { ...explicit, ...unitOptions });
@@ -583,7 +583,7 @@ export function runtimeFeatures(units: readonly Compiler[]): string {
  * os.replace. The CLI's CliSystem extends it. */
 export interface DriverSystem {
   /** subprocess.run(command).returncode: the exit status, or -N for a
-   * process killed by signal N. Throws PyOSError when the program cannot
+   * process killed by signal N. Throws OSError when the program cannot
    * be started. */
   run(command: readonly string[]): number;
   /** tempfile.mkdtemp(prefix=prefix, dir=dir) */
@@ -602,7 +602,7 @@ export function runDriverCommand(
   system: DriverSystem,
 ): { returncode: number } {
   if (verbose) {
-    printStderr(shlexJoin(command));
+    printStderr(joinShellWords(command));
   }
   return { returncode: system.run(command) };
 }
@@ -617,10 +617,10 @@ export function buildExecutable(
   let compiler: string[];
   let flags: string[];
   try {
-    compiler = shlexSplit(host().env('CC') || 'cc');
-    flags = shlexSplit(host().env('CC_FLAGS') ?? '');
+    compiler = splitShellWords(host().env('CC') || 'cc');
+    flags = splitShellWords(host().env('CC_FLAGS') ?? '');
   } catch (error) {
-    if (error instanceof PyError && error.pyType === 'ValueError') {
+    if (error instanceof ShellSyntaxError) {
       throw new Diagnostic(`invalid CC or CC_FLAGS: ${error.message}`);
     }
     throw error;

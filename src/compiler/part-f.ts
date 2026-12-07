@@ -91,7 +91,7 @@ Compiler.prototype.statement = function (this: Compiler, stops: Set<string>): vo
     ) {
       this.defaultPrecision = Number(this.word);
       if (!Number.isSafeInteger(this.defaultPrecision)) {
-        throw new RangeError(`PRECISION ${this.word} is too large`);
+        throw new Error(`PRECISION ${this.word} is too large`);
       }
       this.advance();
     } else {

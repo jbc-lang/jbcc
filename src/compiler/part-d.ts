@@ -3,7 +3,6 @@
 
 import { Compiler, isStop, factKey } from './core.ts';
 import { type Expr, type Token, printStderr } from '../core.ts';
-import { PyError, repr } from '../py.ts';
 import {
   CONCATENATION,
   OUTPUT_END,
@@ -1103,9 +1102,8 @@ Compiler.prototype.subroutineExistsCall = function (this: Compiler): string {
 Compiler.prototype.functionCall = function (this: Compiler): string | null {
   const target = this.identifier();
   const [args, kinds] = this.callArguments();
-  // self.functions[target.word]: a KeyError if missing.
   if (!this.functions.has(target.word)) {
-    throw new PyError('KeyError', repr(target.word));
+    throw new Error(`no DEFFUN for '${target.word}'`);
   }
   const declared = this.functions.get(target.word)!;
   if (

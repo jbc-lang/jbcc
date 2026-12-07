@@ -13,6 +13,9 @@ import {
   LOWER,
   UPPER,
 } from './unicode-data.ts';
+import { Rational } from './rational.ts';
+
+export { Rational };
 
 // ---------------------------------------------------------------- errors
 
@@ -28,21 +31,7 @@ export class PyError extends Error {
   }
 }
 
-/** Python's OSError: str() is "[Errno N] strerror: 'filename'". */
-export class PyOSError extends Error {
-  constructor(
-    public readonly errno: number,
-    public readonly strerror: string,
-    public readonly filename?: string,
-  ) {
-    super(
-      filename === undefined
-        ? `[Errno ${errno}] ${strerror}`
-        : `[Errno ${errno}] ${strerror}: ${repr(filename)}`,
-    );
-    this.name = 'OSError';
-  }
-}
+export { OSError as PyOSError } from './errors.ts';
 
 // ------------------------------------------------------------ truthiness
 
@@ -95,119 +84,6 @@ export function pyIntBig(text: string): bigint {
     throw new PyError('ValueError', `invalid literal for int() with base 10: ${repr(text)}`);
   }
   return BigInt(trimmed.replaceAll('_', ''));
-}
-
-// --------------------------------------------------------------- Fraction
-
-function gcd(a: bigint, b: bigint): bigint {
-  if (a < 0n) a = -a;
-  if (b < 0n) b = -b;
-  while (b !== 0n) [a, b] = [b, a % b];
-  return a;
-}
-
-/** fractions.Fraction over bigint, for the literal arithmetic jbcc folds. */
-export class Rational {
-  readonly numerator: bigint;
-  readonly denominator: bigint;
-
-  constructor(numerator: bigint, denominator: bigint = 1n) {
-    if (denominator === 0n) throw new PyError('ZeroDivisionError', `Fraction(${numerator}, 0)`);
-    if (denominator < 0n) {
-      numerator = -numerator;
-      denominator = -denominator;
-    }
-    const g = gcd(numerator, denominator) || 1n;
-    this.numerator = numerator / g;
-    this.denominator = denominator / g;
-  }
-
-  /** Fraction('12.50') or Fraction('7'): a decimal literal. */
-  static parse(text: string): Rational {
-    const match = /^\s*([+-]?)(\d*)(?:\.(\d*))?\s*$/.exec(text);
-    if (!match || (match[2] === '' && (match[3] ?? '') === '')) {
-      throw new PyError('ValueError', `Invalid literal for Fraction: ${repr(text)}`);
-    }
-    const whole = match[2] || '0';
-    const fraction = match[3] ?? '';
-    const sign = match[1] === '-' ? -1n : 1n;
-    return new Rational(sign * BigInt(whole + fraction), 10n ** BigInt(fraction.length));
-  }
-
-  static of(value: number | bigint): Rational {
-    return new Rational(BigInt(value));
-  }
-
-  add(other: Rational): Rational {
-    return new Rational(
-      this.numerator * other.denominator + other.numerator * this.denominator,
-      this.denominator * other.denominator,
-    );
-  }
-
-  sub(other: Rational): Rational {
-    return new Rational(
-      this.numerator * other.denominator - other.numerator * this.denominator,
-      this.denominator * other.denominator,
-    );
-  }
-
-  mul(other: Rational): Rational {
-    return new Rational(this.numerator * other.numerator, this.denominator * other.denominator);
-  }
-
-  /** Throws PyError('ZeroDivisionError') like Python for a zero divisor. */
-  div(other: Rational): Rational {
-    if (other.numerator === 0n) {
-      throw new PyError('ZeroDivisionError', `Fraction(${this.numerator}, 0)`);
-    }
-    return new Rational(this.numerator * other.denominator, this.denominator * other.numerator);
-  }
-
-  /** this ** exponent for an integer exponent. */
-  pow(exponent: bigint): Rational {
-    if (exponent >= 0n) {
-      return new Rational(this.numerator ** exponent, this.denominator ** exponent);
-    }
-    if (this.numerator === 0n) {
-      throw new PyError('ZeroDivisionError', `Fraction(${this.denominator ** -exponent}, 0)`);
-    }
-    return new Rational(this.denominator ** -exponent, this.numerator ** -exponent);
-  }
-
-  neg(): Rational {
-    return new Rational(-this.numerator, this.denominator);
-  }
-
-  abs(): Rational {
-    return this.numerator < 0n ? this.neg() : this;
-  }
-
-  isZero(): boolean {
-    return this.numerator === 0n;
-  }
-
-  compare(other: Rational): number {
-    const left = this.numerator * other.denominator;
-    const right = other.numerator * this.denominator;
-    return left < right ? -1 : left > right ? 1 : 0;
-  }
-
-  equals(other: Rational): boolean {
-    return this.numerator === other.numerator && this.denominator === other.denominator;
-  }
-
-  /** int(fraction): truncates towards zero, as Python's int() does. */
-  toBigInt(): bigint {
-    return this.numerator / this.denominator;
-  }
-
-  /** str(Fraction): "3" or "-3/2". */
-  toString(): string {
-    return this.denominator === 1n
-      ? `${this.numerator}`
-      : `${this.numerator}/${this.denominator}`;
-  }
 }
 
 // ------------------------------------------------------- characters, case
@@ -685,74 +561,5 @@ export function dedent(text: string): string {
     .join('\n');
 }
 
-/** shlex.split(text) in POSIX mode. Throws PyError('ValueError') for an
- * unclosed quote, with Python's messages. */
-export function shlexSplit(text: string): string[] {
-  const out: string[] = [];
-  let word = '';
-  let inWord = false;
-  let i = 0;
-  while (i < text.length) {
-    const c = text[i]!;
-    if (c === ' ' || c === '\t' || c === '\n' || c === '\r') {
-      if (inWord) {
-        out.push(word);
-        word = '';
-        inWord = false;
-      }
-      i++;
-    } else if (c === "'") {
-      const j = text.indexOf("'", i + 1);
-      if (j < 0) throw new PyError('ValueError', 'No closing quotation');
-      word += text.slice(i + 1, j);
-      inWord = true;
-      i = j + 1;
-    } else if (c === '"') {
-      i++;
-      inWord = true;
-      for (;;) {
-        if (i >= text.length) throw new PyError('ValueError', 'No closing quotation');
-        const d = text[i]!;
-        if (d === '"') {
-          i++;
-          break;
-        }
-        if (d === '\\' && i + 1 < text.length && '\\"$`\n'.includes(text[i + 1]!)) {
-          word += text[i + 1];
-          i += 2;
-        } else {
-          word += d;
-          i++;
-        }
-      }
-    } else if (c === '\\') {
-      if (i + 1 >= text.length) throw new PyError('ValueError', 'No escaped character');
-      word += text[i + 1];
-      inWord = true;
-      i += 2;
-    } else if (c === '#' && !inWord) {
-      // shlex.split uses comments=False, so # is an ordinary character.
-      word += c;
-      inWord = true;
-      i++;
-    } else {
-      word += c;
-      inWord = true;
-      i++;
-    }
-  }
-  if (inWord) out.push(word);
-  return out;
-}
-
-/** shlex.quote(s). */
-export function shlexQuote(s: string): string {
-  if (s === '') return "''";
-  if (/^[\w@%+=:,./-]+$/.test(s)) return s;
-  return "'" + s.replaceAll("'", "'\"'\"'") + "'";
-}
-
-/** shlex.join(words). */
-export function shlexJoin(words: readonly string[]): string {
-  return words.map(shlexQuote).join(' ');
-}
+/** shlex.split, shlex.quote and shlex.join. */
+export { splitShellWords as shlexSplit, quoteShellWord as shlexQuote, joinShellWords as shlexJoin } from './shell.ts';

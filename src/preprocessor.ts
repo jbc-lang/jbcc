@@ -11,7 +11,6 @@ import {
   readText,
 } from './core.ts';
 import { PyPath } from './path.ts';
-import { at, index } from './py.ts';
 import { trimSpaceStart } from './jbc-text.ts';
 import { EQUATE_OPERATORS } from './tables.ts';
 import {

@@ -6,8 +6,7 @@
 import { Diagnostic, NumericConstant, Token } from '../core.ts';
 import type { Expr } from '../core.ts';
 import type { PyPath } from '../path.ts';
-import { PyError } from '../py.ts';
-import { Rational } from '../py.ts';
+import { Rational } from '../rational.ts';
 import {
   BUILTINS,
   EMULATIONS,
@@ -326,8 +325,7 @@ export class Compiler {
       this.recording.push(this.current);
     }
     this.previous = this.current ?? null;
-    // deque.popleft() raises IndexError on an empty deque.
-    if (this.tokens.length === 0) throw new PyError('IndexError', 'pop from an empty deque');
+    if (this.tokens.length === 0) throw new Error('read past the end of the tokens');
     this.current = this.tokens.shift()!;
   }
 
