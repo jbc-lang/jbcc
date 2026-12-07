@@ -722,7 +722,8 @@ test.concurrent('status of a file', async () => {
   if (lines.at(-1) === '') lines.pop();
   const info = lines.filter((line) => line.startsWith('fileinfo '));
   expect(info).toEqual(['fileinfo 1 30', 'fileinfo 1 30 22=3', ...Array(3).fill('fileinfo 1 30')]);
-  // dict(line.split(' ', 1) for line in lines): every line has a space.
+  // Each line is a name, a space and a value; a later line with the same
+  // name wins.
   const shown: Record<string, string> = {};
   for (const line of lines) {
     const at = line.indexOf(' ');
