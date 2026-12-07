@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
-import { decodeUtf8, host, PyUnicodeDecodeError, readText, setHost, type Token } from '../src/core.ts';
+import { decodeUtf8, host, Utf8DecodeError, readText, setHost, type Token } from '../src/core.ts';
 import { ArgumentParser, CliExit } from '../src/cli.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { PyPath } from './py_path.ts';
@@ -791,4 +791,4 @@ function main(argv: readonly string[]): number {
 
 if (import.meta.main) process.exit(main(process.argv.slice(2)));
 
-export { PyOSError, PyUnicodeDecodeError };
+export { PyOSError, Utf8DecodeError };

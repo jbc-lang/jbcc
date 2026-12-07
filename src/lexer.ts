@@ -3,7 +3,7 @@
 // helpers around them. Token (lines 939-944) lives in src/core.ts.
 
 import { Diagnostic, Token } from './core.ts';
-import { JBC_SPACE, JBC_WORD, trimSpace } from './jbc-text.ts';
+import { JBC_SPACE, JBC_WORD, characterLength, trimSpace } from './jbc-text.ts';
 import {
   ASSIGNMENT_PREFIXES,
   BARE_ROUTINE_NAME,
@@ -15,18 +15,12 @@ import {
   TOKEN,
 } from './tables.ts';
 
-// Python's len(s) and a string index as Python counts it, in
-// code points. Columns are code point positions in the Python; the lexer
-// indexes the line by UTF-16 unit and converts where a column is made.
-
-/** len(s) for a str: code points, not UTF-16 units. */
-function pyLen(s: string): number {
-  return /[\ud800-\udfff]/.test(s) ? [...s].length : s.length;
-}
+// Columns count characters (code points). The lexer indexes a line by
+// UTF-16 unit and converts where it makes a column.
 
 /** The code point position of UTF-16 index i in s. */
 function codePointIndex(s: string, i: number): number {
-  return pyLen(s.slice(0, i));
+  return characterLength(s.slice(0, i));
 }
 
 /** The match of a sticky pattern at offset in text, or null. */
@@ -78,7 +72,7 @@ export function* angleTokens(words: Token[]): Generator<Token> {
       scopes[scopes.length - 1]!.length = 0;
     } else if (word === '<' && prev) {
       if (['name', 'system_name', 'number', 'string'].includes(prev.kind) || [')', ']', '>'].includes(prev.word)) {
-        const tight = prev.line === token.line && prev.column + pyLen(prev.word) === token.column;
+        const tight = prev.line === token.line && prev.column + characterLength(prev.word) === token.column;
         if (!(adjacent && (following!.word === '=' || following!.word === '>'))) {
           scopes[scopes.length - 1]!.push([i, tight]);
         }
@@ -124,7 +118,7 @@ export function isLabel(name: Token, colon: Token): boolean {
       !['CRT', 'DISPLAY', 'PRINT'].includes(name.word) &&
       colon.kind === 'symbol' &&
       colon.word === ':' &&
-      colon.column === name.column + pyLen(name.word))
+      colon.column === name.column + characterLength(name.word))
   );
 }
 

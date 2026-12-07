@@ -1,7 +1,7 @@
 // compiler.py lines 1272-1635: class Preprocessor.
 
 import {
-  PyUnicodeDecodeError,
+  Utf8DecodeError,
   SourceEncodingError,
   SourceLimitError,
   Token,
@@ -11,7 +11,7 @@ import {
   readText,
 } from './core.ts';
 import { joinPath, parentPath } from './paths.ts';
-import { trimSpaceStart } from './jbc-text.ts';
+import { characterLength, trimSpaceStart } from './jbc-text.ts';
 import { EQUATE_OPERATORS } from './tables.ts';
 import {
   ConditionalDirective,
@@ -36,14 +36,9 @@ import { builtinIncludes } from './linker.ts';
 
 // ------------------------------------------------------- local helpers
 
-/** len() in code points of a string, for column numbers. */
-function cp(s: string): number {
-  return [...s].length;
-}
-
-/** os.fsdecode(bytes) with a UTF-8 filesystem encoding: UTF-8 with
- * errors='surrogateescape' (each undecodable byte becomes U+DC80..U+DCFF). */
-function fsdecode(bytes: Uint8Array): string {
+/** bytes as UTF-8, each undecodable byte as U+DC80..U+DCFF (Python's
+ * surrogateescape, as the Python reference decodes an include's name). */
+function decodeSurrogateEscape(bytes: Uint8Array): string {
   let out = '';
   let i = 0;
   const n = bytes.length;
@@ -312,7 +307,7 @@ export class Preprocessor {
       offset = matchEnd(operand);
     }
     const args: Token[] = [];
-    lexLine(' '.repeat(cp(line.slice(0, offset))) + line.slice(offset), n, path, args, 0);
+    lexLine(' '.repeat(characterLength(line.slice(0, offset))) + line.slice(offset), n, path, args, 0);
     if (name === 'DEFINE') {
       if (args.length === 0) {
         directiveError(opening, 'expected a replacement after #DEFINE symbol');
@@ -350,7 +345,7 @@ export class Preprocessor {
       '$' + kind.toUpperCase(),
       'directive',
       number,
-      cp(line.slice(0, line.indexOf('$'))) + 1,
+      characterLength(line.slice(0, line.indexOf('$'))) + 1,
       path,
     );
     const name = matchAt(PACKAGE_ARGUMENT, line, matchEnd(directive));
@@ -358,7 +353,7 @@ export class Preprocessor {
       directiveError(opening, `expected a package name after ${opening.word}`);
     }
     // jpp takes a second $PACKAGE too; the first one names the unit.
-    const token = new Token(name[1]!, kind, number, cp(line.slice(0, name.indices![1]![0])) + 1, path);
+    const token = new Token(name[1]!, kind, number, characterLength(line.slice(0, name.indices![1]![0])) + 1, path);
     if (kind === 'package' && this.package === null) {
       this.package = token;
     }
@@ -396,12 +391,12 @@ export class Preprocessor {
     try {
       source = readText(path, this.encoding);
     } catch (error) {
-      if (error instanceof PyUnicodeDecodeError) {
+      if (error instanceof Utf8DecodeError) {
         const prefix = decode(error.object.subarray(0, error.start), this.encoding);
         const lines = prefix.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
         const byte = error.object[error.start]!;
         throw new SourceEncodingError(
-          `${path}:${lines.length}:${cp(lines[lines.length - 1]!) + 1}: invalid UTF-8 at byte 0x${byte.toString(16).padStart(2, '0')}`,
+          `${path}:${lines.length}:${characterLength(lines[lines.length - 1]!) + 1}: invalid UTF-8 at byte 0x${byte.toString(16).padStart(2, '0')}`,
         );
       }
       throw error;
@@ -420,7 +415,7 @@ export class Preprocessor {
     for (let k = 0; k < lines.length; k++) {
       const n = k + 1;
       const line = lines[k]!;
-      newline = new Token('\n', 'newline', n, cp(line) + 1, path);
+      newline = new Token('\n', 'newline', n, characterLength(line) + 1, path);
       const directive = DIRECTIVE.exec(line);
       if (directive) {
         this.directive(directive, line, path, n, conditions);
@@ -451,16 +446,16 @@ export class Preprocessor {
           // it starts, as part of the file name; after a space
           // the comment is a comment (TAFC PB201214).
           directiveError(
-            newline.replace({ column: cp(line.slice(0, end)) + 1 }),
+            newline.replace({ column: characterLength(line.slice(0, end)) + 1 }),
             "TAFC rejects ';' right after an include file name " + '(--tafc-strict)',
           );
         }
         const nul = name.indexOf('\0');
         if (nul >= 0) {
-          sourceNulError(path, n, cp(line.slice(0, start)) + cp(name.slice(0, nul)));
+          sourceNulError(path, n, characterLength(line.slice(0, start)) + characterLength(name.slice(0, nul)));
         }
         if (this.encoding === 'latin-1') {
-          name = fsdecode(encode(name, this.encoding));
+          name = decodeSurrogateEscape(encode(name, this.encoding));
         }
         const opening = newline.replace({ column: 1 });
         let child: string | null = null;

@@ -76,16 +76,6 @@ export class NumericConstant extends String {
 /** An expression's C text: a plain string or a NumericConstant. */
 export type Expr = string | NumericConstant;
 
-/** isinstance(value, str), which is true for a NumericConstant too. */
-export function isStr(value: unknown): value is string | NumericConstant {
-  return typeof value === 'string' || value instanceof String;
-}
-
-/** str(value) for an expression value. */
-export function str(value: string | String): string {
-  return typeof value === 'string' ? value : value.toString();
-}
-
 // ------------------------------------------------------------ diagnostics
 
 /** compiler.py's Diagnostic(Exception); String(error) is its message. */
@@ -119,8 +109,9 @@ export class SourceEncodingError extends Error {
   }
 }
 
-/** UnicodeDecodeError: the undecodable bytes and where they start. */
-export class PyUnicodeDecodeError extends Error {
+/** A UTF-8 decoding error: the undecodable bytes and where they start.
+ * Its name and message are Python's UnicodeDecodeError's. */
+export class Utf8DecodeError extends Error {
   constructor(
     readonly encoding: string,
     readonly object: Uint8Array,
@@ -167,7 +158,7 @@ export function encodeLatin1(text: string): Uint8Array {
  * invalid sequence where CPython does. */
 export function decodeUtf8(bytes: Uint8Array): string {
   const reason = (start: number, end: number, why: string): never => {
-    throw new PyUnicodeDecodeError('utf-8', bytes, start, end, why);
+    throw new Utf8DecodeError('utf-8', bytes, start, end, why);
   };
   let i = 0;
   const n = bytes.length;

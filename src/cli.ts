@@ -9,7 +9,7 @@
 // through a CliSystem, so that the differential harness can supply its
 // own.
 
-import { Diagnostic, host, printStderr, PyUnicodeDecodeError, SourceEncodingError } from './core.ts';
+import { Diagnostic, host, printStderr, Utf8DecodeError, SourceEncodingError } from './core.ts';
 import { joinPath } from './paths.ts';
 import { OSError, quoteText } from './errors.ts';
 import { trimSpace } from './jbc-text.ts';
@@ -696,7 +696,7 @@ function isReportedError(error: unknown): boolean {
     error instanceof Diagnostic ||
     error instanceof OSError ||
     error instanceof SourceEncodingError ||
-    error instanceof PyUnicodeDecodeError
+    error instanceof Utf8DecodeError
   );
 }
 

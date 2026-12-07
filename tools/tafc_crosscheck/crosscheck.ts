@@ -36,7 +36,7 @@ import os from 'node:os';
 import nodePath from 'node:path';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 
-import { Diagnostic, SourceEncodingError, PyUnicodeDecodeError, setHost } from '../../src/core.ts';
+import { Diagnostic, SourceEncodingError, Utf8DecodeError, setHost } from '../../src/core.ts';
 import { compileUnit } from '../../src/linker.ts';
 import { nodeHost } from '../../src/node-host.ts';
 import { PyPath } from '../py_path.ts';
@@ -1058,7 +1058,7 @@ export function jbcc_compile_one(path: string): [number, string] {
     if (
       error instanceof Diagnostic ||
       error instanceof SourceEncodingError ||
-      error instanceof PyUnicodeDecodeError ||
+      error instanceof Utf8DecodeError ||
       error instanceof PyOSError ||
       error instanceof RangeError
     ) {

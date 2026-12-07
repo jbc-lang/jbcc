@@ -2,7 +2,7 @@
 // pinned at the edges where they reach the C or a diagnostic.
 import { describe, expect, test } from 'bun:test';
 
-import { JBC_SPACE, JBC_WORD, compareCodePoints, trimSpace, trimSpaceStart } from '../src/jbc-text.ts';
+import { JBC_SPACE, JBC_WORD, characterLength, compareCodePoints, trimSpace, trimSpaceStart } from '../src/jbc-text.ts';
 
 // Every character str.isspace() accepts, as compiler.py trimmed lines.
 const SPACES =
@@ -86,5 +86,15 @@ describe('code point order', () => {
     expect(compareCodePoints('ABC', 'AB')).toBe(1);
     expect(compareCodePoints('A.B', 'A.B')).toBe(0);
     expect(compareCodePoints('', '')).toBe(0);
+  });
+});
+
+describe('jBC characters', () => {
+  test('counts an astral character and a lone surrogate as one character each', () => {
+    expect(characterLength('ab')).toBe(2);
+    expect(characterLength('a\u{1F600}b')).toBe(3);
+    expect('a\u{1F600}b'.length).toBe(4);
+    expect(characterLength('\udc80x\ud800')).toBe(3);
+    expect(characterLength('')).toBe(0);
   });
 });

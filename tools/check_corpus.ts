@@ -37,7 +37,7 @@ import {
   encodeUtf8,
   host,
   printStderr,
-  PyUnicodeDecodeError,
+  Utf8DecodeError,
   SourceEncodingError,
   setHost,
   type Token,
@@ -1762,7 +1762,7 @@ function is_value_error(error: unknown): boolean {
   return (
     error instanceof ValueError ||
     error instanceof CatalogueValueError ||
-    error instanceof PyUnicodeDecodeError ||
+    error instanceof Utf8DecodeError ||
     (error instanceof PyError && error.pyType === 'ValueError')
   );
 }
@@ -2090,7 +2090,7 @@ async function scan_corpus(argv: readonly string[]): Promise<number> {
         if (
           error instanceof Diagnostic ||
           error instanceof SourceEncodingError ||
-          error instanceof PyUnicodeDecodeError ||
+          error instanceof Utf8DecodeError ||
           error instanceof PyOSError
         ) {
           coverage.fixture_scan_failures.push({ file: relative, diagnostic: String((error as Error).message) });

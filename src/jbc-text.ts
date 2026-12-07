@@ -26,6 +26,13 @@ export function trimSpace(line: string): string {
   return trimSpaceStart(line).replace(TRAILING_SPACE, '');
 }
 
+/** The length of text in characters (code points), as jbcc counts source
+ * columns: an astral character is one column, not the two UTF-16 units
+ * of String.prototype.length; a lone surrogate is one. */
+export function characterLength(text: string): number {
+  return /[\ud800-\udfff]/.test(text) ? [...text].length : text.length;
+}
+
 /** Orders strings by code point, as jbcc lists names in the C it writes.
  * JavaScript's < compares UTF-16 units, which puts U+10000 and above
  * before U+E000-U+FFFF. */
