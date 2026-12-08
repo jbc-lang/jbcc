@@ -1,0 +1,82 @@
+name: Publish @jbcc/c
+
+# The TypeScript jbcc on npm. Push a tag c-vX.Y.Z on port/harness, after
+# setting X.Y.Z in package.json. (v* tags stay with the Python release on
+# PyPI, publish.yml, and jfiles-v* with jfiles.)
+#
+# Published with npm trusted publishing (OIDC), so the repository holds no
+# npm token. RELEASING-NPM.md has the one-time setup on npmjs.com.
+
+on:
+  push:
+    tags:
+      - 'c-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Verify the release tag
+        id: release
+        run: |
+          version=$(bun -p 'require("./package.json").version')
+          test "$GITHUB_REF_NAME" = "c-v$version"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/port/harness
+          if [ "$(bun -p 'require("./package.json").private === true')" = true ]; then
+            echo 'package.json is still private: the package is not ready for npm.'
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Type-check
+        run: bunx tsc --noEmit -p .
+      - name: Test
+        run: bun test
+      - name: Check the npm package contents
+        run: npm pack --dry-run
+
+  npm:
+    needs: check
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@jbcc/c
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # No registry-url: it makes setup-node write an .npmrc that expects
+      # NODE_AUTH_TOKEN, which gets in the way of the OIDC exchange.
+      # Node 26 ships npm 11.20; trusted publishing needs npm 11.5.1 or later.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Publish to npm
+        shell: bash
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          # A version npm already has (the placeholder published by hand, or
+          # a rerun) counts as done. npm view may lag behind a fresh publish,
+          # so read publish's own refusal.
+          if npm publish --access public --provenance 2>&1 | tee publish.log; then
+            exit 0
+          fi
+          if grep -q 'cannot publish over the previously published versions' publish.log; then
+            echo "@jbcc/c@$VERSION is already on npm; nothing to publish."
+            exit 0
+          fi
+          exit 1
