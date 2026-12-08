@@ -58,5 +58,10 @@ be redone.
      --repository jbc-lang/jbcc --environment npm --allow-publish
    ```
 
-4. Optionally, set the package on npmjs.com to disallow publishing with
-   tokens.
+4. On npmjs.com, set the package's publishing access to require 2FA and
+   disallow tokens, so only the trusted publisher can publish (done).
+5. Deprecate the placeholders:
+
+   ```sh
+   npm deprecate '@jbcc/c@<0.19.0' "placeholder; use 0.19.0 or later"
+   ```
