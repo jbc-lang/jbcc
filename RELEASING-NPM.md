@@ -95,15 +95,16 @@ Release: set the version in `jfiles/package.json`, run `just ts-gate` and
 `git tag files-vX.Y.Z && git push origin files-vX.Y.Z`. The workflow is
 the same as `@jbcc/c`'s, with this package's build and smoke test.
 
-One-time setup, as for `@jbcc/c` above (steps 1, 2, 3 and 5 done on
-2026-12-08; 0.3.0 was the first release):
+One-time setup, as for `@jbcc/c` above (all done on 2026-12-08; 0.3.0
+was the first release):
 
 1. Allow `files-v*` tags in the GitHub environment `npm`, beside `c-v*`.
 2. Publish a placeholder `@jbcc/files` by hand (a folder holding only a
    `package.json` with version `0.0.0-stage` and a README):
    `npm publish --access public`.
 3. `npm trust github @jbcc/files --file publish-npm-files.yml --repository jbc-lang/jbcc --environment npm --allow-publish`.
-4. On npmjs.com, require 2FA and disallow tokens for `@jbcc/files`.
+4. On npmjs.com, require 2FA and disallow tokens for `@jbcc/files`
+   (done).
 5. After the first release, deprecate the placeholder:
    `npm deprecate '@jbcc/files@<0.3.0' "placeholder; use 0.3.0 or later"`
    (done).
