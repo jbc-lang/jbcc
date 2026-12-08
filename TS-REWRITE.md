@@ -269,7 +269,8 @@ the documentation is decided.
 - [x] Workflow: `publish-npm.yml`, on `c-vX.Y.Z` tags from `port/harness`:
   `tsc`, `bun test`, build, pack and smoke test under Node 20, then
   publish that tarball with trusted publishing and provenance.
-- [ ] Release `@jbcc/c` 0.19.0, continuing the Python version line.
+- [x] Release `@jbcc/c` 0.19.0, continuing the Python version line
+  (2026-12-08, with provenance).
 
 **Part 2: retire Python** (waits).
 
