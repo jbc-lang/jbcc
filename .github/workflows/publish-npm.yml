@@ -4,8 +4,10 @@ name: Publish @jbcc/c
 # setting X.Y.Z in package.json. (v* tags stay with the Python release on
 # PyPI, publish.yml, and jfiles-v* with jfiles.)
 #
-# Published with npm trusted publishing (OIDC), so the repository holds no
-# npm token. RELEASING-NPM.md has the one-time setup on npmjs.com.
+# The package is built in build/npm by tools/npm/build.ts; the repository's
+# own package.json stays private. The tarball the check job tests is the
+# one the npm job publishes, with npm trusted publishing (OIDC), so the
+# repository holds no npm token. RELEASING-NPM.md has the details.
 
 on:
   push:
@@ -27,25 +29,40 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
       - name: Verify the release tag
         id: release
         run: |
           version=$(bun -p 'require("./package.json").version')
           test "$GITHUB_REF_NAME" = "c-v$version"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/port/harness
-          if [ "$(bun -p 'require("./package.json").private === true')" = true ]; then
-            echo 'package.json is still private: the package is not ready for npm.'
-            exit 1
-          fi
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Use Clang as cc
+        # The tests build with cc -std=c99 -Wall -Wextra -Werror -pedantic,
+        # as on macOS and hpz, where cc is Clang.
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s "$(command -v clang)" "$RUNNER_TEMP/bin/cc"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Install
         run: bun install --frozen-lockfile
       - name: Type-check
         run: bunx tsc --noEmit -p .
       - name: Test
         run: bun test
-      - name: Check the npm package contents
-        run: npm pack --dry-run
+      - name: Build and pack the package
+        run: |
+          bun tools/npm/build.ts
+          cd build/npm && npm pack
+      - name: Run the package outside the checkout, under Node 20
+        run: tools/npm/smoke.sh "build/npm/jbcc-c-${{ steps.release.outputs.version }}.tgz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: build/npm/jbcc-c-${{ steps.release.outputs.version }}.tgz
+          if-no-files-found: error
 
   npm:
     needs: check
@@ -57,7 +74,9 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
       # No registry-url: it makes setup-node write an .npmrc that expects
       # NODE_AUTH_TOKEN, which gets in the way of the OIDC exchange.
       # Node 26 ships npm 11.20; trusted publishing needs npm 11.5.1 or later.
@@ -69,10 +88,9 @@ jobs:
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
-          # A version npm already has (the placeholder published by hand, or
-          # a rerun) counts as done. npm view may lag behind a fresh publish,
-          # so read publish's own refusal.
-          if npm publish --access public --provenance 2>&1 | tee publish.log; then
+          # A version npm already has (a rerun) counts as done. npm view may
+          # lag behind a fresh publish, so read publish's own refusal.
+          if npm publish "jbcc-c-$VERSION.tgz" --access public --provenance 2>&1 | tee publish.log; then
             exit 0
           fi
           if grep -q 'cannot publish over the previously published versions' publish.log; then

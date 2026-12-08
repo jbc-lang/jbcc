@@ -5,21 +5,35 @@ The TypeScript jbcc is published to npm as
 org, from the `port/harness` branch. The Python jbcc on PyPI keeps its own
 release (RELEASING.md, `v*` tags on `main`).
 
+## The package
+
+The repository's `package.json` is the private development package; its
+`version` is the release's. `tools/npm/build.ts` builds the published
+package in `build/npm`:
+
+- `lib/jbcc.js`: `bin/jbcc.ts` bundled for Node 20 or later (Bun runs it
+  too), the `jbcc` command;
+- `lib/jbcc/`: the C runtime the compiler reads (`jbc.c`, `jbc.h`,
+  `include/JBC.h`), from `src/jbcc`;
+- `README.md` (from `README-NPM.md`), `LICENSE` and
+  `THIRD-PARTY-NOTICES.md`, and a generated `package.json`.
+
+`just npm-package` builds it, packs it and runs `tools/npm/smoke.sh`, which
+installs the tarball into an empty project and translates, builds and runs
+`tests/programs/hello.b` with it.
+
 ## Release
 
 1. Set the version in `package.json` on `port/harness`.
-2. Run `just ts-gate` (or the gate on hpz) and push.
+2. Run `just ts-gate` (or the gate on hpz) and `just npm-package`, and push.
 3. Tag and push: `git tag c-vX.Y.Z && git push origin c-vX.Y.Z`.
 
 The **Publish @jbcc/c** workflow (`.github/workflows/publish-npm.yml`)
-checks that the tag matches `package.json`, that the commit is on
-`port/harness` and that the package is no longer private, runs `tsc` and
-`bun test`, then publishes with npm trusted publishing and provenance. The
+checks that the tag matches `package.json` and that the commit is on
+`port/harness`, runs `tsc` and `bun test` with Clang as `cc`, builds and
+packs the package and runs the smoke test under Node 20. The npm job then
+publishes that same tarball with npm trusted publishing and provenance; the
 repository holds no npm token.
-
-Until phase 8 of TS-REWRITE.md gives the package its build, its `bin` and
-its file list, `package.json` stays `"private": true` and the workflow
-stops at the check.
 
 ## One-time setup
 
@@ -31,8 +45,7 @@ be redone.
    tags. Add required reviewers to it to gate the npm job.
 2. Publish a placeholder by hand, with your one-time password: npm sets
    up a trusted publisher only for a package that exists. From a folder
-   holding only a `package.json` (name `@jbcc/c`, version `0.0.1`) and a
-   README:
+   holding only a `package.json` (name `@jbcc/c`) and a README:
 
    ```sh
    npm publish --access public

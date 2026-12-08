@@ -10,6 +10,7 @@ import { OSError } from './errors.ts';
 import { EMULATIONS, SOURCE_ENCODINGS } from './tables.ts';
 import { buildExecutable, compileProgram, type DriverSystem, type MemoryLock, runDriverCommand } from './linker.ts';
 import { nodeSystem } from './node-host.ts';
+import packageJson from '../package.json' with { type: 'json' };
 
 /** What main needs from the operating system besides the Host. */
 export interface CliSystem extends DriverSystem {
@@ -175,6 +176,7 @@ function jbccCommand(name: string): Command<typeof OPTIONS> {
       'in-memory test backend': 'Programs that OPEN files can run against empty in-memory files, without a database.',
     },
     epilog: HELP_EPILOG,
+    version: packageJson.version,
   };
 }
 

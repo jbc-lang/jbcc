@@ -1,5 +1,6 @@
 // --help lists every option under its heading, each with a description.
 import { setDefaultTimeout, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { CLI, ROOT, runOrThrow } from './support.ts';
@@ -37,6 +38,12 @@ test.concurrent('jbcc help describes every option', async () => {
     expect(options.has(option), option).toBe(true);
   }
   for (const option of options) expect(described(text, option), option).toBe(true);
+});
+
+test.concurrent('jbcc --version prints the package version', async () => {
+  const { version } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string };
+  const run = await runOrThrow([...CLI, '--version']);
+  expect(run.stdoutText).toBe(`jbcc ${version}\n`);
 });
 
 test.concurrent('check corpus help describes every option', async () => {

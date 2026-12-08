@@ -252,15 +252,30 @@ data. Its last PyPI release gets a note pointing to npm.
 
 ### Phase 8: switch over
 
-The npm release can come first, from `port/harness`; the steps that
-touch `main`, the playground and the documentation wait until that is
-decided.
+Two parts. The first, the npm release, comes from `port/harness` and does
+not touch `main`; the second waits until moving `main`, the playground and
+the documentation is decided.
 
-- Release `@jbcc/c` 0.19.0 (continuing the Python version line)
-  through a `publish.yml` workflow with npm trusted publishing.
+**Part 1: release `@jbcc/c` on npm.**
+
+- [x] Package: `tools/npm/build.ts` builds it in `build/npm`: the `jbcc`
+  command bundled for Node 20 or later (`lib/jbcc.js`, also run by Bun),
+  the C runtime beside it, `README-NPM.md` as its README, the licence and
+  the notices. The repository's `package.json` stays private and holds
+  the version. `jbcc --version` prints it.
+- [x] Checks: `just npm-package` packs it and runs `tools/npm/smoke.sh`,
+  which installs the tarball into an empty project and translates, builds
+  and runs a program with it.
+- [x] Workflow: `publish-npm.yml`, on `c-vX.Y.Z` tags from `port/harness`:
+  `tsc`, `bun test`, build, pack and smoke test under Node 20, then
+  publish that tarball with trusted publishing and provenance.
+- [ ] Release `@jbcc/c` 0.19.0, continuing the Python version line.
+
+**Part 2: retire Python** (waits).
+
 - Rewrite RELEASING.md for npm. The release steps for the playground, the
   guide's Run buttons and the org front page stay, with npm versions
-  instead of wheels.
+  instead of wheels; the playground (phase 6) imports `@jbcc/c`.
 - Replace `uvx jbcc` / `pip install jbcc` everywhere: README.md,
   README-PYPI.md (removed), the jbc-skills skills, `jbc-lang/profile`,
   `jbc-language/site/examples.md` and the guide.
@@ -270,7 +285,8 @@ decided.
 - Delete `src/jbcc/*.py`, `tests/*.py`, `tools/*.py`, `jfiles/` Python,
   `pyproject.toml`, `uv.lock`, the ruff recipes and the
   jbcc-python-format rule. Keep `py-reference` as the tag of the last
-  Python compiler.
+  Python compiler. The C runtime stays in `src/jbcc` or moves beside the
+  TypeScript, with `tools/npm/build.ts` following it.
 
 ## Risks
 

@@ -57,6 +57,12 @@ ts-gate:
     bun test --parallel --concurrent --timeout 60000
     bun tools/port/replay.ts
 
+# Build the @jbcc/c npm package in build/npm, pack it and run it outside the checkout.
+npm-package:
+    bun tools/npm/build.ts
+    cd build/npm && npm pack
+    tools/npm/smoke.sh "build/npm/jbcc-c-$(bun -p 'require("./package.json").version').tgz"
+
 # Show the package version in pyproject.toml.
 version:
     @uv version --short

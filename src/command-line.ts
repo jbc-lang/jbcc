@@ -62,6 +62,8 @@ export interface Command<O extends Record<string, Option> = Record<string, Optio
   groups?: Record<string, string>;
   /** Text after the options, such as examples. */
   epilog?: string;
+  /** The version --version prints; without it there is no --version. */
+  version?: string;
 }
 
 /** The value an option has after parsing. */
@@ -178,9 +180,10 @@ export function formatHelp(command: Command): string {
     blocks.push(helpBlock(optionInvocation(name, option), option.help));
   }
   // --help heads the ungrouped options, or ends the help in a group of its own.
-  const help = helpBlock('-h, --help', 'Show this help and exit.');
-  if (groups.has('options')) groups.get('options')!.unshift(help);
-  else groups.set('options', [help]);
+  const help = [helpBlock('-h, --help', 'Show this help and exit.')];
+  if (command.version !== undefined) help.push(helpBlock('--version', 'Show the version and exit.'));
+  if (groups.has('options')) groups.get('options')!.unshift(...help);
+  else groups.set('options', help);
   for (const [title, blocks] of groups) {
     const description = command.groups?.[title];
     const intro = description
@@ -231,6 +234,7 @@ function parse<O extends Record<string, Option>>(
 ): ParsedCommandLine<O> {
   type ParseOptions = NonNullable<Parameters<typeof parseArgs>[0]>['options'] & {};
   const options: ParseOptions = { help: { type: 'boolean', short: 'h' } };
+  if (command.version !== undefined) options['version'] = { type: 'boolean' };
   for (const [name, option] of Object.entries(command.options)) {
     options[name] = {
       type: option.type === 'boolean' ? 'boolean' : 'string',
@@ -247,6 +251,10 @@ function parse<O extends Record<string, Option>>(
   });
   if (values.help) {
     output.writeStdout(formatHelp(command));
+    throw new CommandLineExit(0);
+  }
+  if (values['version']) {
+    output.writeStdout(`${command.name} ${command.version}\n`);
     throw new CommandLineExit(0);
   }
   // A pair option's second value is the argument after its first.
