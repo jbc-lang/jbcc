@@ -264,8 +264,8 @@ PyPI release gets a note pointing to npm.
   agree.
 - [x] Package: `tools/npm/build-files.ts`, `tools/npm/smoke-files.sh`,
   `just npm-files-package`, and `publish-npm-files.yml` on `files-v*` tags.
-- [ ] One-time npm setup for `@jbcc/files` (RELEASING-NPM.md), then the
-  first release, 0.3.0.
+- [x] One-time npm setup for `@jbcc/files` (RELEASING-NPM.md), and the
+  first release, 0.3.0 (2026-12-08, with provenance).
 - [ ] `sync.py`: the models are developed as Python scripts in
   jbc-internals, next to the TAFC fixtures and the checker. Until they are
   developed in TypeScript there, a change to them is ported by hand and

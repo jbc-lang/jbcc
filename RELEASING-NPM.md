@@ -95,7 +95,8 @@ Release: set the version in `jfiles/package.json`, run `just ts-gate` and
 `git tag files-vX.Y.Z && git push origin files-vX.Y.Z`. The workflow is
 the same as `@jbcc/c`'s, with this package's build and smoke test.
 
-One-time setup (not done yet), as for `@jbcc/c` above:
+One-time setup, as for `@jbcc/c` above (steps 1 to 3 done on 2026-12-08;
+0.3.0 was the first release):
 
 1. Allow `files-v*` tags in the GitHub environment `npm`, beside `c-v*`.
 2. Publish a placeholder `@jbcc/files` by hand (a folder holding only a
