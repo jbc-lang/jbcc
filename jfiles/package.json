@@ -1,0 +1,8 @@
+{
+  "name": "@jbcc/files",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Read jBASE hashed files (J3, J4, JP and JR) without jBASE. Published from tools/npm/build-files.ts.",
+  "type": "module",
+  "license": "MIT"
+}

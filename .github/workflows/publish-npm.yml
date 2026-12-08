@@ -2,7 +2,8 @@ name: Publish @jbcc/c
 
 # The TypeScript jbcc on npm. Push a tag c-vX.Y.Z on port/harness, after
 # setting X.Y.Z in package.json. (v* tags stay with the Python release on
-# PyPI, publish.yml, and jfiles-v* with jfiles.)
+# PyPI, publish.yml, jfiles-v* with jfiles on PyPI, and files-v* with
+# @jbcc/files, publish-npm-files.yml.)
 #
 # The package is built in build/npm by tools/npm/build.ts; the repository's
 # own package.json stays private. The tarball the check job tests is the

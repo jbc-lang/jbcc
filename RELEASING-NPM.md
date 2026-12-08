@@ -1,9 +1,15 @@
-# Releasing @jbcc/c on npm
+# Releasing on npm
 
-The TypeScript jbcc is published to npm as
-[`@jbcc/c`](https://www.npmjs.com/package/@jbcc/c), under the `jbcc` npm
-org, from the `port/harness` branch. The Python jbcc on PyPI keeps its own
-release (RELEASING.md, `v*` tags on `main`).
+Two packages go to npm under the `jbcc` npm org, from the `port/harness`
+branch, each with its own tag and workflow:
+
+| Package | Tag | Workflow | Version in |
+| --- | --- | --- | --- |
+| [`@jbcc/c`](https://www.npmjs.com/package/@jbcc/c), the compiler | `c-vX.Y.Z` | `publish-npm.yml` | `package.json` |
+| [`@jbcc/files`](https://www.npmjs.com/package/@jbcc/files), jfiles | `files-vX.Y.Z` | `publish-npm-files.yml` | `jfiles/package.json` |
+
+The Python jbcc and jfiles on PyPI keep their own releases (RELEASING.md,
+`v*` and `jfiles-v*` tags on `main`).
 
 ## The package
 
@@ -65,3 +71,37 @@ be redone.
    ```sh
    npm deprecate '@jbcc/c@<0.19.0' "placeholder; use 0.19.0 or later"
    ```
+
+## @jbcc/files
+
+`jfiles/package.json` is private and holds the version; it continues the
+Python jfiles line (0.2.0 on PyPI, so 0.3.0 first). `tools/npm/build-files.ts`
+builds the package in `build/npm-files`:
+
+- `lib/jfiles.js`: `jfiles/bin/jfiles.ts` bundled for Node 20 or later, the
+  `jfiles` command;
+- `lib/index.js` and `types/`: the library (`open`, `kind`, the four
+  models) and its declarations;
+- `README.md` (from `jfiles/README-NPM.md`), `LICENSE` and a generated
+  `package.json`.
+
+`just npm-files-package` builds it, packs it and runs
+`tools/npm/smoke-files.sh`, which installs the tarball into an empty project,
+reads a TAFC fixture with the command and the library under Node and
+type-checks a use of the library.
+
+Release: set the version in `jfiles/package.json`, run `just ts-gate` and
+`just npm-files-package`, push, then
+`git tag files-vX.Y.Z && git push origin files-vX.Y.Z`. The workflow is
+the same as `@jbcc/c`'s, with this package's build and smoke test.
+
+One-time setup (not done yet), as for `@jbcc/c` above:
+
+1. Allow `files-v*` tags in the GitHub environment `npm`, beside `c-v*`.
+2. Publish a placeholder `@jbcc/files` by hand (a folder holding only a
+   `package.json` with version `0.0.0-stage` and a README):
+   `npm publish --access public`.
+3. `npm trust github @jbcc/files --file publish-npm-files.yml --repository jbc-lang/jbcc --environment npm --allow-publish`.
+4. On npmjs.com, require 2FA and disallow tokens for `@jbcc/files`.
+5. After the first release, deprecate the placeholder:
+   `npm deprecate '@jbcc/files@<0.3.0' "placeholder; use 0.3.0 or later"`.

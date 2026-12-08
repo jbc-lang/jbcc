@@ -10,10 +10,10 @@
 // (jfiles/README.md). `just tafc-files` runs the same scenarios against
 // TAFC itself.
 //
-// The jfiles models are the Python package in jfiles/src: the files a test
-// creates or replays, and the records it reads back, go through it (the
-// `jfiles` bridge below), so the fixtures are the same bytes the pytest
-// twin (tests/test_hashed_files.py) uses.
+// The jfiles models (jfiles/src, the TypeScript port of the Python package
+// the pytest twin uses) make the files a test creates or replays and read
+// back its records, so the fixtures are the same bytes the pytest twin
+// (tests/test_hashed_files.py) uses.
 import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
@@ -41,6 +41,7 @@ import {
   temporaryDirectory,
   withEnv,
 } from './support.ts';
+import { j3, j4, jp, jr, type Model } from '../jfiles/src/index.ts';
 
 // Clang compiles take longer than Bun's 5 s default when every core is busy.
 setDefaultTimeout(60_000);
@@ -61,85 +62,50 @@ delete ENV.JEDIFILEPATH;
 
 // ------------------------------------------------------- the jfiles models
 
-const BRIDGE = `
-import json, sys
-sys.path.insert(0, sys.argv[1])
-from jfiles import j3, j4, jp, jr
-MODELS = {'j4': j4, 'jr': jr, 'j3': j3, 'jp': jp}
-STAMP = int(sys.argv[2])
-
-def create(kind, path, params='-', method='-'):
-    if kind != 'jr' and params == '-':
-        params = '3'
-    model = MODELS[kind]
-    model.create_from(str(path), params, STAMP)
-    if method != '-':
-        with open(path, 'r+b') as f:
-            f.seek(model.HASH_BYTE)
-            f.write(bytes([int(method)]))
-
-def replay(kind, lines, path):
-    file = MODELS[kind].open(str(path), writable=True, clock=lambda: STAMP)
-    for line in lines:
-        op = line.split(' ')
-        if op[0] == 'W':
-            file.write(op[1].encode(), bytes([int(op[2])]) * int(op[3]))
-        elif op[0] == 'D':
-            file.delete(op[1].encode())
-        elif op[0] == 'C':
-            file.clear()
-    file.close()
-
-out = []
-for call in json.load(sys.stdin):
-    op, kind, path = call['op'], call['kind'], call['path']
-    if op == 'create':
-        create(kind, path, call.get('params', '-'), call.get('method', '-'))
-        out.append(None)
-    elif op == 'replay':
-        replay(kind, call['lines'], path)
-        out.append(None)
-    else:
-        file = MODELS[kind].open(str(path))
-        if op == 'records':
-            out.append([[k.hex(), b.hex()] for k, b in file.records()])
-        else:
-            out.append([k.hex() for k in file.keys()])
-        file.close()
-json.dump(out, sys.stdout)
-`;
-
-type Call =
-  | { op: 'create'; kind: Kind; path: string; params?: string; method?: string }
-  | { op: 'replay'; kind: Kind; path: string; lines: string[] }
-  | { op: 'records' | 'keys'; kind: Kind; path: string };
-
-/** Run calls through the jfiles models in one Python process. */
-async function jfiles(calls: Call[]): Promise<unknown[]> {
-  const result = await runOrThrow(['python3', '-I', '-c', BRIDGE, path.join(ROOT, 'jfiles/src'), String(STAMP)], {
-    input: JSON.stringify(calls),
-  });
-  return JSON.parse(result.stdoutText) as unknown[];
-}
+const MODELS: Record<Kind, Model> = { j4, jr, j3, jp };
 
 /** The file CREATE-FILE makes for a scenario's first line. */
-function create(kind: Kind, file: string, params = '-', method = '-'): Promise<unknown[]> {
-  return jfiles([{ op: 'create', kind, path: file, params, method }]);
+async function create(kind: Kind, file: string, params = '-', method = '-'): Promise<void> {
+  const model = MODELS[kind];
+  model.createFrom(file, kind !== 'jr' && params === '-' ? '3' : params, STAMP);
+  if (method !== '-') {
+    const bytes = readFileSync(file);
+    bytes[model.HASH_BYTE] = Number(method);
+    writeFileSync(file, bytes);
+  }
 }
 
-function replay(kind: Kind, lines: string[], file: string): Promise<unknown[]> {
-  return jfiles([{ op: 'replay', kind, path: file, lines }]);
+async function replay(kind: Kind, lines: string[], file: string): Promise<void> {
+  const handle = MODELS[kind].open(file, true, () => STAMP);
+  try {
+    for (const line of lines) {
+      const op = line.split(' ');
+      if (op[0] === 'W') handle.write(Buffer.from(op[1]!), Buffer.alloc(Number(op[3]), Number(op[2])));
+      else if (op[0] === 'D') handle.delete(Buffer.from(op[1]!));
+      else if (op[0] === 'C') handle.clear();
+    }
+  } finally {
+    handle.close();
+  }
 }
 
 /** file.records() as [key, body] pairs of Buffers. */
 async function records(kind: Kind, file: string): Promise<[Buffer, Buffer][]> {
-  const [pairs] = (await jfiles([{ op: 'records', kind, path: file }])) as [string, string][][];
-  return pairs!.map(([k, b]) => [Buffer.from(k, 'hex'), Buffer.from(b, 'hex')]);
+  const handle = MODELS[kind].open(file);
+  try {
+    return Array.from(handle.records(), ([key, body]) => [Buffer.from(key), Buffer.from(body)]);
+  } finally {
+    handle.close();
+  }
 }
 
 async function keys(kind: Kind, file: string): Promise<Buffer[]> {
-  const [list] = (await jfiles([{ op: 'keys', kind, path: file }])) as string[][];
-  return list!.map((k) => Buffer.from(k, 'hex'));
+  const handle = MODELS[kind].open(file);
+  try {
+    return handle.keys().map((key) => Buffer.from(key));
+  } finally {
+    handle.close();
+  }
 }
 
 // ---------------------------------------------------------------- programs

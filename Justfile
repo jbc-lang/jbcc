@@ -5,7 +5,7 @@ default:
     @just --list
 
 # The TypeScript sources bun fmt formats (style in bunfig.toml).
-ts_sources := "'src/**/*.ts' 'tools/**/*.ts' 'tests/**/*.ts' 'bin/*.ts'"
+ts_sources := "'src/**/*.ts' 'tools/**/*.ts' 'tests/**/*.ts' 'bin/*.ts' 'jfiles/**/*.ts'"
 
 # Sort imports, drop unused imports and format the Python sources; format
 # the TypeScript sources.
@@ -62,6 +62,16 @@ npm-package:
     bun tools/npm/build.ts
     cd build/npm && npm pack
     tools/npm/smoke.sh "build/npm/jbcc-c-$(bun -p 'require("./package.json").version').tgz"
+
+# Build the @jbcc/files npm package in build/npm-files, pack it and run it outside the checkout.
+npm-files-package:
+    bun tools/npm/build-files.ts
+    cd build/npm-files && npm pack
+    tools/npm/smoke-files.sh "build/npm-files/jbcc-files-$(bun -p 'require("./jfiles/package.json").version').tgz"
+
+# Compare the TypeScript jfiles with the Python one on the fixtures and random writes.
+jfiles-diff rounds="40":
+    bun tools/port/jfiles-diff.ts "$1"
 
 # Show the package version in pyproject.toml.
 version:

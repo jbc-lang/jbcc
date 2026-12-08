@@ -88,3 +88,10 @@ hashes only, no blobs.
 
 `replay.py` is the Python side of the recording and the fill; it is not
 part of the realignment's checks.
+
+## jfiles
+
+`jfiles-diff.ts` (`just jfiles-diff`) compares the TypeScript jfiles
+(`jfiles/src/*.ts`) with the Python package while both exist: every
+command on every TAFC fixture, and the files both models leave after the
+same random writes, deletes and clears, byte for byte.

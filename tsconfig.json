@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["src/**/*.ts", "bin/*.ts", "tools/*.ts", "tools/port/**/*.ts", "tools/tafc_crosscheck/*.ts", "tools/tafc_files/*.ts", "tools/tafc_deep_dive/*.ts", "tools/npm/*.ts", "tests/*.ts", "tests/port/**/*.ts"]
+  "include": ["src/**/*.ts", "bin/*.ts", "tools/*.ts", "tools/port/**/*.ts", "tools/tafc_crosscheck/*.ts", "tools/tafc_files/*.ts", "tools/tafc_deep_dive/*.ts", "tools/npm/*.ts", "tests/*.ts", "tests/port/**/*.ts", "jfiles/src/*.ts", "jfiles/bin/*.ts", "jfiles/tests/*.ts"]
 }

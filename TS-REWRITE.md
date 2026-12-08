@@ -245,10 +245,31 @@ Starts after phase 5a. Parked: the playground is not updated for now.
 
 ### Phase 7: jfiles
 
-Port jfiles to TypeScript as `@jbcc/jfiles` (bin `jfiles`), with its
-tests and `sync.py`. The acceptance criterion is the same in kind: the
-same output for every fixture and every hashed file in the TAFC test
-data. Its last PyPI release gets a note pointing to npm.
+Port jfiles to TypeScript as `@jbcc/files` (bin `jfiles`), with its
+tests. The acceptance criterion is the same in kind: the same output for
+every fixture, and the same bytes for every file the models write. Its last
+PyPI release gets a note pointing to npm.
+
+- [x] The port: `jfiles/src/*.ts` (`bytes`, `hash`, `j4`, `j3` for J3 and
+  JP, `jr`, `show`, `cli`, `index`) and `jfiles/bin/jfiles.ts`, beside the
+  Python package in `jfiles/src/jfiles`.
+- [x] Tests: `jfiles/tests/jfiles.test.ts`, the twin of `test_jfiles.py`.
+  `tests/hashed_files.test.ts` makes and reads its files with the
+  TypeScript models instead of calling Python, so every TAFC scenario
+  checks that the runtime and the TypeScript models leave the same bytes.
+- [x] Differential check: `just jfiles-diff` runs every command on every
+  fixture through both, and random writes, deletes and clears through both
+  models on 17 file layouts (the four types, several CREATE-FILE parameter
+  sets and hash methods 2 to 6, JR splits and DEALLOCATE). All 830 checks
+  agree.
+- [x] Package: `tools/npm/build-files.ts`, `tools/npm/smoke-files.sh`,
+  `just npm-files-package`, and `publish-npm-files.yml` on `files-v*` tags.
+- [ ] One-time npm setup for `@jbcc/files` (RELEASING-NPM.md), then the
+  first release, 0.3.0.
+- [ ] `sync.py`: the models are developed as Python scripts in
+  jbc-internals, next to the TAFC fixtures and the checker. Until they are
+  developed in TypeScript there, a change to them is ported by hand and
+  `just jfiles-diff` shows it was ported exactly.
 
 ### Phase 8: switch over
 
