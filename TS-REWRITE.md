@@ -110,11 +110,10 @@ every call site against this list.
 - [x] The npm name: `@jbcc/c`, under the `jbcc` npm org (created).
   Unscoped `jbcc` was refused as too similar to `jscs`; the earlier
   placeholder `@jbc-lang/jbcc` 0.0.1 is no longer used.
-- [ ] Set up npm trusted publishing for `@jbcc/c` from
-  `jbc-lang/jbcc`, as for jbc-skills. The workflow
-  (`publish-npm.yml`, `c-v*` tags on `port/harness`) and the `npm`
-  environment are in place; the placeholder publish and `npm trust` need
-  an npm login (RELEASING-NPM.md).
+- [x] npm trusted publishing for `@jbcc/c` from `jbc-lang/jbcc`:
+  `publish-npm.yml` on `c-v*` tags from `port/harness`, environment
+  `npm`, with a placeholder `0.0.0-stage` holding the name
+  (RELEASING-NPM.md).
 - [ ] Tag the frozen reference commit, for example `py-reference`.
 
 ### Phase 1: the differential harness

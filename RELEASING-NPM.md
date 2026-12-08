@@ -23,6 +23,10 @@ stops at the check.
 
 ## One-time setup
 
+Done on 2026-12-08: the placeholder is `0.0.0-stage`, and the trusted
+publisher allows publish and stage publish. Recorded here in case it has to
+be redone.
+
 1. The GitHub environment `npm` in jbc-lang/jbcc, limited to `c-v*`
    tags. Add required reviewers to it to gate the npm job.
 2. Publish a placeholder by hand, with your one-time password: npm sets
