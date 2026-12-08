@@ -1,5 +1,5 @@
 {
-  "name": "@jbc-lang/jbcc",
+  "name": "@jbcc/c",
   "version": "0.0.1",
   "private": true,
   "description": "An experimental jBC/jBASE to C compiler (TypeScript port in progress; see TS-REWRITE.md).",

@@ -1,7 +1,7 @@
 # TypeScript rewrite plan
 
 jbcc moves from Python to TypeScript, developed with Bun and published to
-npm as `@jbc-lang/jbcc`. Everything moves: the compiler, the tests, the
+npm as `@jbcc/c`. Everything moves: the compiler, the tests, the
 tools and jfiles. When the move is done no Python is left in the
 repository and jbcc is no longer released on PyPI.
 
@@ -10,7 +10,7 @@ repository and jbcc is no longer released on PyPI.
 All of the rewrite, this plan included, is on one branch, `port/harness`.
 `main` stays as it is, with the Python compiler, and the playground and
 the documentation are not updated for now. The npm releases of
-`@jbc-lang/jbcc` are published from `port/harness`; when it merges into
+`@jbcc/c` are published from `port/harness`; when it merges into
 `main` is decided later.
 
 ## Goals
@@ -75,7 +75,7 @@ rejects must be rejected by TypeScript with the same diagnostic.
    resolver and returns strings, so the playground can import it.
 4. **Runs under Node and Bun.** The published bin is plain JavaScript built
    from the TypeScript, with a `#!/usr/bin/env node` shebang, so both
-   `npx @jbc-lang/jbcc` and `bunx @jbc-lang/jbcc` work. It targets Node 20
+   `npx @jbcc/c` and `bunx @jbcc/c` work. It targets Node 20
    or later. Bun runs development, tests and the build.
 5. **`strict` TypeScript.** No `any` in the core. Python's loose shapes
    become discriminated unions: tokens, expressions, `NumericConstant`
@@ -107,9 +107,10 @@ every call site against this list.
 
 ### Phase 0: set up (done or trivial)
 
-- [x] The npm name: `@jbc-lang/jbcc` 0.0.1 is a placeholder under the
-  `jbc-lang` org. `jbcc` was refused as too similar to `jscs`.
-- [ ] Set up npm trusted publishing for `@jbc-lang/jbcc` from
+- [x] The npm name: `@jbcc/c`, under the `jbcc` npm org (created).
+  Unscoped `jbcc` was refused as too similar to `jscs`; the earlier
+  placeholder `@jbc-lang/jbcc` 0.0.1 is no longer used.
+- [ ] Set up npm trusted publishing for `@jbcc/c` from
   `jbc-lang/jbcc`, as for jbc-skills.
 - [ ] Tag the frozen reference commit, for example `py-reference`.
 
@@ -233,7 +234,7 @@ Starts after phase 5a. Parked: the playground is not updated for now.
 
 - Replace the Pyodide worker with a direct import of `browser.ts`.
   `browser.py` and `jbcc-wheel.mjs` go away; the playground pins
-  `@jbc-lang/jbcc` in `package.json`.
+  `@jbcc/c` in `package.json`.
 - Translation runs without the C compiler loaded, so live diagnostics and
   a C preview while typing become possible (a follow-up, not part of the
   gate).
@@ -242,7 +243,7 @@ Starts after phase 5a. Parked: the playground is not updated for now.
 
 ### Phase 7: jfiles
 
-Port jfiles to TypeScript as `@jbc-lang/jfiles` (bin `jfiles`), with its
+Port jfiles to TypeScript as `@jbcc/jfiles` (bin `jfiles`), with its
 tests and `sync.py`. The acceptance criterion is the same in kind: the
 same output for every fixture and every hashed file in the TAFC test
 data. Its last PyPI release gets a note pointing to npm.
@@ -253,7 +254,7 @@ The npm release can come first, from `port/harness`; the steps that
 touch `main`, the playground and the documentation wait until that is
 decided.
 
-- Release `@jbc-lang/jbcc` 0.19.0 (continuing the Python version line)
+- Release `@jbcc/c` 0.19.0 (continuing the Python version line)
   through a `publish.yml` workflow with npm trusted publishing.
 - Rewrite RELEASING.md for npm. The release steps for the playground, the
   guide's Run buttons and the org front page stay, with npm versions
@@ -262,7 +263,7 @@ decided.
   README-PYPI.md (removed), the jbc-skills skills, `jbc-lang/profile`,
   `jbc-language/site/examples.md` and the guide.
 - Publish a last Python release on PyPI whose description says jbcc has
-  moved to `npx @jbc-lang/jbcc`, and record the move in NEWS.md and
+  moved to `npx @jbcc/c`, and record the move in NEWS.md and
   CHANGELOG.md.
 - Delete `src/jbcc/*.py`, `tests/*.py`, `tools/*.py`, `jfiles/` Python,
   `pyproject.toml`, `uv.lock`, the ruff recipes and the
